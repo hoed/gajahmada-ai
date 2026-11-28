@@ -125,7 +125,7 @@ def run_release_pipeline(
     return {
         "status": upload.get("status", "COMPLETED"),
         "release": "2.6",
-        "checkpoint_sha256": trust.get("checkpoint_sha256"),
+        "checkpoint_sha256": trust.get("checkpoint_hash") or trust.get("checkpoint_sha256"),
         "exact_parameters": manifest.get("exact_parameters"),
         "training_status": manifest.get("training_status"),
         "safetensors_exported": manifest.get("safetensors_exported"),
