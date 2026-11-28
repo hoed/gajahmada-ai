@@ -1,7 +1,8 @@
-# GajahMada GNNM BumbleCore 300M — Hugging Face Distribution Guide
+# GajahMada GNNM BumbleCore 300M — Hugging Face Distribution Guide (Release 2.6)
 
-- **Target Repository (Unclaimed Until Created):** `GajahMada/GNNM-BumbleCore-300M`
-- **Format Honesty:** Exported artifacts are explicitly marked `format: "custom_gnnm_native"` and `transformers_auto_compatible: false`. They load natively via `GNNMInferenceEngine` (never falsely labeled as standard Hugging Face `AutoModelForCausalLM`).
-- **Artifacts Exported:** `config.json`, `tokenizer.json`, `generation_config.json`, `model.pt` (+ `model.safetensors` when `safetensors` is installed), `README.md` model card, `artifact_manifest.json` (SHA-256 checksums).
-- **Excluded Files:** `trainer_state.pt`, `.env`, `node_key.pem`, `admin_api.key` are strictly blocked by `prepare_hf_upload()`.
-- **Publication Policy:** Defaults to `private=True` and `dry_run=True`. Actual upload requires explicit user authorization (`confirm_upload=True, dry_run=False`) and `HF_TOKEN`.
+- **Official Published Repository:** **[Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)** (`license: mit`, `library_name: gajahmada-gnnm`)
+- **Format Honesty:** Exported artifacts are explicitly marked `format: "custom_gnnm_native"` and `transformers_auto_compatible: false`. They load natively via `gajahmada_ai.gnnm.inference.GNNMInferenceEngine` (never falsely labeled as standard Hugging Face `AutoModelForCausalLM`).
+- **Training Status Integrity:** `classify_training_status()` labels bundles honestly (`UNTRAINED_OR_RANDOM_INIT`, `SMOKE_TEST_ONLY`, or `TRAINED_WITH_PROVENANCE`); live upload via `prepare_hf_upload()` refuses untrained or smoke checkpoints by default.
+- **Verified Published Artifacts:** `README.md`, `artifact_manifest.json`, `config.json`, `generation_config.json`, `model.pt` (`1.21 GB`), `model.safetensors` (`1.34 GB`, parity `max_logit_diff = 0.0`), and `tokenizer.json` (`32,000` vocab).
+- **Strictly Excluded Files:** `trainer_state.pt`, `.env`, `node_key.pem`, `admin_api.key`, `.pem`, `.key`, `.db`, `.sqlite`, `.log`, `fingerprints.db`, and symbolic links are recursively blocked by `scan_export_directory_recursive()`.
+- **Fail-Closed Release CLI:** Run [release_bumblecore_300m_hf.py](file:///home/hoed/gajahmada/scripts/release_bumblecore_300m_hf.py) (defaults to `dry_run=True`; live upload requires explicit `--confirm-upload` and `HF_TOKEN`). See [GNNM_BUMBLECORE_26_HUGGINGFACE.md](file:///home/hoed/gajahmada/docs/GNNM_BUMBLECORE_26_HUGGINGFACE.md) for full validation internals.

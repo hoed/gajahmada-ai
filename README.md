@@ -12,10 +12,11 @@
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![Tests: 166 Passed](https://img.shields.io/badge/Tests-166%20Passed-brightgreen.svg)](#automated-verification--benchmarks)
 [![Release: 2.6](https://img.shields.io/badge/GNNM%20BumbleCore-Release%202.6-cyan.svg)](docs/GNNM_BUMBLECORE_26_FINAL_AUDIT.md)
+[![Hugging Face: BumbleCore 300M](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-BumbleCore%20300M-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 [![Offline First](https://img.shields.io/badge/Mode-Independent%20%26%20Offline--First-orange.svg)](#installation--quick-start)
 [![Live Demo](https://img.shields.io/badge/Live-gajahmada.vercel.app-teal.svg)](https://gajahmada.vercel.app/)
 
-[Live Node](https://gajahmada.vercel.app/) · [Brain Observatory](https://gajahmada.vercel.app/brain) · [Model Factory](https://gajahmada.vercel.app/model-factory) · [Architecture](ARCHITECTURE.md) · [GNNM Blueprint](docs/GNNM_ARCHITECTURE.md) · [Hybrid Knowledge](docs/HYBRID_KNOWLEDGE_ARCHITECTURE.md) · [Learning Pipeline](docs/GNNM_LEARNING_PIPELINE.md) · [Model Registry](docs/MODEL_REGISTRY_AND_PROMOTION.md) · [Memory Security](docs/MEMORY_SECURITY_MODEL.md) · [Vercel Free Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Node](https://gajahmada.vercel.app/) · [Hugging Face (`BumbleCore 300M`)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) · [Brain Observatory](https://gajahmada.vercel.app/brain) · [Model Factory](https://gajahmada.vercel.app/model-factory) · [Architecture](ARCHITECTURE.md) · [GNNM Blueprint](docs/GNNM_ARCHITECTURE.md) · [BumbleCore 2.6 Audit](docs/GNNM_BUMBLECORE_26_FINAL_AUDIT.md) · [Hybrid Knowledge](docs/HYBRID_KNOWLEDGE_ARCHITECTURE.md) · [Learning Pipeline](docs/GNNM_LEARNING_PIPELINE.md) · [Model Registry](docs/MODEL_REGISTRY_AND_PROMOTION.md) · [Memory Security](docs/MEMORY_SECURITY_MODEL.md) · [Vercel Free Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 
@@ -49,9 +50,9 @@ At its core, GajahMada unifies **three logically separated knowledge systems** u
 ## Core Architectural Capabilities
 
 1. **Native `GNNM` Architecture, `BumbleCore 300M` (Release 2.6) & `TITANFORGE 70B` Foundation (`gajahmada_ai/gnnm/` — see [GNNM_ARCHITECTURE.md](docs/GNNM_ARCHITECTURE.md) & [GNNM_BUMBLECORE_ARCHITECTURE.md](docs/GNNM_BUMBLECORE_ARCHITECTURE.md)):**
-   - Custom PyTorch Decoder-Only Transformer (**Pre-Norm RMSNorm + RoPE + Grouped/Multi-Head Causal Attention + SwiGLU + Gradient Checkpointing + optional weight tying**) paired with lossless Byte-Level BPE (`GNNMBPETokenizer`).
+   - Custom PyTorch Decoder-Only Transformer (**Pre-Norm RMSNorm + RoPE + Grouped/Multi-Head Causal Attention + SwiGLU + Gradient Checkpointing + optional weight tying**) paired with lossless heap-indexed Byte-Level BPE (`GNNMBPETokenizer`, training `32,000` merges in seconds in pure Python).
    - Formalized model families: **BUMBLECORE** (`12M`, `100M`, **`300M` = `303,350,784` exact trainable params**), **OPTICORE** (`1B`, `3B`, `7B`), **TITANFORGE** (`30B`, **`70B` = `70,549,512,192` params** Dense + experimental MoE variant, `120B`), and planned specializations (**NEUROX**, **CODESTRIKE**, **KNOWTRON** — never represented as separate trained models without verified artifacts).
-   - **BumbleCore 300M Release 2.6 Training Integrity Hardening (`gajahmada_ai/gnnm/bumblecore/`):** Enforces 6 verifiable engineering pillars — (1) 3-layer **Checkpoint Trust Layer** (`checkpoint_trust.py`: PyTorch tensor/shape/dtype/NaN-Inf inspection + live SHA-256 provenance + Ed25519 signing), (2) **Exact Zero-Overshoot Token Budget** & 7-dimension **Exact Resume** (`trainer.py`), (3) **True Streaming Training Engine** (`streaming_loader.py`), (4) **Dataset Manifest & Split-Leakage Verification** (`dataset_governance.py`), (5) **15-Case Bilingual Independent Benchmark Suite** with training-leakage detection (`evaluation.py`), and (6) **Zero-Hardcoded Evidence-Based Release Gates A–G** (`gate_evidence.py`) + **Hardened HF Export** (`export.py`). Current status is reported honestly as `PRETRAINING_STATUS = NOT_STARTED` (`blocked_at_gate = GATE_C_PRETRAINING_CHECKPOINT_VALIDATED`).
+   - **BumbleCore 300M Release 2.6 Training Integrity & Hugging Face Checkpoint ([Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)):** Enforces 6 verifiable engineering pillars — (1) 3-layer **Checkpoint Trust Layer** (`checkpoint_trust.py`: PyTorch tensor/shape/dtype/NaN-Inf inspection + live SHA-256 provenance + Ed25519 signing), (2) **Exact Zero-Overshoot Token Budget**, periodic verified auto-checkpointing (`--save-every`), automatic CUDA T4 `fp16` fallback, & 7-dimension **Exact Resume** (`trainer.py`), (3) **True Streaming Training Engine** (`streaming_loader.py`), (4) **Dataset Manifest & Split-Leakage Verification** (`dataset_governance.py`), (5) **15-Case Bilingual Independent Benchmark Suite** (`evaluation.py`), and (6) **Zero-Hardcoded Evidence-Based Release Gates A–G** (`gate_evidence.py`) + **Hardened Safetensors/Native HF Export** (`export.py`, `max_logit_diff = 0.0`). An initial GPU-pretrained checkpoint (`global_step = 50`, `3,276,800` Wikipedia ID+EN `CC-BY-SA-4.0` tokens, `val_loss = 9.03479`, `TRAINED_WITH_PROVENANCE`) is published on Hugging Face; because multi-GB weights are not bundled inside Git or Vercel Free, a fresh checkout without `./models/bumblecore-300m/` honestly reports `PRETRAINING_STATUS = NOT_STARTED` (`blocked_at_gate = GATE_C_PRETRAINING_CHECKPOINT_VALIDATED`) until the verified checkpoint is present locally.
    - Pure-Python **Resource Estimator** (`resource_estimator.py`) computing theoretical FP32/BF16/FP16/INT8/INT4 memory, AdamW sharded VRAM, FLOPs, and GPU cluster sizing with zero GPUs, plus **Distributed Training Preparation** (`distributed_prep.py`) for external DDP/FSDP/TP/PP clusters (strictly blocked from executing inside Vercel Free).
    - Verified local CPU checkpoints: `GNNM-01-Tiny` (`918,656` params) and `GNNM-01-12M` (`11,243,520` params). When no weights are loaded, the platform honestly reports `NATIVE MODEL INFERENCE: UNAVAILABLE IN CURRENT RUNTIME`.
 
@@ -177,7 +178,8 @@ gajahmada/
 │   ├── security/                        # AccessContext, AuthManager, NodeIdentity (0600 Ed25519), RateLimiter, Observability
 │   └── api/                             # server.py, v2_routes.py, observatory_routes.py, platform_routes.py, http_utils.py
 ├── interface/html/                      # Homepage (/), Cyberdeck (/dashboard), Brain Observatory (/brain*), Platform Pages (platform.html/js)
-├── scripts/ & sdk/                      # Training scripts, GIP stress harness, benchmark runner, & Official Python SDK
+├── notebooks/                           # Ready-to-run Google Colab GPU training & HF release notebook (train_bumblecore_300m_colab.ipynb)
+├── scripts/ & sdk/                      # Dataset prep, cloud GPU runner, fail-closed HF release CLI, GIP stress harness, benchmarks, & Python SDK
 └── tests/                               # 166 Automated Tests (+ 5 PyTorch acceptance suites in .venv312) across gnnm, platform, security, knowledge, cognition, memory, learning, network, integration
 ```
 
@@ -295,8 +297,8 @@ xychart-beta
 
 ## Roadmap & Future Infrastructure
 
-- **Operational Today (Verified):** Native `GNNM-01-Tiny` & `GNNM-01-12M` local checkpoints, 14-stage Cognitive + Meta-Cognitive Engine, Hybrid Knowledge (`FAISS CPU` local + `LightweightRetrievalProvider` Vercel), 5-Tier Memory, Brain Observatory, Model Factory & `TITANFORGE 70B` analytical software foundation, Nexus Prime lightweight routing, GIP/2.0 mesh, and Official Python SDK.
-- **Planned External Infrastructure (Not Required for Vercel Free):** External multi-GPU FSDP/TP/PP training clusters for `OPTICORE` (`1B–7B`) and `TITANFORGE` (`30B / 70B / 120B+`), dedicated native GNNM inference serving, permanent multi-node GIP/2.0 federation, and federated learning.
+- **Operational Today (Verified):** Native `GNNM-01-Tiny` & `GNNM-01-12M` local checkpoints, **GNNM BumbleCore 300M (`303,350,784` params)** Release 2.6 hardened GPU training pipeline & initial verified Hugging Face checkpoint ([Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)), 14-stage Cognitive + Meta-Cognitive Engine, Hybrid Knowledge (`FAISS CPU` local + `LightweightRetrievalProvider` Vercel), 5-Tier Memory, Brain Observatory, Model Factory & `TITANFORGE 70B` analytical software foundation, Nexus Prime lightweight routing, GIP/2.0 mesh, and Official Python SDK.
+- **Ongoing & Planned External GPU Compute (Separated from Vercel Free):** Continued `3.2768B`-token pretraining convergence, SFT stage, and Gate E held-out benchmark progression for `BumbleCore 300M` via `--resume auto`, plus external multi-GPU FSDP/TP/PP training clusters for `OPTICORE` (`1B–7B`) and `TITANFORGE` (`30B / 70B / 120B+`), dedicated native GNNM inference serving, permanent multi-node GIP/2.0 federation, and federated learning.
 
 ---
 

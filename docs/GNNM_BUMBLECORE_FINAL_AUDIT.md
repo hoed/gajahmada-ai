@@ -1,4 +1,6 @@
-# GajahMada GNNM BumbleCore 300M — Release 2.5 Final Engineering Audit
+# GajahMada GNNM BumbleCore 300M — Historical Release 2.5 Final Engineering Audit
+
+> **Note:** Superseded by **[GNNM_BUMBLECORE_26_FINAL_AUDIT.md](file:///home/hoed/gajahmada/docs/GNNM_BUMBLECORE_26_FINAL_AUDIT.md)** (Release 2.6 Training Integrity Hardening, live Tesla T4 GPU pretraining telemetry, and Hugging Face publication at [Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)).
 
 **Audit Date:** 2026-11-28  
 **Base Git Commit:** `ec200f8` (`main`)

@@ -1,4 +1,6 @@
-# GajahMada GNNM BumbleCore 300M — Release 2.5 Checklist
+# GajahMada GNNM BumbleCore 300M — Historical Release 2.5 Checklist
+
+> **Note:** Superseded by **[GNNM_BUMBLECORE_26_RELEASE_CHECKLIST.md](file:///home/hoed/gajahmada/docs/GNNM_BUMBLECORE_26_RELEASE_CHECKLIST.md)** (Release 2.6 Training Integrity Hardening, configured `3,276,800,000`-token budget, and live Hugging Face publication at [Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)).
 
 - [x] **Phase 0:** Repository audit & `docs/GNNM_BUMBLECORE_BASELINE.md` completed at commit `ec200f8`.
 - [x] **Phase 1:** `BumbleCoreConfig` & `BumbleCoreModel` implemented; exact `303,350,784` params verified on instantiated PyTorch BF16 model (`difference = 0`).
