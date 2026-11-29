@@ -28,6 +28,14 @@ venv/
 .env
 .env.local
 .env.*.local
+*.key
+
+# Internal Security & Engineering Audits (never tracked in public git)
+.internal/
+.audits/
+docs/*AUDIT*.md
+docs/*BASELINE*.md
+docs/*CHECKLIST*.md
 
 # AI Models & Knowledge
 models/*.gguf

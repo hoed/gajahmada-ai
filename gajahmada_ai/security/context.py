@@ -38,6 +38,7 @@ class AccessContext:
         info = actor_dict or {}
         role = str(info.get("role", "anonymous")).lower().strip() or "anonymous"
         actor = str(info.get("actor", "anonymous")).strip() or "anonymous"
+        is_anon = role == "anonymous"
         level_map = {
             "admin": "admin",
             "operator": "operator",
@@ -47,12 +48,12 @@ class AccessContext:
         return cls(
             actor_id=actor,
             actor_role=role,
-            organization_id=organization_id,
-            agent_id=agent_id,
-            session_id=session_id,
+            organization_id=None if is_anon else organization_id,
+            agent_id=None if is_anon else agent_id,
+            session_id=None if is_anon else session_id,
             node_id=node_id,
             access_level=level_map.get(role, "public"),
-            permissions=frozenset(permissions or ()),
+            permissions=frozenset() if is_anon else frozenset(permissions or ()),
             request_id=request_id or f"req-{uuid.uuid4().hex[:12]}",
         )
 

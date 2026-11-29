@@ -1,0 +1,83 @@
+name: CI & Security Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-lint:
+    name: Pytest & Frontend Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Run automated test suite
+        run: python -m pytest -q
+
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --check interface/html/app.js
+          node --check interface/html/brain.js
+          node --check interface/html/platform.js
+
+  dependency-and-secret-scan:
+    name: Dependency (OSV) & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pip-audit (OSV vulnerability scanner)
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip install -r requirements.txt
+
+      - name: Audit Python dependencies against OSV
+        run: pip-audit -r requirements.txt
+
+      - name: Check tracked files for accidental tokens or private keys
+        run: |
+          python - <<'PY'
+          import pathlib, re, subprocess, sys
+          patterns = [
+              ("HuggingFace Token", re.compile(r"\bhf_[A-Za-z0-9]{25,}\b")),
+              ("PEM Private Key", re.compile(r"-----BEGIN (?:PRIVATE|RSA PRIVATE|EC PRIVATE|OPENSSH PRIVATE) KEY-----")),
+              ("GitHub PAT", re.compile(r"\bghp_[A-Za-z0-9]{30,}\b")),
+          ]
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          findings = []
+          for rel in tracked:
+              p = pathlib.Path(rel)
+              if not p.is_file() or p.suffix in {".png", ".jpg", ".ico", ".pdf"}:
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              for label, rx in patterns:
+                  if rx.search(txt):
+                      findings.append(f"{label} pattern detected in {rel}")
+          if findings:
+              print("\n".join(findings), file=sys.stderr)
+              sys.exit(1)
+          print(f"Scanned {len(tracked)} tracked files — 0 secret patterns detected.")
+          PY

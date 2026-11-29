@@ -707,7 +707,9 @@ async def ai_chat(req: ChatRequest, request: Request):
     )
     response = reasoning_res.conclusion
 
-    # Closed-loop Experience Extraction & Bounded Strategy Adaptation (Level 1 & 2 Learning)
+    is_priv_caller = _is_privileged_actor(actor_info)
+
+    # Closed-loop Experience Extraction & Bounded Strategy Adaptation (Privileged Operators Only)
     learning_outcome = (
         learning_manager.record_outcome_and_adapt(
             objective=req.prompt,
@@ -715,95 +717,69 @@ async def ai_chat(req: ChatRequest, request: Request):
             memory_manager=memory_manager,
             rag_matches=matched_docs,
         )
-        if learning_manager
+        if (learning_manager and is_priv_caller)
         else {"strategy_version": 1, "retrieval_top_k": active_top_k, "procedural_record_id": None, "adaptation_triggered": False}
     )
 
-    # Persist every question & answer interaction into the GajahMada Brain (RAG Vector Store + 5-Tier Memory)
+    # Unauthenticated /ai/chat is strictly read-only (never mutates shared RAG, MemoryManager, working memory, or ledger).
+    # Authenticated operators persist Q&A into LOCAL Quarantine (never auto-promoted to COLLECTIVE).
     brain_record_id = None
-    try:
-        crawled_info = getattr(engine, "last_crawled_knowledge", None) if engine else None
-        if crawled_info and crawled_info.get("extract"):
-            knowledge_entry = f"{crawled_info['title']}: {crawled_info['extract']} (Referensi: {crawled_info.get('source_url', '')})"
-            src_type = "internet_knowledge_crawler"
-        else:
-            clean_resp = response.split("\n\n---\n📚")[0].strip()
-            knowledge_entry = f"Pertanyaan: {req.prompt.strip()} | Jawaban: {clean_resp}"
-            src_type = "cognitive_brain_qa_update"
+    if is_priv_caller:
+        try:
+            crawled_info = getattr(engine, "last_crawled_knowledge", None) if engine else None
+            if crawled_info and crawled_info.get("extract"):
+                knowledge_entry = f"{crawled_info['title']}: {crawled_info['extract']} (Referensi: {crawled_info.get('source_url', '')})"
+                src_type = "internet_knowledge_crawler"
+            else:
+                clean_resp = response.split("\n\n---\n📚")[0].strip()
+                knowledge_entry = f"Pertanyaan: {req.prompt.strip()} | Jawaban: {clean_resp}"
+                src_type = "cognitive_brain_qa_update"
 
-        # 1. Update 384-d Vector RAG Store (docs.json) if not already present and not a generic fallback
-        is_generic_fallback = (
-            "Permintaan telah diproses oleh **GajahMada Hybrid Cognitive Engine**" in response
-            or "Belum ada data spesifik untuk" in response
-        )
-        # Anonymous/low-privilege conversations must NOT write into the shared legacy RAG store
-        # (prevents knowledge poisoning and cross-user leakage); they stay in scoped MemoryManager.
-        may_write_shared_rag = src_type != "cognitive_brain_qa_update" or _is_privileged_actor(actor_info)
-        if rag and engine and may_write_shared_rag and not is_generic_fallback and knowledge_entry not in rag.doc_store:
-            k_emb = engine.create_embedding(knowledge_entry)
-            if k_emb:
-                rag.ingest(knowledge_entry, k_emb)
-                rag.flush()
+            is_generic_fallback = (
+                "Permintaan telah diproses oleh **GajahMada Hybrid Cognitive Engine**" in response
+                or "Belum ada data spesifik untuk" in response
+            )
+            if rag and engine and not is_generic_fallback and knowledge_entry not in rag.doc_store:
+                k_emb = engine.create_embedding(knowledge_entry)
+                if k_emb:
+                    rag.ingest(knowledge_entry, k_emb)
+                    rag.flush()
 
-        # 2. Persist Q&A with P2 Knowledge Quarantine Policy:
-        #    Unverified LLM/crawler outputs enter LOCAL Quarantine (UNVERIFIED),
-        #    never directly into COLLECTIVE memory until independently verified.
-        can_promote_collective = (
-            not is_generic_fallback
-            and reasoning_res.verification_status == "VERIFIED"
-            and float(reasoning_res.confidence) >= 0.85
-            and not reasoning_res.contradictions
-        )
-        if memory_manager:
-            target_tier = MemoryType.EPISODIC if is_generic_fallback else MemoryType.SEMANTIC
-            rec = memory_manager.store(
-                content=knowledge_entry,
-                memory_type=target_tier,
-                origin_node_id=identity.node_id if identity else "local",
-                source_type=src_type,
-                author="cognitive_brain",
-                confidence=reasoning_res.confidence,
-                verification_status=(
-                    VerificationStatus.VERIFIED if can_promote_collective else VerificationStatus.UNVERIFIED
-                ),
-                visibility_policy=(
-                    VisibilityPolicy.COLLECTIVE if can_promote_collective else VisibilityPolicy.LOCAL
-                ),
-            )
-            brain_record_id = rec["record_id"]
-            memory_manager.working.push({
-                "record_id": brain_record_id,
-                "question": req.prompt.strip(),
-                "answer_preview": response[:240],
-                "confidence": reasoning_res.confidence,
-                "timestamp": start,
-            })
-        # 3. Sync ONLY verified COLLECTIVE knowledge to Supabase pgvector (never quarantined/unverified)
-        if supabase_store and supabase_store.configured and can_promote_collective:
-            k_emb_sb = engine.create_embedding(knowledge_entry) if engine else None
-            sig_sb = identity.sign_message(knowledge_entry.encode("utf-8")) if identity else ""
-            supabase_store.upsert_knowledge(
-                content=knowledge_entry,
-                embedding=k_emb_sb,
-                source_type=src_type,
-                source_url=(crawled_info.get("source_url", "") if crawled_info else ""),
-                origin_node_id=identity.node_id if identity else "local",
-                signature=sig_sb,
-                confidence=reasoning_res.confidence,
-                verification_status="VERIFIED",
-                visibility="COLLECTIVE",
-            )
-        record_log("memory.brain", "OK", f"Brain knowledge updated from question '{req.prompt[:32]}' (id={brain_record_id}, docs={len(rag.doc_store) if rag else 0})")
-    except Exception as e:
-        record_log("memory.brain", "WARN", f"Brain knowledge update warning: {e}")
+            if memory_manager:
+                target_tier = MemoryType.EPISODIC if is_generic_fallback else MemoryType.SEMANTIC
+                epistemic_st = (
+                    VerificationStatus.DISPUTED
+                    if reasoning_res.contradictions
+                    else (VerificationStatus.MODEL_ASSESSED if not is_generic_fallback else VerificationStatus.UNVERIFIED)
+                )
+                rec = memory_manager.store(
+                    content=knowledge_entry,
+                    memory_type=target_tier,
+                    origin_node_id=identity.node_id if identity else "local",
+                    source_type=src_type,
+                    author=actor_info.get("actor", "operator"),
+                    confidence=reasoning_res.confidence,
+                    verification_status=epistemic_st,
+                    visibility_policy=VisibilityPolicy.LOCAL,
+                )
+                brain_record_id = rec["record_id"]
+                memory_manager.working.push({
+                    "record_id": brain_record_id,
+                    "question": req.prompt.strip(),
+                    "answer_preview": response[:240],
+                    "confidence": reasoning_res.confidence,
+                    "timestamp": start,
+                })
+            record_log("memory.brain", "OK", f"Brain knowledge updated from question '{req.prompt[:32]}' (id={brain_record_id}, docs={len(rag.doc_store) if rag else 0})")
+        except Exception as e:
+            record_log("memory.brain", "WARN", f"Brain knowledge update warning: {e}")
 
     task_hash = hashlib.sha256((req.prompt + response).encode()).hexdigest()
     signature = ""
     block_idx = 0
 
-    if blockchain and identity:
+    if is_priv_caller and blockchain and identity:
         try:
-            # P0 Strict Schema v2: ALL new blocks go through record_event() with full-envelope Ed25519 signature
             block = blockchain.record_event(
                 event_type=LedgerEventType.TASK_COMPLETED,
                 content_reference=f"{reasoning_res.reasoning_id}|{task_hash[:16]}",
@@ -1024,13 +1000,16 @@ def delete_knowledge_doc(doc_idx: int, request: Request):
 
 # ─── Node, Network, Config, Dependencies & Diagnostics Endpoints ──────────
 @app.get("/node/info")
-def node_info():
+def node_info(request: Request):
     ensure_initialized()
+    actor = auth_manager.resolve_optional_actor(request) if auth_manager else {"role": "anonymous"}
+    priv = _is_privileged_actor(actor)
     cap = engine.capability_status() if engine else {}
     return {
         "node_id": identity.node_id if identity else "uninitialized",
         "node_name": runtime_config.get("node", {}).get("name", "gajahmada-alpha"),
-        "peers": list(p2p.peers) if p2p else [],
+        "peers": list(p2p.peers) if (p2p and priv) else [],
+        "peers_count": len(p2p.peers) if p2p else 0,
         "blockchain_height": len(blockchain.chain) if blockchain else 0,
         "blockchain_valid": blockchain.is_chain_valid() if blockchain else True,
         "ledger_status": blockchain.status if blockchain else "UNKNOWN",
@@ -1050,8 +1029,9 @@ def node_info():
 
 
 @app.get("/node/peers")
-def get_peers():
+def get_peers(request: Request):
     ensure_initialized()
+    auth_manager.authenticate_request(request, required_capability="memory:read")
     return {"peers": list(p2p.peers) if p2p else []}
 
 

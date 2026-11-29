@@ -694,6 +694,8 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
     @router.get("/nodes")
     def observatory_nodes(request: Request):
         rt = get_runtime()
+        ctx = _build_access_context(rt, request)
+        is_privileged = ctx.actor_role in ("admin", "operator")
         identity = rt["identity"]
         discovery = rt["discovery"]
         p2p = rt["p2p"]
@@ -702,6 +704,7 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
         local_fp = hashlib.sha256(identity.node_id.encode("utf-8")).hexdigest()[:16]
         orgs = federation.list_organizations() if federation else []
         org_by_node = {o["node_id"]: o for o in orgs}
+        sanitized_orgs = orgs if is_privileged else [{**o, "endpoint": None} for o in orgs]
 
         peers = []
         for p in discovery.list_active_peers():
@@ -713,7 +716,7 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
                 "node_id": nid,
                 "fingerprint": hashlib.sha256(nid.encode("utf-8")).hexdigest()[:16] if nid else "N/A",
                 "node_name": p.get("node_name", "peer"),
-                "endpoint": p.get("endpoint", ""),
+                "endpoint": p.get("endpoint", "") if is_privileged else None,
                 "connection_status": "DISCONNECTED" if is_rev else "CONNECTED",
                 "trust_status": "REVOKED" if is_rev else trust,
                 "organization": org_info["org_name"] if org_info else "UNVERIFIED_OPERATOR",
@@ -733,10 +736,10 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
                 "ledger_height": len(rt["blockchain"].chain),
                 "revoked_peers_count": len(identity.revoked_node_ids),
             },
-            "bootstrap_urls": list(getattr(p2p, "peers", [])),
+            "bootstrap_urls": list(getattr(p2p, "peers", [])) if is_privileged else [],
             "registered_peers_count": len(peers),
             "trusted_peers_count": sum(1 for p in peers if p["trust_status"] == "TRUSTED"),
-            "federation_organizations": orgs,
+            "federation_organizations": sanitized_orgs,
             "peers": peers,
         }
 

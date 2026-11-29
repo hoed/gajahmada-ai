@@ -443,6 +443,15 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         identity = rt["identity"]
 
         actor_info = auth.authenticate_request(request, required_capability="learning:approve")
+        import os
+
+        models_root = os.path.realpath(os.path.abspath("./models"))
+        candidate_base = os.path.realpath(os.path.abspath(req.base_checkpoint_dir))
+        if candidate_base != models_root and not candidate_base.startswith(models_root + os.sep):
+            raise HTTPException(
+                status_code=400,
+                detail="base_checkpoint_dir must reside inside the workspace ./models directory.",
+            )
         sources_map = {s["source_id"]: source_reg.get(s["source_id"]) for s in source_reg.list_sources()}
         sources_map = {k: v for k, v in sources_map.items() if v is not None}
 
@@ -561,8 +570,16 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         rec = memory.storage.get_record(record_id)
         if not rec:
             raise HTTPException(status_code=404, detail=f"Memory record '{record_id}' not found.")
-        if rec.get("visibility_policy") == VisibilityPolicy.PRIVATE.value:
-            raise HTTPException(status_code=403, detail="PRIVATE memory cannot be promoted to COLLECTIVE.")
+        cur_vis = str(rec.get("visibility_policy", "")).upper()
+        if cur_vis in (
+            VisibilityPolicy.PRIVATE.value,
+            VisibilityPolicy.SESSION.value,
+            VisibilityPolicy.AGENT.value,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=f"{cur_vis} memory records cannot be promoted to COLLECTIVE.",
+            )
 
         clean_sources = [s.strip() for s in req.independent_sources if s and len(s.strip()) >= 4]
         if not clean_sources:
@@ -591,13 +608,25 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
             )
 
         discovery = rt["discovery"]
+        federation = rt.get("federation")
+        audit_logger = rt.get("audit_logger")
+        org_by_node = (
+            {o["node_id"]: o["org_id"] for o in federation.list_organizations()}
+            if federation
+            else {}
+        )
         verified_attestations: List[Dict[str, str]] = []
         seen_verifiers = set()
+        seen_orgs = set()
         distinct_evidence_hashes = set()
 
         for att in req.node_attestations:
             v_node = att.node_id.strip()
             if v_node in seen_verifiers or identity.is_revoked(v_node):
+                continue
+            v_org = org_by_node.get(v_node)
+            if v_org and v_org in seen_orgs:
+                # Prevent multi-node collusion within the same federated organization
                 continue
             # Verifier must be either the local node or an explicitly TRUSTED peer
             is_trusted_verifier = (
@@ -616,9 +645,12 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
             if not identity.verify_message(att_payload, att.signature.strip(), v_node):
                 continue
             seen_verifiers.add(v_node)
+            if v_org:
+                seen_orgs.add(v_org)
             distinct_evidence_hashes.add(att.evidence_hash.strip())
             verified_attestations.append({
                 "node_id": v_node,
+                "org_id": v_org or "independent",
                 "evidence_hash": att.evidence_hash.strip(),
                 "source_ref": att.source_ref.strip(),
             })
@@ -632,7 +664,8 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                 status_code=400,
                 detail=(
                     "independent_node_verification requires >= 2 cryptographically verified Ed25519 "
-                    "node_attestations from distinct TRUSTED verifiers with distinct evidence_hash values."
+                    "node_attestations from distinct TRUSTED verifiers (and distinct organizations when federated) "
+                    "with distinct evidence_hash values."
                 ),
             )
 
@@ -654,6 +687,19 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         memory.versioning.record_version_snapshot(
             rec, modified_by=actor_info["actor"], reason=f"promoted:{req.verification_method}"
         )
+        if audit_logger is not None:
+            audit_logger.record(
+                event_type="KNOWLEDGE_PROMOTED",
+                severity="INFO",
+                actor=actor_info["actor"],
+                action=f"POST /api/v2/knowledge/promote/{record_id}",
+                outcome=new_status,
+                details={
+                    "record_id": record_id,
+                    "verified_attestations": len(verified_attestations),
+                    "sources_count": len(clean_sources),
+                },
+            )
         blockchain.record_event(
             LedgerEventType.KNOWLEDGE_ACCEPTED,
             f"{record_id}|status={new_status}|attestations={len(verified_attestations)}|sources={len(clean_sources)}",
@@ -746,17 +792,24 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
 
     # ─── 5. /api/v2/network & /api/v2/nodes (P3 Full GIP/2.0 Handlers) ────────
     @router.get("/network")
-    def get_network_status():
+    def get_network_status(request: Request):
         rt = get_runtime()
         p2p = rt["p2p"]
         discovery = rt["discovery"]
         identity = rt["identity"]
+        auth = rt["auth"]
+        actor = auth.resolve_optional_actor(request)
+        is_priv = actor["role"] in ("admin", "operator")
+        peers_list = discovery.list_active_peers()
+        if not is_priv:
+            peers_list = [{**p, "endpoint": None} for p in peers_list]
         return {
             "protocol_version": "GIP/2.0",
             "local_node_id": identity.node_id,
             "transport": "Authenticated-HTTPS (libp2p-ready abstraction)",
-            "peers_urls": list(p2p.peers),
-            "discovered_nodes": discovery.list_active_peers(),
+            "peers_urls": list(p2p.peers) if is_priv else [],
+            "peers_count": len(p2p.peers),
+            "discovered_nodes": peers_list,
             "revoked_node_ids": sorted(identity.revoked_node_ids),
         }
 
@@ -956,16 +1009,22 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         return {"accepted": True, "ack": ack.model_dump()}
 
     @router.get("/nodes")
-    def list_nodes():
+    def list_nodes(request: Request):
         rt = get_runtime()
         discovery = rt["discovery"]
         identity = rt["identity"]
+        auth = rt["auth"]
+        actor = auth.resolve_optional_actor(request)
+        is_priv = actor["role"] in ("admin", "operator")
+        peers_list = discovery.list_active_peers()
+        if not is_priv:
+            peers_list = [{**p, "endpoint": None} for p in peers_list]
         return {
             "self_node": {
                 "node_id": identity.node_id,
                 "key_version": identity.key_version,
             },
-            "peers": discovery.list_active_peers(),
+            "peers": peers_list,
         }
 
     @router.post("/nodes/register")
@@ -1027,12 +1086,18 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
 
     # ─── 6. /api/v2/federation (Stage 4 Collective Knowledge Network) ─────────
     @router.get("/federation")
-    def list_federation_organizations():
+    def list_federation_organizations(request: Request):
         rt = get_runtime()
         federation = rt["federation"]
+        auth = rt["auth"]
+        actor = auth.resolve_optional_actor(request)
+        is_priv = actor["role"] in ("admin", "operator")
+        orgs = federation.list_organizations()
+        if not is_priv:
+            orgs = [{**o, "endpoint": None} for o in orgs]
         return {
-            "count": len(federation.list_organizations()),
-            "organizations": federation.list_organizations(),
+            "count": len(orgs),
+            "organizations": orgs,
         }
 
     @router.post("/federation/organizations")

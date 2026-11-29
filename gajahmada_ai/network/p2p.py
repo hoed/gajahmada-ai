@@ -6,13 +6,15 @@ from gajahmada_ai.security.ssrf import validate_peer_url
 
 _DEFAULT_TIMEOUT = httpx.Timeout(5.0)
 _MAX_PEERS = 64
+_MAX_SYNC_RESPONSE_BYTES = 65536
+_MAX_DISCOVERED_PEERS_PER_SYNC = 32
 
 
 class P2PNetwork:
     """
-    Asynchronous P2P Network Manager with strict SSRF protection.
-    Preserves v1 methods (`add_peer`, `remove_peer`, `broadcast`, `sync_peers`)
-    while preventing registration of cloud metadata or restricted internal ports.
+    Asynchronous P2P Network Manager with strict SSRF & redirect protection.
+    Prevents registration or outbound calls to cloud metadata, restricted ports,
+    or HTTP redirect targets.
     """
 
     def __init__(self, host: str, port: int, allow_local: bool = True):
@@ -53,28 +55,49 @@ class P2PNetwork:
     def remove_peer(self, peer_url: str):
         self.peers.discard(peer_url.strip().rstrip("/"))
 
-    async def broadcast(self, endpoint: str, data: Dict[str, Any]):
-        """Broadcast signed payload to all peers with timeout."""
-        if not self.peers:
+    def _safe_outbound_peers(self) -> List[str]:
+        """Re-validate peers right before outbound I/O to prevent DNS-rebinding TOCTOU."""
+        safe: List[str] = []
+        for peer in list(self.peers):
+            ok, clean = validate_peer_url(
+                peer,
+                allow_local=self.allow_local,
+                resolve_dns=not self.allow_local,
+            )
+            if ok:
+                safe.append(clean)
+        return safe
+
+    async def broadcast(self, endpoint: str, data: Dict[str, Any], headers: Optional[Dict[str, str]] = None):
+        """Broadcast signed payload to validated peers with redirects disabled."""
+        if not endpoint.startswith("/"):
+            raise ValueError("Broadcast endpoint path must start with '/'")
+        safe_peers = self._safe_outbound_peers()
+        if not safe_peers:
             return []
-        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT, follow_redirects=False) as client:
             tasks = [
-                client.post(f"{peer}{endpoint}", json=data)
-                for peer in list(self.peers)
+                client.post(f"{peer}{endpoint}", json=data, headers=headers)
+                for peer in safe_peers
             ]
             return await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def sync_peers(self, bootstrap_peers: List[str]):
-        """Discover additional peers from bootstrap nodes."""
-        for bp in bootstrap_peers:
+    async def sync_peers(self, bootstrap_peers: List[str], headers: Optional[Dict[str, str]] = None):
+        """Discover additional peers from bootstrap nodes with redirects disabled and bounded payload."""
+        for bp in bootstrap_peers[:_MAX_DISCOVERED_PEERS_PER_SYNC]:
             self.add_peer(bp)
 
-        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as client:
-            for peer in list(self.peers):
+        safe_peers = self._safe_outbound_peers()
+        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT, follow_redirects=False) as client:
+            for peer in safe_peers:
                 try:
-                    res = await client.get(f"{peer}/node/peers")
-                    if res.status_code == 200:
-                        for np_url in res.json().get("peers", []):
-                            self.add_peer(np_url)
+                    res = await client.get(f"{peer}/node/peers", headers=headers)
+                    if res.status_code == 200 and len(res.content) <= _MAX_SYNC_RESPONSE_BYTES:
+                        body = res.json()
+                        raw_list = body.get("peers", []) if isinstance(body, dict) else []
+                        if isinstance(raw_list, list):
+                            for np_url in raw_list[:_MAX_DISCOVERED_PEERS_PER_SYNC]:
+                                if isinstance(np_url, str):
+                                    self.add_peer(np_url)
                 except Exception:
                     pass
