@@ -172,6 +172,52 @@ if HAS_TORCH:
                 )
             return logits, loss
 
+        def _sample_next_token(
+            self,
+            next_logits: "torch.Tensor",
+            recent_ids: "torch.Tensor",
+            temperature: float = 0.7,
+            top_k: int = 40,
+            top_p: float = 1.0,
+            repetition_penalty: float = 1.15,
+            generator: Optional["torch.Generator"] = None,
+        ) -> "torch.Tensor":
+            logits = next_logits.float().clone()
+            if repetition_penalty > 1.0 and recent_ids.numel() > 0:
+                window = recent_ids[:, -64:]
+                for b in range(window.size(0)):
+                    seen = set(window[b].tolist())
+                    for tok_id in seen:
+                        if 0 <= tok_id < logits.size(-1):
+                            if logits[b, tok_id] > 0:
+                                logits[b, tok_id] /= repetition_penalty
+                            else:
+                                logits[b, tok_id] *= repetition_penalty
+
+            # Greedy decoding when temperature <= 0
+            if temperature <= 0.0:
+                return torch.argmax(logits, dim=-1, keepdim=True)
+
+            logits = logits / max(float(temperature), 1e-5)
+
+            if top_k > 0:
+                k = min(int(top_k), logits.size(-1))
+                v, _ = torch.topk(logits, k)
+                logits[logits < v[:, [-1]]] = -float("inf")
+
+            if 0.0 < top_p < 1.0:
+                sorted_logits, sorted_indices = torch.sort(logits, descending=True, dim=-1)
+                sorted_probs = F.softmax(sorted_logits, dim=-1)
+                cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+                sorted_remove = cumulative_probs > float(top_p)
+                sorted_remove[..., 1:] = sorted_remove[..., :-1].clone()
+                sorted_remove[..., 0] = False
+                remove_mask = sorted_remove.scatter(dim=-1, index=sorted_indices, src=sorted_remove)
+                logits = logits.masked_fill(remove_mask, -float("inf"))
+
+            probs = F.softmax(logits, dim=-1)
+            return torch.multinomial(probs, num_samples=1, generator=generator)
+
         @torch.no_grad()
         def generate(
             self,
@@ -181,31 +227,69 @@ if HAS_TORCH:
             top_k: int = 40,
             repetition_penalty: float = 1.15,
             eos_id: Optional[int] = None,
+            top_p: float = 1.0,
+            stop_token_ids: Optional[set] = None,
+            generator: Optional["torch.Generator"] = None,
         ) -> "torch.Tensor":
             self.eval()
             out = input_ids
-            for _ in range(max_new_tokens):
+            stops = set(stop_token_ids or ())
+            if eos_id is not None:
+                stops.add(int(eos_id))
+            for _ in range(max(0, int(max_new_tokens))):
                 ctx = out[:, -self.cfg.max_seq_len :]
                 logits, _ = self.forward(ctx)
-                next_logits = logits[:, -1, :]
-                if repetition_penalty > 1.0:
-                    for b in range(out.size(0)):
-                        recent = set(out[b, -32:].tolist())
-                        for tok_id in recent:
-                            if next_logits[b, tok_id] > 0:
-                                next_logits[b, tok_id] /= repetition_penalty
-                            else:
-                                next_logits[b, tok_id] *= repetition_penalty
-                next_logits = next_logits / max(temperature, 1e-4)
-                if top_k > 0:
-                    v, _ = torch.topk(next_logits, min(top_k, next_logits.size(-1)))
-                    next_logits[next_logits < v[:, [-1]]] = -float("inf")
-                probs = F.softmax(next_logits, dim=-1)
-                next_tok = torch.multinomial(probs, num_samples=1)
+                next_tok = self._sample_next_token(
+                    logits[:, -1, :],
+                    recent_ids=out,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    repetition_penalty=repetition_penalty,
+                    generator=generator,
+                )
                 out = torch.cat([out, next_tok], dim=1)
-                if eos_id is not None and int(next_tok[0, 0].item()) == eos_id:
+                if stops and out.size(0) == 1 and int(next_tok[0, 0].item()) in stops:
                     break
             return out
+
+        @torch.no_grad()
+        def generate_stream_ids(
+            self,
+            input_ids: "torch.Tensor",
+            max_new_tokens: int = 64,
+            temperature: float = 0.7,
+            top_k: int = 40,
+            top_p: float = 1.0,
+            repetition_penalty: float = 1.15,
+            eos_id: Optional[int] = None,
+            stop_token_ids: Optional[set] = None,
+            generator: Optional["torch.Generator"] = None,
+        ):
+            """Autoregressively yield generated token IDs one step at a time."""
+            self.eval()
+            out = input_ids
+            stops = set(stop_token_ids or ())
+            if eos_id is not None:
+                stops.add(int(eos_id))
+            for _ in range(max(0, int(max_new_tokens))):
+                ctx = out[:, -self.cfg.max_seq_len :]
+                logits, _ = self.forward(ctx)
+                next_tok = self._sample_next_token(
+                    logits[:, -1, :],
+                    recent_ids=out,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    repetition_penalty=repetition_penalty,
+                    generator=generator,
+                )
+                tok_id = int(next_tok[0, 0].item())
+                out = torch.cat([out, next_tok], dim=1)
+                if stops and tok_id in stops:
+                    yield tok_id, True
+                    break
+                yield tok_id, False
 else:
     class GNNMTransformer:  # type: ignore
         def __init__(self, cfg: GNNMConfig):

@@ -15,6 +15,11 @@ from gajahmada_ai.cognition.models import (
     ReasoningStepSummary,
 )
 from gajahmada_ai.cognition.perception import PerceptionModule
+from gajahmada_ai.neural.independence import (
+    InferenceMode,
+    record_inference_audit,
+    resolve_inference_mode,
+)
 from gajahmada_ai.neural.router import ModelRouter
 from gajahmada_ai.neural.interfaces import GenerationResult
 from gajahmada_ai.reasoning.evidence import EvidenceReasoner
@@ -39,6 +44,8 @@ class CognitiveReasoningPipeline:
         fallback_synthesizer: Optional[Callable[[str, str], str]] = None,
         knowledge_controller: Optional[Any] = None,
         learning_event_tracker: Optional[Any] = None,
+        audit_logger: Optional[Any] = None,
+        node_id: Optional[str] = None,
     ):
         self.perception = PerceptionModule()
         self.intent_classifier = IntentClassifier()
@@ -53,6 +60,8 @@ class CognitiveReasoningPipeline:
         self.fallback_synthesizer = fallback_synthesizer
         self.knowledge_controller = knowledge_controller
         self.metacognitive_orchestrator = MetaCognitiveOrchestrator(event_tracker=learning_event_tracker)
+        self.audit_logger = audit_logger
+        self.node_id = node_id or "local"
         self.history: Dict[str, ReasoningResult] = {}
 
     def execute(
@@ -64,8 +73,10 @@ class CognitiveReasoningPipeline:
         temperature: float = 0.7,
         use_neural: bool = True,
         actor_context: Optional[Any] = None,
+        inference_mode: Optional[str] = None,
     ) -> ReasoningResult:
         t0 = time.time()
+        eff_mode = resolve_inference_mode(inference_mode)
         reasoning_id = f"rsn-{uuid.uuid4().hex[:12]}"
         steps: List[ReasoningStepSummary] = []
 
@@ -93,7 +104,7 @@ class CognitiveReasoningPipeline:
 
         # 2B. META-COGNITIVE TEMPORAL ORCHESTRATION BRANCH
         # Prevents semantic RAG from overriding user meta-learning / temporal knowledge-state queries.
-        if intent.is_meta_cognitive and intent.meta_cognitive_intent:
+        if eff_mode != InferenceMode.NATIVE_ONLY and intent.is_meta_cognitive and intent.meta_cognitive_intent:
             mc_out = self.metacognitive_orchestrator.handle(
                 query=perceived.normalized_text,
                 meta_intent=intent.meta_cognitive_intent,
@@ -158,10 +169,10 @@ class CognitiveReasoningPipeline:
             self.history[reasoning_id] = result
             return result
 
-        # 3. MEMORY & HYBRID KNOWLEDGE RETRIEVAL (Additive — preserves existing memory_records path)
-        raw_evidence = list(memory_records or [])
+        # 3. MEMORY & HYBRID KNOWLEDGE RETRIEVAL (Additive — skipped in NATIVE_ONLY mode)
+        raw_evidence = [] if eff_mode == InferenceMode.NATIVE_ONLY else list(memory_records or [])
         hybrid_context_block = ""
-        if self.knowledge_controller is not None and actor_context is not None:
+        if eff_mode != InferenceMode.NATIVE_ONLY and self.knowledge_controller is not None and actor_context is not None:
             try:
                 hk_res = self.knowledge_controller.query(
                     query=perceived.normalized_text,
@@ -236,9 +247,7 @@ class CognitiveReasoningPipeline:
             )
         )
 
-        # 6C. NEURAL REASONING (Only when a local neural backend is actually loaded)
-        # Skip neural generation when a deterministic/real-time specialist should answer directly
-        # (exact math, live weather/temperature, exact Al-Qur'an verse, or live system clock).
+        # 6C. NEURAL REASONING (Only when a local/gateway neural backend is actually loaded)
         ql_norm = perceived.normalized_text.lower()
         is_exact_math = bool(symbolic_res.applicable and symbolic_res.math_value is not None)
         is_realtime_or_scripture = any(
@@ -249,20 +258,49 @@ class CognitiveReasoningPipeline:
                 "jam berapa", "tanggal berapa", "hari apa", "waktu sekarang", "jam sekarang", "what time",
             )
         )
-        run_neural = use_neural and not is_exact_math and not is_realtime_or_scripture
-
-        context_str = hybrid_context_block or "\n".join(e.content for e in evidence_res.evidence_items[:3])
-        neural_res = self.model_router.route_generation(
-            prompt=perceived.normalized_text,
-            context=context_str,
-            task_type=intent.primary_intent,
-            max_tokens=max_tokens,
-            temperature=temperature,
-        ) if run_neural else GenerationResult(
-            text="", backend_name="skipped", model_id="-", neural_used=False,
-            tokens_generated=0, latency_ms=0.0,
-            warning="Neural step skipped: handled by deterministic/live specialist resolver.",
+        run_neural = (
+            True
+            if eff_mode == InferenceMode.NATIVE_ONLY
+            else (use_neural and not is_exact_math and not is_realtime_or_scripture)
         )
+
+        context_str = (
+            ""
+            if eff_mode == InferenceMode.NATIVE_ONLY
+            else (hybrid_context_block or "\n".join(e.content for e in evidence_res.evidence_items[:3]))
+        )
+        if eff_mode == InferenceMode.NATIVE_ONLY:
+            # Strictly require native BumbleCore (local or gateway); never use GGUF or external providers
+            active_b = self.model_router.get_active_neural_backend()
+            if active_b is not None and active_b.metadata.backend_type in ("gajahmada-native", "bumblecore-gateway"):
+                neural_res = active_b.generate(
+                    prompt=perceived.normalized_text,
+                    context="",
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                )
+            else:
+                neural_res = GenerationResult(
+                    text="",
+                    backend_name="gajahmada-native",
+                    model_id="GNNM-BumbleCore",
+                    neural_used=False,
+                    tokens_generated=0,
+                    latency_ms=0.0,
+                    warning="Native BumbleCore model is not loaded or connected.",
+                )
+        else:
+            neural_res = self.model_router.route_generation(
+                prompt=perceived.normalized_text,
+                context=context_str,
+                task_type=intent.primary_intent,
+                max_tokens=max_tokens,
+                temperature=temperature,
+            ) if run_neural else GenerationResult(
+                text="", backend_name="skipped", model_id="-", neural_used=False,
+                tokens_generated=0, latency_ms=0.0,
+                warning="Neural step skipped: handled by deterministic/live specialist resolver.",
+            )
         steps.append(
             ReasoningStepSummary(
                 step_index=8,
@@ -270,7 +308,7 @@ class CognitiveReasoningPipeline:
                 summary=(
                     f"Neural backend '{neural_res.backend_name}' executed (neural_used={neural_res.neural_used})"
                     if neural_res.neural_used
-                    else f"Neural inference inactive ({neural_res.warning}); relying on Symbolic + Evidence reasoning"
+                    else f"Neural inference inactive ({neural_res.warning}); mode={eff_mode.value}"
                 ),
                 outcome="EXECUTED" if neural_res.neural_used else "UNAVAILABLE_REPORTED",
             )
@@ -279,10 +317,11 @@ class CognitiveReasoningPipeline:
         # 7. EVIDENCE FUSION
         fused = self.combiner.fuse(
             objective=perceived.normalized_text,
-            symbolic_res=symbolic_res,
+            symbolic_res=symbolic_res if eff_mode != InferenceMode.NATIVE_ONLY else self.symbolic_reasoner.reason("", facts=[]),
             evidence_res=evidence_res,
             neural_res=neural_res,
-            fallback_synthesizer=self.fallback_synthesizer,
+            fallback_synthesizer=None if eff_mode == InferenceMode.NATIVE_ONLY else self.fallback_synthesizer,
+            inference_mode=eff_mode.value,
         )
         steps.append(
             ReasoningStepSummary(
@@ -352,9 +391,27 @@ class CognitiveReasoningPipeline:
         ]
 
         cap_report = self.model_router.capability_report()
+        cap_report["inference_mode"] = eff_mode.value
         cap_report["neural_used_in_this_call"] = neural_res.neural_used
-        cap_report["symbolic_used_in_this_call"] = symbolic_res.applicable
+        cap_report["symbolic_used_in_this_call"] = False if eff_mode == InferenceMode.NATIVE_ONLY else symbolic_res.applicable
         cap_report["evidence_count_in_this_call"] = len(evidence_models)
+        if fused.get("native_status"):
+            cap_report["native_status"] = fused["native_status"]
+
+        if neural_res.neural_used or eff_mode == InferenceMode.NATIVE_ONLY:
+            meta = neural_res.metadata or {}
+            record_inference_audit(
+                self.audit_logger,
+                model_id=neural_res.model_id,
+                checkpoint_sha256=meta.get("checkpoint_sha256") or cap_report.get("checkpoint_sha256"),
+                inference_node=meta.get("inference_node") or cap_report.get("inference_node") or self.node_id,
+                mode=eff_mode.value,
+                backend=neural_res.backend_name,
+                neural_used=neural_res.neural_used,
+                knowledge_records_used=len(evidence_models),
+                latency_ms=neural_res.latency_ms or ((time.time() - t0) * 1000),
+                status="EXECUTED" if neural_res.neural_used else "NATIVE_MODEL_UNAVAILABLE",
+            )
 
         result = ReasoningResult(
             reasoning_id=reasoning_id,

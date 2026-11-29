@@ -1,0 +1,48 @@
+services:
+  bumblecore-inference:
+    build:
+      context: .
+      dockerfile: Dockerfile.inference
+    container_name: gajahmada-bumblecore-inference
+    ports:
+      - "${GAJAHMADA_INFERENCE_PORT:-8090}:8090"
+    environment:
+      GAJAHMADA_INFERENCE_HOST: "0.0.0.0"
+      GAJAHMADA_INFERENCE_PORT: "8090"
+      GAJAHMADA_INFERENCE_KEY: "${GAJAHMADA_INFERENCE_KEY:?Set GAJAHMADA_INFERENCE_KEY}"
+      GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR: "/app/models/${BUMBLECORE_CHECKPOINT_NAME:-gnnm-01-tiny}"
+      GAJAHMADA_INFERENCE_DEVICE: "${GAJAHMADA_INFERENCE_DEVICE:-auto}"
+      GAJAHMADA_INFERENCE_PRECISION: "${GAJAHMADA_INFERENCE_PRECISION:-auto}"
+      GAJAHMADA_INFERENCE_MODE: "${GAJAHMADA_INFERENCE_MODE:-NATIVE_WITH_KNOWLEDGE}"
+      GAJAHMADA_INFERENCE_TIMEOUT_S: "${GAJAHMADA_INFERENCE_TIMEOUT_S:-30}"
+      GAJAHMADA_INFERENCE_RATE_LIMIT: "${GAJAHMADA_INFERENCE_RATE_LIMIT:-60}"
+    volumes:
+      - ./models:/app/models:ro
+    restart: unless-stopped
+
+  bumblecore-inference-gpu:
+    profiles: ["gpu"]
+    build:
+      context: .
+      dockerfile: Dockerfile.inference
+    container_name: gajahmada-bumblecore-inference-gpu
+    ports:
+      - "${GAJAHMADA_INFERENCE_PORT:-8090}:8090"
+    environment:
+      GAJAHMADA_INFERENCE_HOST: "0.0.0.0"
+      GAJAHMADA_INFERENCE_PORT: "8090"
+      GAJAHMADA_INFERENCE_KEY: "${GAJAHMADA_INFERENCE_KEY:?Set GAJAHMADA_INFERENCE_KEY}"
+      GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR: "/app/models/${BUMBLECORE_CHECKPOINT_NAME:-bumblecore-300m-export}"
+      GAJAHMADA_INFERENCE_DEVICE: "cuda"
+      GAJAHMADA_INFERENCE_PRECISION: "${GAJAHMADA_INFERENCE_PRECISION:-bf16}"
+      GAJAHMADA_INFERENCE_MODE: "${GAJAHMADA_INFERENCE_MODE:-NATIVE_WITH_KNOWLEDGE}"
+    volumes:
+      - ./models:/app/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped

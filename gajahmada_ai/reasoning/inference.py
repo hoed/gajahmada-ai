@@ -20,7 +20,39 @@ class HybridInferenceCombiner:
         evidence_res: EvidenceEvaluationResult,
         neural_res: Optional[GenerationResult],
         fallback_synthesizer: Optional[Any] = None,
+        inference_mode: str = "NATIVE_WITH_KNOWLEDGE",
     ) -> Dict[str, Any]:
+        if inference_mode == "NATIVE_ONLY":
+            if neural_res and neural_res.neural_used and neural_res.text:
+                return {
+                    "conclusion": neural_res.text,
+                    "confidence": 0.72,
+                    "uncertainty": 0.28,
+                    "verification_status": "UNVERIFIED",
+                    "native_status": "EXECUTED",
+                    "verified_facts": [],
+                    "unverified_claims": [
+                        f"Native BumbleCore generation ({neural_res.model_id}): {neural_res.text[:240]}"
+                    ],
+                    "inferences": [f"Generated exclusively by native model {neural_res.model_id}."],
+                    "unknown_information": [],
+                }
+            reason = (neural_res.warning if neural_res and neural_res.warning else "Native BumbleCore weights not loaded.")
+            return {
+                "conclusion": (
+                    f"NATIVE_MODEL_UNAVAILABLE: BumbleCore native inference is unavailable in NATIVE_ONLY mode "
+                    f"({reason}). External LLM fallback is disabled."
+                ),
+                "confidence": 0.0,
+                "uncertainty": 1.0,
+                "verification_status": "UNVERIFIED",
+                "native_status": "NATIVE_MODEL_UNAVAILABLE",
+                "verified_facts": [],
+                "unverified_claims": [],
+                "inferences": [],
+                "unknown_information": [f"Native BumbleCore unavailable: {reason}"],
+            }
+
         verified_facts = []
         unverified_claims = []
         inferences = []

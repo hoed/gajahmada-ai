@@ -3,7 +3,7 @@ import json
 import math
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from gajahmada_ai.neural.interfaces import (
     GenerationResult,
@@ -22,15 +22,21 @@ def _try_import(name: str) -> Optional[Any]:
 
 class PyTorchNativeBackend(InferenceBackend):
     """
-    PyTorch & GajahMada-Native Neural Research Backend.
-    Supports loading either PyTorch checkpoints (`.pt` / `.pth`) or GajahMada
-    NumPy/JSON neural weight matrices (`.gmweights.json`) for local neural
-    representation and classification research without external cloud dependencies.
+    GajahMada Native Neural Inference Backend (`gajahmada-native`).
+    Primary local runtime for verified BumbleCore / GNNM Transformer checkpoints
+    (`model.safetensors` or `model.pt` + `config.json` + `tokenizer.json`), with
+    legacy `.gmweights.json` research compatibility preserved.
     """
 
-    def __init__(self, model_path: str = "./models/gajahmada_native.gmweights.json", context_window: int = 2048):
+    def __init__(
+        self,
+        model_path: str = "./models/gajahmada_native.gmweights.json",
+        context_window: int = 2048,
+        strict_integrity: bool = True,
+    ):
         self.model_path = model_path
         self.context_window = context_window
+        self.strict_integrity = strict_integrity
         self._torch = _try_import("torch")
         self._np = _try_import("numpy")
         self._weights: Optional[Dict[str, Any]] = None
@@ -41,7 +47,7 @@ class PyTorchNativeBackend(InferenceBackend):
             backend_type="gajahmada-native",
             model_path=model_path,
             context_window=context_window,
-            quantization="FP32-Native",
+            quantization="Native",
             is_loaded=False,
         )
 
@@ -51,19 +57,17 @@ class PyTorchNativeBackend(InferenceBackend):
             self.metadata.model_path = model_path
             self.metadata.model_id = os.path.basename(model_path)
 
-        # Auto-discover trained GNNM checkpoint directory (./models/gnnm-*) only when using default placeholder path
-        if (
-            not os.path.exists(self.model_path)
-            and os.path.normpath(self.model_path) == os.path.normpath("./models/gajahmada_native.gmweights.json")
-            and os.path.isdir("./models")
-        ):
-            for entry in sorted(os.listdir("./models")):
-                cand = os.path.join("./models", entry)
-                if entry.startswith("gnnm-") and os.path.isdir(cand) and os.path.exists(os.path.join(cand, "model.pt")):
-                    self.model_path = cand
-                    self.metadata.model_path = cand
-                    self.metadata.model_id = entry
-                    break
+        is_default_placeholder = os.path.normpath(self.model_path) == os.path.normpath(
+            "./models/gajahmada_native.gmweights.json"
+        )
+        if not os.path.exists(self.model_path) and is_default_placeholder:
+            from gajahmada_ai.gnnm.inference import discover_bumblecore_checkpoint
+
+            discovered = discover_bumblecore_checkpoint()
+            if discovered:
+                self.model_path = discovered
+                self.metadata.model_path = discovered
+                self.metadata.model_id = os.path.basename(discovered)
 
         if not os.path.exists(self.model_path):
             self._load_error = f"Native neural weight file not found at '{self.model_path}'"
@@ -71,22 +75,35 @@ class PyTorchNativeBackend(InferenceBackend):
             return False
 
         try:
-            # Support loading a trained GNNM checkpoint directory (config.json + tokenizer.json + model.pt)
-            if os.path.isdir(self.model_path) and os.path.exists(os.path.join(self.model_path, "model.pt")):
+            has_native_ckpt = os.path.isdir(self.model_path) and (
+                os.path.isfile(os.path.join(self.model_path, "model.safetensors"))
+                or os.path.isfile(os.path.join(self.model_path, "model.pt"))
+            )
+            if has_native_ckpt:
                 if self._torch is None:
-                    self._load_error = "PyTorch package is not installed for GNNM checkpoint loading"
+                    self._load_error = "PyTorch package is not installed for BumbleCore/GNNM checkpoint loading"
                     self.metadata.is_loaded = False
                     return False
-                from gajahmada_ai.gnnm.inference import GNNMInferenceEngine
+                from gajahmada_ai.gnnm.inference import BumbleCoreInferenceRuntime
 
-                self._gnnm_engine = GNNMInferenceEngine(self.model_path)
-                self._weights = {"type": "gnnm_transformer", "name": self._gnnm_engine.cfg.name}
+                self._gnnm_engine = BumbleCoreInferenceRuntime(
+                    checkpoint_dir=self.model_path,
+                    device=kwargs.get("device"),
+                    precision=kwargs.get("precision", "auto"),
+                    strict_integrity=kwargs.get("strict_integrity", self.strict_integrity),
+                )
+                self._weights = {
+                    "type": "gnnm_transformer",
+                    "name": self._gnnm_engine.cfg.name,
+                    "checkpoint_sha256": self._gnnm_engine.checkpoint_sha256,
+                }
                 self.metadata.model_id = self._gnnm_engine.cfg.name
                 self.metadata.context_window = self._gnnm_engine.cfg.max_seq_len
-                self.metadata.quantization = "FP32-GNNM-Native"
+                self.metadata.quantization = f"{self._gnnm_engine.precision.upper()}-{self._gnnm_engine.weights_format}"
                 self.metadata.is_loaded = True
                 self._load_error = None
                 return True
+
             if self.model_path.endswith(".json"):
                 with open(self.model_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -111,12 +128,32 @@ class PyTorchNativeBackend(InferenceBackend):
             self.metadata.is_loaded = False
             return False
 
+    def _build_grounded_prompt(self, prompt: str, context: str, gen_budget: int) -> str:
+        assert self._gnnm_engine is not None
+        max_seq = int(self._gnnm_engine.cfg.max_seq_len)
+        tok = self._gnnm_engine.tokenizer
+        prompt_ids = tok.encode(prompt, add_bos=False, add_eos=False)
+        if context:
+            ctx_budget = max(0, max_seq - gen_budget - len(prompt_ids) - 16)
+            ctx_ids = tok.encode(context, add_bos=False, add_eos=False)
+            if len(ctx_ids) > ctx_budget:
+                ctx_ids = ctx_ids[:ctx_budget]
+            bounded_ctx = tok.decode(ctx_ids, skip_special_tokens=True).strip() if ctx_ids else ""
+            if bounded_ctx:
+                return f"Konteks:\n{bounded_ctx}\n\nPertanyaan: {prompt}\nJawaban:"
+        return prompt
+
     def generate(
         self,
         prompt: str,
         context: str = "",
         max_tokens: int = 256,
         temperature: float = 0.7,
+        top_k: int = 40,
+        top_p: float = 0.92,
+        repetition_penalty: float = 1.15,
+        stop_sequences: Optional[Sequence[str]] = None,
+        timeout_sec: Optional[float] = None,
     ) -> GenerationResult:
         t0 = time.perf_counter()
         if not self.metadata.is_loaded or self._weights is None:
@@ -131,44 +168,42 @@ class PyTorchNativeBackend(InferenceBackend):
             )
 
         if self._gnnm_engine is not None:
-            # Token-budget-aware context construction respecting GNNM max_seq_len
-            # (replaces legacy fixed 240-char truncation without altering checkpoint format)
             max_seq = int(self._gnnm_engine.cfg.max_seq_len)
-            gen_budget = min(max(16, int(max_tokens)), max(16, max_seq // 3), 96)
-            tok = self._gnnm_engine.tokenizer
-            prompt_ids = tok.encode(prompt, add_bos=False, add_eos=False)
-            if context:
-                ctx_budget = max(0, max_seq - gen_budget - len(prompt_ids) - 8)
-                ctx_ids = tok.encode(context, add_bos=False, add_eos=False)
-                if len(ctx_ids) > ctx_budget:
-                    ctx_ids = ctx_ids[:ctx_budget]
-                bounded_ctx = tok.decode(ctx_ids, skip_special_tokens=True).strip() if ctx_ids else ""
-                full_prompt = f"{bounded_ctx}\n{prompt}" if bounded_ctx else prompt
-            else:
-                full_prompt = prompt
+            gen_budget = min(max(1, int(max_tokens)), max(16, max_seq // 2))
+            full_prompt = self._build_grounded_prompt(prompt, context, gen_budget)
 
-            text = self._gnnm_engine.generate(
-                full_prompt,
+            out = self._gnnm_engine.generate_detailed(
+                prompt_or_ids=full_prompt,
                 max_new_tokens=gen_budget,
-                temperature=min(max(temperature, 0.2), 1.0),
+                temperature=float(temperature),
+                top_k=int(top_k),
+                top_p=float(top_p),
+                repetition_penalty=float(repetition_penalty),
+                stop_sequences=stop_sequences,
+                timeout_sec=timeout_sec,
             )
-            elapsed_ms = round((time.perf_counter() - t0) * 1000, 3)
             return GenerationResult(
-                text=text,
+                text=out.text,
                 backend_name="gajahmada-native",
-                model_id=self.metadata.model_id,
+                model_id=out.model_id,
                 neural_used=True,
-                tokens_generated=len(text.split()),
-                latency_ms=elapsed_ms,
+                tokens_generated=out.completion_tokens,
+                latency_ms=out.latency_ms,
                 metadata={
                     "architecture": "GNNM-DecoderOnly-Transformer",
-                    "version": self.metadata.version,
-                    "max_seq_len": max_seq,
-                    "gen_token_budget": gen_budget,
+                    "checkpoint_sha256": out.checkpoint_sha256,
+                    "tokenizer_sha256": out.tokenizer_sha256,
+                    "training_status": out.training_status,
+                    "device": out.device,
+                    "precision": out.precision,
+                    "finish_reason": out.finish_reason,
+                    "prompt_tokens": out.prompt_tokens,
+                    "completion_tokens": out.completion_tokens,
+                    "tokens_per_sec": out.tokens_per_sec,
                 },
             )
 
-        # Forward pass over 384-d input embedding using loaded projection weights
+        # Legacy projection research fallback (.gmweights.json)
         emb = self.embed(prompt)
         bias = float(self._weights.get("bias", 0.0))
         w_vec = self._weights.get("weights", [0.01] * len(emb))
@@ -192,6 +227,39 @@ class PyTorchNativeBackend(InferenceBackend):
             metadata={"activation": round(activation, 5), "version": self.metadata.version},
         )
 
+    def generate_stream(
+        self,
+        prompt: str,
+        context: str = "",
+        max_tokens: int = 256,
+        temperature: float = 0.7,
+        top_k: int = 40,
+        top_p: float = 0.92,
+        repetition_penalty: float = 1.15,
+        stop_sequences: Optional[Sequence[str]] = None,
+        timeout_sec: Optional[float] = None,
+    ) -> Iterator[Dict[str, Any]]:
+        if self._gnnm_engine is None:
+            res = self.generate(prompt=prompt, context=context, max_tokens=max_tokens, temperature=temperature)
+            if res.text:
+                yield {"delta": res.text, "done": False, "finish_reason": None}
+            yield {"delta": "", "done": True, "finish_reason": "stop", "model_id": res.model_id}
+            return
+
+        max_seq = int(self._gnnm_engine.cfg.max_seq_len)
+        gen_budget = min(max(1, int(max_tokens)), max(16, max_seq // 2))
+        full_prompt = self._build_grounded_prompt(prompt, context, gen_budget)
+        yield from self._gnnm_engine.generate_stream(
+            prompt_or_ids=full_prompt,
+            max_new_tokens=gen_budget,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            repetition_penalty=repetition_penalty,
+            stop_sequences=stop_sequences,
+            timeout_sec=timeout_sec,
+        )
+
     def embed(self, text: str) -> List[float]:
         base = deterministic_hash_embed(text, dim=self.metadata.embedding_dimension)
         if self.metadata.is_loaded and self._weights and "embed_scale" in self._weights:
@@ -202,7 +270,7 @@ class PyTorchNativeBackend(InferenceBackend):
         return base
 
     def health(self) -> Dict[str, Any]:
-        return {
+        base = {
             "backend": "gajahmada-native",
             "model_id": self.metadata.model_id,
             "model_path": self.model_path,
@@ -213,8 +281,23 @@ class PyTorchNativeBackend(InferenceBackend):
             "version": self.metadata.version,
             "reason_unavailable": None if self.metadata.is_loaded else (self._load_error or "Model not loaded"),
         }
+        if self._gnnm_engine is not None:
+            metrics = self._gnnm_engine.resource_metrics()
+            base.update({
+                "checkpoint_sha256": metrics["checkpoint_sha256"],
+                "tokenizer_sha256": metrics["tokenizer_sha256"],
+                "training_status": metrics["training_status"],
+                "device": metrics["device"],
+                "precision": metrics["precision"],
+                "weights_format": metrics["weights_format"],
+                "exact_parameters": metrics["exact_parameters"],
+            })
+        return base
 
     def unload_model(self) -> bool:
+        if self._gnnm_engine is not None:
+            self._gnnm_engine.unload()
+            self._gnnm_engine = None
         self._weights = None
         self.metadata.is_loaded = False
         return True

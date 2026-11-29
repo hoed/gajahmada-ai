@@ -13,7 +13,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 
-[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Architecture](ARCHITECTURE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [HF Dataset Pipeline](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) · [Training Readiness](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Architecture](ARCHITECTURE.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [HF Dataset Pipeline](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) · [Training Readiness](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 

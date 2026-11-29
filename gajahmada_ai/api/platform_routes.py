@@ -65,7 +65,8 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
         is_vercel = os.environ.get("VERCEL") == "1"
         engine = rt.get("engine")
         cap = engine.capability_status() if engine else {}
-        neural_active = bool(cap.get("neural_inference_active", False)) and not is_vercel
+        is_gateway = cap.get("active_neural_backend") == "bumblecore-gateway"
+        neural_active = bool(cap.get("neural_inference_active", False)) and ((not is_vercel) or is_gateway)
         supabase_ok = bool(rt.get("supabase") and rt["supabase"].configured)
         providers = _build_providers(rt).report()
 
@@ -75,13 +76,19 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
             "is_vercel": is_vercel,
             "native_model_inference": {
                 "active": neural_active,
+                "gateway_connected": bool(neural_active and is_gateway),
                 "status_banner": (
-                    f"ACTIVE ({cap.get('active_model_id')})"
-                    if neural_active
-                    else "NATIVE MODEL INFERENCE: UNAVAILABLE IN CURRENT RUNTIME"
+                    f"ACTIVE ({cap.get('active_model_id')} via Remote BumbleCore Gateway)"
+                    if (neural_active and is_gateway)
+                    else (
+                        f"ACTIVE ({cap.get('active_model_id')})"
+                        if neural_active
+                        else "NATIVE MODEL INFERENCE: UNAVAILABLE IN CURRENT RUNTIME"
+                    )
                 ),
                 "active_backend": cap.get("active_neural_backend") if neural_active else None,
                 "active_model_id": cap.get("active_model_id") if neural_active else None,
+                "checkpoint_sha256": cap.get("checkpoint_sha256") if neural_active else None,
             },
             "storage": {
                 "persistent_database_configured": supabase_ok or (not is_vercel),

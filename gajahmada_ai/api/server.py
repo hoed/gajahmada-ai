@@ -244,6 +244,10 @@ def ensure_initialized():
         )
         if not IS_VERCEL:
             engine.load_models()
+        elif os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip():
+            # Vercel Free control plane NEVER loads PyTorch weights locally; it connects
+            # only over HTTPS to the dedicated BumbleCore Inference Node via server-side env vars.
+            engine.router.load_available_models()
         cap = engine.capability_status()
         record_log(
             "core.engine",
@@ -294,6 +298,8 @@ def ensure_initialized():
             model_router=engine.router if engine else None,
             symbolic_reasoner=engine.symbolic if engine else None,
             fallback_synthesizer=engine._synthesize_response if engine else None,
+            audit_logger=audit_logger,
+            node_id=identity.node_id if identity else "local",
         )
         record_log("cognition.reasoning", "OK", "14-Stage Hybrid CognitiveReasoningPipeline active")
 

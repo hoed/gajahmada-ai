@@ -1,0 +1,33 @@
+# GajahMada AI — Standalone BumbleCore Native Inference Node
+# Dedicated container for local CPU/GPU PyTorch inference.
+# Never included in the Vercel Free control-plane bundle.
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    GAJAHMADA_INFERENCE_HOST=0.0.0.0 \
+    GAJAHMADA_INFERENCE_PORT=8090 \
+    GAJAHMADA_INFERENCE_DEVICE=auto \
+    GAJAHMADA_INFERENCE_PRECISION=auto \
+    GAJAHMADA_INFERENCE_MODE=NATIVE_WITH_KNOWLEDGE
+
+WORKDIR /app
+
+# Core control-plane deps + PyTorch & Safetensors for native BumbleCore inference
+COPY requirements.txt /app/requirements.txt
+RUN pip install --upgrade pip \
+    && pip install -r /app/requirements.txt \
+    && pip install torch safetensors
+
+# Copy application code and inference launcher
+COPY gajahmada_ai /app/gajahmada_ai
+COPY scripts /app/scripts
+
+EXPOSE 8090
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)" || exit 1
+
+CMD ["python", "scripts/run_bumblecore_inference_server.py", "--host", "0.0.0.0", "--port", "8090"]
