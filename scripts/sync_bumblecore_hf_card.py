@@ -117,8 +117,9 @@ def sync_model_card(
     remote_fetched = False
     if manifest is None and confirm_upload:
         remote_cfg = _fetch_remote_json(repo_id, "config.json", token=token)
-        if remote_cfg:
-            cfg = GNNMConfig.from_dict(remote_cfg)
+        if isinstance(remote_cfg, dict):
+            valid_fields = GNNMConfig.__dataclass_fields__.keys()
+            cfg = GNNMConfig(**{k: v for k, v in remote_cfg.items() if k in valid_fields})
         manifest = _fetch_remote_json(repo_id, "artifact_manifest.json", token=token)
         remote_fetched = manifest is not None
 
