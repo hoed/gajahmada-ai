@@ -134,6 +134,8 @@ def execute_training_run(
     target_tokens_override: Optional[int] = None,
     allow_resume_mismatch: bool = False,
     save_every: Optional[int] = None,
+    init_from: Optional[str] = None,
+    registry_db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
     raw_cfg = load_yaml_config(config_path)
     cfg = build_config_from_yaml(raw_cfg, smoke=smoke)
@@ -143,6 +145,20 @@ def execute_training_run(
         if not smoke
         else os.path.join("./models/bumblecore-smoke", stage)
     )
+
+    # Auto-detect cross-stage `pretraining -> sft` initialization when `--resume <pretrain_dir>` is passed
+    if stage == "sft" and init_from is None and resume not in ("none", "auto") and os.path.isdir(resume):
+        pre_meta_path = os.path.join(resume, "run_metadata.json")
+        is_pretrain_src = os.path.basename(os.path.normpath(resume)) == "pretraining"
+        if os.path.isfile(pre_meta_path):
+            try:
+                with open(pre_meta_path, "r", encoding="utf-8") as pmf:
+                    is_pretrain_src = json.load(pmf).get("stage") == "pretraining"
+            except Exception:
+                pass
+        if is_pretrain_src:
+            init_from = resume
+            resume = "none"
 
     # ── 1. Strict Dataset Governance (NO seed fallback for full pretraining or full SFT) ──
     dataset_validation: Optional[Dict[str, Any]] = None
@@ -170,6 +186,32 @@ def execute_training_run(
                 "dataset_errors": dataset_validation["errors"],
                 "error": "External dataset manifest/license/integrity validation failed; training refused.",
             }
+        ds_manifest_obj = dataset_validation["manifest"] or {}
+        if ds_manifest_obj.get("source") == "huggingface":
+            from gajahmada_ai.gnnm.data.huggingface.dataset_manifest import verify_hf_dataset_manifest
+
+            hf_ver = verify_hf_dataset_manifest(dataset_path)
+            if not hf_ver["valid"]:
+                return {
+                    "mode": "blocked",
+                    "stage": stage,
+                    "status": "DATASET_GOVERNANCE_FAILED",
+                    "dataset_errors": hf_ver["errors"],
+                    "error": "Hugging Face dataset manifest provenance/approval verification failed.",
+                }
+        if registry_db_path:
+            from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+
+            hf_reg = HuggingFaceDatasetRegistry(db_path=registry_db_path)
+            try:
+                hf_reg.assert_ready_for_training(str(ds_manifest_obj.get("dataset_id", "")))
+            except (KeyError, PermissionError) as exc:
+                return {
+                    "mode": "blocked",
+                    "stage": stage,
+                    "status": "DATASET_NOT_READY_FOR_TRAINING",
+                    "error": str(exc),
+                }
 
     preflight = run_bumblecore_preflight(
         cfg=cfg,
@@ -226,10 +268,23 @@ def execute_training_run(
         sft_convs = []
         sft_val_convs = []
 
-    # ── 3. Tokenizer Lock BEFORE Model Instantiation (Phase 3) ──
-    resolved_tok_path = tokenizer_path or (os.path.join(out_dir, "tokenizer.json") if resume != "none" else None)
-    if resolved_tok_path and os.path.isfile(resolved_tok_path):
+    # ── 3. Tokenizer Lock BEFORE Model Instantiation (Phase 3 & Section 12 SFT Inheritance) ──
+    tok_candidates = [
+        tokenizer_path,
+        os.path.join(init_from, "tokenizer.json") if init_from else None,
+        os.path.join(out_dir, "tokenizer.json") if resume != "none" else None,
+        os.path.join(resume, "tokenizer.json") if (resume not in ("none", "auto") and os.path.isdir(resume)) else None,
+    ]
+    resolved_tok_path = next((p for p in tok_candidates if p and os.path.isfile(p)), None)
+    if resolved_tok_path:
         tokenizer = GNNMBPETokenizer.load(resolved_tok_path)
+    elif stage == "sft" and not smoke:
+        return {
+            "mode": "blocked",
+            "stage": "sft",
+            "status": "SFT_TOKENIZER_MISSING",
+            "error": "Full SFT must inherit the locked tokenizer from a pretrained checkpoint (--init-from <dir> or --tokenizer <path>).",
+        }
     else:
         tokenizer = GNNMBPETokenizer()
         if train_texts:
@@ -256,6 +311,15 @@ def execute_training_run(
     # Rebuild & re-validate config against locked tokenizer vocab_size BEFORE model instantiation
     cfg = build_config_from_yaml(raw_cfg, smoke=smoke, vocab_override=tokenizer.vocab_size)
     tokenizer_sha256 = _sha256_json({"format": "gnnm-bpe-v1", "vocab_size": tokenizer.vocab_size, "merges": tokenizer.merges})
+    if not smoke and manifest.get("tokenizer_hash") and not allow_resume_mismatch:
+        if manifest["tokenizer_hash"] != tokenizer_sha256:
+            return {
+                "mode": "blocked",
+                "stage": stage,
+                "status": "DATASET_GOVERNANCE_FAILED",
+                "dataset_errors": ["TOKENIZER_HASH_MISMATCH"],
+                "error": "Dataset manifest tokenizer_hash does not match the active BumbleCore tokenizer.",
+            }
     config_sha256 = _sha256_json(cfg.to_dict())
     if not smoke:
         os.makedirs(out_dir, exist_ok=True)
@@ -309,6 +373,15 @@ def execute_training_run(
         },
     )
 
+    initialized_info = None
+    if init_from:
+        initialized_info = trainer.initialize_weights_from_checkpoint(init_from)
+        print(
+            f"[BumbleCore] Initialized {stage} weights from pretrained checkpoint ({os.path.abspath(init_from)}) "
+            "with fresh optimizer & step=0.",
+            flush=True,
+        )
+
     resumed_info = None
     if resume == "auto" and os.path.isfile(os.path.join(out_dir, "model.pt")):
         resumed_info = trainer.resume_from_checkpoint(
@@ -344,7 +417,7 @@ def execute_training_run(
     grad_accum = 1 if smoke else int(tr_cfg.get("gradient_accumulation_steps", 16))
     warmup = 1 if smoke else int(tr_cfg.get("warmup_steps", 500))
     target_toks = target_tokens_override if target_tokens_override is not None else (
-        None if smoke else raw_cfg.get("training", {}).get("target_tokens")
+        None if smoke else tr_cfg.get("target_tokens")
     )
 
     ckpt_every = save_every if save_every is not None else (0 if smoke else int(tr_cfg.get("save_every", 10)))
@@ -373,6 +446,7 @@ def execute_training_run(
             "hardware": preflight["hardware_measured"],
             "started_at": started_at,
             "ended_at": datetime.now(timezone.utc).isoformat(),
+            "initialized_from_pretraining": initialized_info,
             "resumed_from": resumed_info,
             "configured_lr": configured_lr,
             "actual_steps": current_train_metrics["steps"],
@@ -419,6 +493,9 @@ def execute_training_run(
             grad_accum_steps=grad_accum,
             warmup_steps=warmup,
             target_tokens=target_toks,
+            val_pairs=val_pairs,
+            eval_interval=max(1, steps // 2),
+            on_step=_periodic_on_step if ckpt_every > 0 else None,
         )
     else:
         train_metrics = trainer.train_steps(
@@ -433,7 +510,15 @@ def execute_training_run(
             on_step=_periodic_on_step if ckpt_every > 0 else None,
         )
 
-    return _flush_checkpoint_and_metadata(train_metrics, quick_val=False)
+    final_meta = _flush_checkpoint_and_metadata(train_metrics, quick_val=False)
+    if not smoke and registry_db_path and manifest.get("dataset_id"):
+        from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+
+        HuggingFaceDatasetRegistry(db_path=registry_db_path).record_actual_training_consumption(
+            str(manifest["dataset_id"]),
+            int(train_metrics.get("tokens_processed") or 0),
+        )
+    return final_meta
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -450,6 +535,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--target-tokens", type=int, default=None, help="Override target consumed token budget")
     parser.add_argument("--allow-resume-mismatch", action="store_true", help="Explicitly override dataset/tokenizer hash mismatch on resume")
     parser.add_argument("--save-every", type=int, default=None, help="Periodic checkpoint interval in steps (default: 10 for full runs)")
+    parser.add_argument("--init-from", default=None, help="Pretrained checkpoint directory to initialize SFT weights & tokenizer from")
+    parser.add_argument("--registry-db", default=None, help="Optional HuggingFaceDatasetRegistry SQLite path for READY_FOR_TRAINING enforcement & token consumption tracking")
     args = parser.parse_args(argv)
 
     result = execute_training_run(
@@ -465,6 +552,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         target_tokens_override=args.target_tokens,
         allow_resume_mismatch=args.allow_resume_mismatch,
         save_every=args.save_every,
+        init_from=args.init_from,
+        registry_db_path=args.registry_db,
     )
     print(json.dumps(result, indent=2, default=str))
     if result.get("status") in ("PREFLIGHT_BLOCKED", "DATASET_GOVERNANCE_FAILED"):

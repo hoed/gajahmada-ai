@@ -141,6 +141,45 @@ def verify_training_pipeline_evidence(config_path: Optional[str] = None) -> Dict
     if not checks["checkpoint_trust_available"]:
         issues.append("CHECKPOINT_TRUST_MISSING")
 
+    # 2b. Verify Hugging Face Dataset Acquisition, Mixer & SFT Weight-Init Guard availability
+    try:
+        from gajahmada_ai.gnnm.data.huggingface import (
+            BumbleCoreTokenCounter,
+            DatasetLicenseValidator,
+            DatasetMixConfig,
+            HuggingFaceDatasetRegistry,
+            WeightedDatasetMixer,
+            verify_hf_dataset_manifest,
+        )
+
+        mix_yaml = os.path.join(os.path.dirname(_default_config_path()), "bumblecore_dataset_mix.yaml")
+        mix_ok = True
+        if os.path.isfile(mix_yaml):
+            mcfg = DatasetMixConfig.from_yaml(mix_yaml)
+            mix_ok = (
+                mcfg.target_training_tokens == 3_276_800_000
+                and abs(sum(mcfg.normalized_weights().values()) - 1.0) < 1e-4
+            )
+        checks["hf_dataset_pipeline_available"] = (
+            all(
+                x is not None
+                for x in (
+                    BumbleCoreTokenCounter,
+                    DatasetLicenseValidator,
+                    HuggingFaceDatasetRegistry,
+                    WeightedDatasetMixer,
+                )
+            )
+            and callable(verify_hf_dataset_manifest)
+            and hasattr(GNNMTrainer, "initialize_weights_from_checkpoint")
+            and mix_ok
+        )
+    except Exception as exc:
+        checks["hf_dataset_pipeline_available"] = False
+        issues.append(f"HF_DATASET_PIPELINE_INVALID: {exc}")
+    if not checks["hf_dataset_pipeline_available"]:
+        issues.append("HF_DATASET_PIPELINE_CHECK_FAILED")
+
     # 3. Verify YAML token budget mathematical consistency
     yaml_path = config_path or _default_config_path()
     if not os.path.isfile(yaml_path):

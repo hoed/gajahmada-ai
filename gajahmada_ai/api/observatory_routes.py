@@ -561,6 +561,12 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
             {"step": 9, "name": "Active GNNM Model", "status": subsystems["gnnm_runtime"]["status"]},
         ]
 
+        from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+        from gajahmada_ai.gnnm.data.huggingface.hub_client import HuggingFaceHubClient
+
+        hf_ds_reg = HuggingFaceDatasetRegistry()
+        hf_ds_summary = hf_ds_reg.summary_telemetry()
+
         return {
             "timestamp": _iso_ts(time.time()),
             "pytorch_available": subsystems["learning_pipeline"]["pytorch_training_capable"],
@@ -576,7 +582,66 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
             "lifecycle_steps": lifecycle_steps,
             "active_registry_version": active_ver,
             "model_versions": versions,
+            "hf_dataset_summary": hf_ds_summary,
             "recent_learning_events": [e.to_dict() for e in events],
+        }
+
+    # ─── 6B. /api/v2/observatory/datasets ─────────────────────────────────────
+    @router.get("/datasets")
+    def observatory_hf_datasets(
+        request: Request,
+        status: Optional[str] = None,
+        limit: int = Query(default=40, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+    ):
+        rt = get_runtime()
+        ctx = _build_access_context(rt, request)
+        is_privileged = ctx.actor_role in ("admin", "operator")
+
+        from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+        from gajahmada_ai.gnnm.data.huggingface.hub_client import HuggingFaceHubClient
+
+        hf_reg = HuggingFaceDatasetRegistry()
+        hub = HuggingFaceHubClient()
+        all_ds = hf_reg.list_datasets(status=status.strip().upper() if status else None)
+        page = all_ds[offset : offset + limit]
+
+        sanitized = []
+        for d in page:
+            sanitized.append({
+                "dataset_id": d["dataset_id"],
+                "repository": d["repository"],
+                "revision": d["revision"],
+                "source_url": d["source_url"],
+                "category": d["category"],
+                "languages": d["languages"],
+                "normalized_license": d["normalized_license"],
+                "license_category": d["license_category"],
+                "attribution_notice": d["attribution_notice"],
+                "status": d["status"],
+                "governance_note": d["governance_note"],
+                "raw_records": d["raw_records"],
+                "accepted_records": d["accepted_records"],
+                "rejected_records": d["rejected_records"],
+                "training_tokens": d["training_tokens"],
+                "validation_tokens": d["validation_tokens"],
+                "consumed_training_tokens": d["consumed_training_tokens"],
+                "actually_used_in_training": int(d["consumed_training_tokens"]) > 0,
+                "quality_score": d["quality_score"],
+                "download_progress": d["download_progress"],
+                "filtering_progress": d["filtering_progress"],
+                "content_hash": d["content_hash"],
+                "tokenizer_hash": d["tokenizer_hash"],
+                "manifest_path": d["manifest_path"] if is_privileged else None,
+                "updated_at": d["updated_at"],
+            })
+
+        return {
+            "timestamp": _iso_ts(time.time()),
+            "hub_connection": hub.public_status(),  # Safe boolean only — NEVER exposes HF_TOKEN
+            "summary": hf_reg.summary_telemetry(),
+            "pagination": {"total": len(all_ds), "limit": limit, "offset": offset},
+            "datasets": sanitized,
         }
 
     # ─── 7. /api/v2/observatory/agents ────────────────────────────────────────

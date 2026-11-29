@@ -187,6 +187,9 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
         preflight = run_bumblecore_preflight(cfg=cfg, target_tokens=3_276_800_000)
         tok_audit = validate_gnnm_tokenizer(GNNMBPETokenizer())
         gate_report = evaluate_evidence_based_gates(models_dir)
+        from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+
+        hf_ds_telemetry = HuggingFaceDatasetRegistry().summary_telemetry()
         pre_ev = gate_report["evidence"]["pretraining"]
         sft_ev = gate_report["evidence"]["sft"]
         eval_ev = gate_report["evidence"]["evaluation"]
@@ -228,6 +231,7 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
             "preflight": preflight,
             "release_gates": gate_report["release_gates"],
             "gate_evidence": gate_report["evidence"],
+            "hf_dataset_telemetry": hf_ds_telemetry,
             "release_gate_names": RELEASE_GATES,
             "epistemic_separation": {
                 "document_retrieval_is_training": False,

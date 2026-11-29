@@ -451,13 +451,16 @@ class GNNMTrainer:
 
     def train_sft(
         self,
-        sft_pairs: List[Tuple[List[int], List[int]]],
+        sft_pairs: Any,
         steps: int = 40,
         batch_size: int = 4,
         sft_lr: Optional[float] = None,
         grad_accum_steps: int = 1,
         warmup_steps: int = 0,
         target_tokens: Optional[int] = None,
+        val_pairs: Optional[Any] = None,
+        eval_interval: int = 0,
+        on_step: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> Dict[str, Any]:
         """
         Supervised Fine-Tuning (SFT) stage with prompt-masked CE loss (`ignore_index=-100`).
@@ -477,12 +480,45 @@ class GNNMTrainer:
                 grad_accum_steps=grad_accum_steps,
                 warmup_steps=warmup_steps,
                 target_tokens=target_tokens,
+                val_pairs=val_pairs,
+                eval_interval=eval_interval,
+                on_step=on_step,
             )
             res["stage"] = "sft_instruction_tuning"
             res["configured_sft_lr"] = effective_lr
             return res
         finally:
             self.lr = orig_lr
+
+    def initialize_weights_from_checkpoint(self, checkpoint_dir: str) -> Dict[str, Any]:
+        """
+        Initialize model weights from a pretrained checkpoint WITHOUT restoring the
+        pretraining optimizer, scheduler horizon, dataset cursor, or token counters.
+        Used for clean `pretraining -> sft` stage transition (Section 12).
+        """
+        weights_path = os.path.join(checkpoint_dir, "model.pt")
+        if not os.path.isfile(weights_path):
+            raise FileNotFoundError(f"Pretrained base weights not found: {weights_path}")
+        state_dict = torch.load(weights_path, map_location=self.device, weights_only=True)
+        self.model.load_state_dict(state_dict, strict=True)
+        # Ensure fresh SFT optimizer & counters
+        self.optimizer = torch.optim.AdamW(
+            self.model.parameters(), lr=self.lr, betas=(0.9, 0.95), weight_decay=self.weight_decay
+        )
+        self.global_step = 0
+        self.dataset_cursor = 0
+        self.raw_input_tokens = 0
+        self.valid_training_tokens = 0
+        self.loss_bearing_target_tokens = 0
+        self.tokens_consumed = 0
+        self.validation_tokens = 0
+        self.token_budget_reached = False
+        self.loss_history = []
+        return {
+            "initialized_from": checkpoint_dir,
+            "base_checkpoint_sha256": _sha256_file(weights_path),
+            "initialization_mode": "PRETRAINED_WEIGHTS_ONLY_FRESH_SFT_OPTIMIZER",
+        }
 
     def save_checkpoint(self, output_dir: str, metrics: Optional[Dict[str, Any]] = None) -> str:
         """Atomic weight-only inference checkpoint save (backward compatible)."""

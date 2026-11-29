@@ -193,6 +193,9 @@ class StreamingSFTDataset:
         self.data_loading_sec: float = 0.0
 
     def _raw_sft_stream(self) -> Iterator[Tuple[List[int], List[int]]]:
+        from gajahmada_ai.gnnm.data.huggingface.normalizer import SFTFormatNormalizer
+
+        sft_norm = SFTFormatNormalizer()
         while True:
             yielded_in_epoch = False
             with open(self.jsonl_path, "r", encoding="utf-8") as f:
@@ -204,12 +207,12 @@ class StreamingSFTDataset:
                     self.records_read += 1
                     try:
                         obj = json.loads(raw)
-                        msgs = obj.get("messages") if isinstance(obj, dict) else None
                     except Exception:
                         continue
-                    if not isinstance(msgs, list) or not msgs:
+                    if not isinstance(obj, dict):
                         continue
-                    if any(not isinstance(m, dict) or m.get("role", "").lower() not in _VALID_SFT_ROLES for m in msgs):
+                    msgs, err, _ = sft_norm.normalize_record(obj)
+                    if err or not msgs:
                         continue
                     packed = pack_multiturn_sft_pairs(self.tokenizer, [msgs], seq_len=self.seq_len)
                     self.data_loading_sec += time.perf_counter() - t0

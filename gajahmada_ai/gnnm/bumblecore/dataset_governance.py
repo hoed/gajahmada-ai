@@ -347,7 +347,11 @@ def validate_dataset_and_manifest(
 
     if manifest.get("manifest_checksum"):
         expected_cs = hashlib.sha256(
-            json.dumps({k: v for k, v in manifest.items() if k != "manifest_checksum"}, sort_keys=True, default=str).encode("utf-8")
+            json.dumps(
+                {k: v for k, v in manifest.items() if k not in ("manifest_checksum", "manifest_signature", "signer_node_id")},
+                sort_keys=True,
+                default=str,
+            ).encode("utf-8")
         ).hexdigest()
         if manifest["manifest_checksum"] != expected_cs:
             errors.append("MANIFEST_CHECKSUM_MISMATCH: manifest was modified after checksum generation.")
@@ -446,11 +450,16 @@ def validate_sft_dataset(
     min_examples: int = 10,
     require_approved: bool = True,
 ) -> Dict[str, Any]:
-    """Validate an external multi-turn SFT dataset directory & manifest."""
+    """
+    Validate an external SFT dataset directory & manifest across all 4 supported schemas:
+    `messages`, `conversations`, `instruction/response`, and `question/answer`.
+    """
+    from gajahmada_ai.gnnm.data.huggingface.normalizer import SFTFormatNormalizer
+
     base = validate_dataset_and_manifest(sft_dir, require_approved=require_approved, min_documents=min_examples)
     errors = list(base["errors"])
     train_path = os.path.join(sft_dir, str((base["manifest"] or {}).get("train_split", "train.jsonl")))
-    valid_roles = {"system", "user", "assistant"}
+    norm = SFTFormatNormalizer()
     checked = 0
     if os.path.isfile(train_path):
         with open(train_path, "r", encoding="utf-8") as f:
@@ -458,16 +467,15 @@ def validate_sft_dataset(
                 raw = line.strip()
                 if not raw:
                     continue
-                obj = json.loads(raw)
-                msgs = obj.get("messages")
-                if not isinstance(msgs, list) or not msgs:
-                    errors.append("INVALID_SFT_FORMAT: each SFT record must contain non-empty 'messages' list.")
+                try:
+                    obj = json.loads(raw)
+                except Exception as exc:
+                    errors.append(f"INVALID_SFT_FORMAT: malformed JSON ({exc})")
                     break
-                if not any(isinstance(m, dict) and m.get("role") == "assistant" and m.get("content") for m in msgs):
-                    errors.append("INVALID_SFT_FORMAT: SFT conversation missing assistant response.")
-                    break
-                if any(not isinstance(m, dict) or m.get("role") not in valid_roles for m in msgs):
-                    errors.append("INVALID_SFT_ROLE: roles must be system, user, or assistant.")
+                msgs, err_code, _ = norm.normalize_record(obj)
+                if err_code or not msgs:
+                    tag = "INVALID_SFT_ROLE" if err_code == "INVALID_CONVERSATION_ROLE" else "INVALID_SFT_FORMAT"
+                    errors.append(f"{tag}: {err_code}")
                     break
                 checked += 1
     return {

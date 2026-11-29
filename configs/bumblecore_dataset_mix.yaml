@@ -1,0 +1,15 @@
+# GajahMada GNNM BumbleCore 300M — Configurable Dataset Mix Specification (Release 2.6)
+dataset_mix:
+  mix_id: bumblecore-300m-pretrain-mix-v2.6
+  target_training_tokens: 3276800000
+  target_validation_tokens: 16384000
+  target_test_tokens: 16384000
+  max_single_dataset_share: 0.55
+  distribution_tolerance: 0.05
+  seed: 42
+  category_weights:
+    indonesian_language: 0.40
+    multilingual: 0.20
+    reasoning: 0.15
+    knowledge: 0.15
+    programming: 0.10

@@ -618,6 +618,36 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="insp-kv"><span class="insp-k">Preflight</span><span class="insp-v">${esc(bc.preflight?.status || 'N/A')}</span></div>
             ${gatesHtml}
           </div>`;
+
+        // Append Hugging Face Dataset Acquisition & Governance Observatory Card (strictly distinguishes discovered vs consumed!)
+        const dsRes = await fetchJson('/api/v2/observatory/datasets?limit=8');
+        const dsSum = dsRes.summary || {};
+        const lb = dsSum.lifecycle_breakdown || {};
+        const dsTok = dsSum.tokens || {};
+        const dsRec = dsSum.records || {};
+        const catDist = Object.entries(dsSum.category_token_distribution || {})
+          .map(([c, t]) => `${esc(c)}: ${Number(t).toLocaleString()}`)
+          .join(' · ') || 'NONE';
+        const langDist = Object.entries(dsSum.language_dataset_counts || {})
+          .map(([l, n]) => `${esc(l)}(${n})`)
+          .join(' · ') || 'NONE';
+        const rowsHtml = (dsRes.datasets || []).slice(0, 5).map((d) =>
+          `<div class="insp-kv"><span class="insp-k">${esc(d.repository)} (${esc(d.normalized_license)})</span><span class="insp-v">${badge(d.status)} · dl=${Math.round((d.download_progress || 0) * 100)}% · consumed=${Number(d.consumed_training_tokens || 0).toLocaleString()}</span></div>`
+        ).join('');
+        document.getElementById('learn-versions-grid').innerHTML += `
+          <div class="insp-card" style="border-color:rgba(16,185,129,0.35)">
+            <div style="display:flex;justify-content:space-between;margin-bottom:5px">
+              <b style="color:var(--cyan)">HF Dataset Governance Pipeline (Release 2.6)</b>
+              ${badge(dsSum.ready_for_training_count > 0 ? 'READY' : 'IDLE')}
+            </div>
+            <div class="insp-kv"><span class="insp-k">Registered / Approved / Rejected / Pending</span><span class="insp-v">${dsSum.registered_total ?? 0} / ${dsSum.approved_count ?? 0} / ${dsSum.rejected_count ?? 0} / ${dsSum.pending_review_count ?? 0}</span></div>
+            <div class="insp-kv"><span class="insp-k">Discovered → Downloaded → Processed → Consumed</span><span class="insp-v">${lb.discovered ?? 0} → ${lb.downloaded ?? 0} → ${lb.processed ?? 0} → ${lb.actually_consumed_in_training ?? 0}</span></div>
+            <div class="insp-kv"><span class="insp-k">Raw / Accepted Records (Avg Quality)</span><span class="insp-v">${Number(dsRec.raw_records || 0).toLocaleString()} / ${Number(dsRec.accepted_records || 0).toLocaleString()} (q=${dsSum.avg_quality_score ?? 0})</span></div>
+            <div class="insp-kv"><span class="insp-k">Ready Training Tokens</span><span class="insp-v">${Number(dsTok.ready_training_tokens || 0).toLocaleString()} / ${Number(dsTok.target_pretraining_budget || 3276800000).toLocaleString()}</span></div>
+            <div class="insp-kv"><span class="insp-k">Actually Consumed in Training</span><span class="insp-v">${Number(dsTok.actually_consumed_in_training_tokens || 0).toLocaleString()}</span></div>
+            <div class="insp-kv"><span class="insp-k">Languages / Categories</span><span class="insp-v">${langDist} | ${catDist}</span></div>
+            ${rowsHtml}
+          </div>`;
       } catch { /* optional */ }
 
       document.getElementById('learn-events-list').innerHTML = data.recent_learning_events.length
