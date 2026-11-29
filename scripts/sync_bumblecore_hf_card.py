@@ -36,6 +36,37 @@ from gajahmada_ai.gnnm.config import GNNMConfig
 from gajahmada_ai.gnnm.data.huggingface.hub_client import validate_hf_repo_id
 
 
+def _resolve_hf_token() -> Optional[str]:
+    """Resolve HF token from env var, standard HF cache file, or local `hf auth token` CLI."""
+    env_tok = os.environ.get("HF_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    if os.environ.get("VERCEL", "").strip() == "1":
+        return None
+    hf_home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
+    tok_file = os.path.join(hf_home, "token")
+    if os.path.isfile(tok_file):
+        try:
+            with open(tok_file, "r", encoding="utf-8") as f:
+                cached = f.read().strip()
+            if cached:
+                return cached
+        except Exception:
+            pass
+    import shutil
+    import subprocess
+
+    for candidate in (shutil.which("hf"), "/home/linuxbrew/.linuxbrew/bin/hf", "/opt/homebrew/bin/hf"):
+        if candidate and os.path.isfile(candidate):
+            try:
+                out = subprocess.check_output([candidate, "auth", "token"], text=True, stderr=subprocess.DEVNULL, timeout=5).strip()
+                if out.startswith("hf_"):
+                    return out
+            except Exception:
+                pass
+    return None
+
+
 def _sha256_bytes(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
@@ -98,7 +129,7 @@ def sync_model_card(
     confirm_upload: bool = False,
 ) -> Dict[str, Any]:
     repo_id = validate_hf_repo_id(repo_id)
-    token = os.environ.get("HF_TOKEN", "").strip() or None
+    token = _resolve_hf_token()
 
     cfg: GNNMConfig = build_bumblecore_300m_config()
     manifest: Optional[Dict[str, Any]] = None

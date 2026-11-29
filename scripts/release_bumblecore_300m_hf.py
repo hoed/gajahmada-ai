@@ -113,6 +113,13 @@ def run_release_pipeline(
         }
 
     # Step 5: Dry-run manifest (default) or explicit auth-gated upload
+    if confirm_upload and not os.environ.get("HF_TOKEN", "").strip():
+        from scripts.sync_bumblecore_hf_card import _resolve_hf_token
+
+        resolved = _resolve_hf_token()
+        if resolved:
+            os.environ["HF_TOKEN"] = resolved
+
     upload = prepare_hf_upload(
         export_dir=export_dir,
         repo_id=repo_id,

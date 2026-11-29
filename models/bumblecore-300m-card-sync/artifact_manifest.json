@@ -1,0 +1,30 @@
+{
+  "format": "custom_gnnm_native",
+  "release": "bumblecore-2.6",
+  "transformers_auto_compatible": false,
+  "safetensors_exported": true,
+  "exported_at": "2026-11-29T14:25:41.133336+00:00",
+  "model_name": "GNNM-BumbleCore-300M",
+  "exact_parameters": 303350784,
+  "repo_id": "Hoedhud/GNNM_bumblecore_300m",
+  "training_status": "TRAINED_WITH_PROVENANCE",
+  "training_provenance": {
+    "stage": "pretraining",
+    "actual_steps": 30,
+    "global_step": 60,
+    "actual_tokens_processed": 3932160,
+    "val_loss": 8.79296
+  },
+  "source_checkpoint_sha256": "7e328f2b29485108f643ccf60d4c4446c24d3ef4d36f0b98a2256860acf073a5",
+  "config_tokenizer_consistent": true,
+  "excludes_optimizer_state": true,
+  "files_sha256": {
+    "config.json": "15f974077d2ce085473a5b87ec2562243c664e89232ad4c784c973d36df5c53e",
+    "tokenizer.json": "9458c6583aed39351ce1736b2a9da8a3352e2ba7a0879f30877a936adbdc0760",
+    "generation_config.json": "7b37d4d111abee6a24ac5952c481dce46bb678a41af1e473a1e58bf1a9bf11bc",
+    "model.pt": "020ca14eda2ebb114f07c678349368491e3197c59743254f4433c3d756170589",
+    "model.safetensors": "ebafe93e825e2aa958f53f369955dc83772437c66d75a9e171338384ed85ecaf",
+    "README.md": "1e7094016d61cd67478cf29b84b859f44336b72b44b69be291f57a08f533e46a"
+  },
+  "card_synced_at": "2026-11-29T16:11:32.250098+00:00"
+}
