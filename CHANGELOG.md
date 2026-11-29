@@ -14,7 +14,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Official `GNNMBPETokenizer` token accounting (`token_counter.py`), configurable multi-category corpus mixer (`dataset_mixer.py`, `configs/bumblecore_dataset_mix.yaml`), manifest verification (`dataset_manifest.py`), and single/multi-node shard curation (`dataset_pipeline.py`).
 - **BumbleCore 300M Training & Export Tooling (`gajahmada_ai/gnnm/bumblecore/`):**
   - 303.35M-parameter Decoder-Only Transformer configuration (`configs/bumblecore_300m.yaml`), heap-indexed 32K Byte-Level BPE training (`tokenizer.py`), periodic checkpointing (`--save-every`), exact resume (`trainer.py`), cross-stage `--init-from` SFT weight loading (`train.py`), PyTorch/Safetensors export parity verification (`export.py`), and HF Model Card sync CLI (`scripts/sync_bumblecore_hf_card.py`).
-  - Published experimental initial GPU checkpoint (`step 50`, `3,276,800` Wikipedia ID+EN tokens) to [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) with reproducible Google Colab notebook (`notebooks/train_bumblecore_300m_colab.ipynb`).
+  - Published experimental initial GPU checkpoint (`step 60`, `3,932,160` Wikipedia ID+EN tokens, `val_loss = 8.79296`) to [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) with reproducible Google Colab notebook (`notebooks/train_bumblecore_300m_colab.ipynb`).
 - **Observatory & CI Hygiene:**
   - Added `/api/v2/observatory/datasets` telemetry endpoint, GitHub Actions CI + `pip-audit` OSV dependency scanning + secret scanning (`.github/workflows/ci.yml`), Dependabot configuration (`.github/dependabot.yml`), and `SECURITY.md`.
 

@@ -3,7 +3,7 @@
 **Report Date:** `2026-11-29`  
 **Target Model:** `GNNM-BumbleCore-300M` (`303,350,784` exact trainable parameters)  
 **Release Identity:** `Release 2.6`  
-**Published Initial Checkpoint:** [`https://huggingface.co/Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) (`global_step = 50`, `3,276,800` tokens)  
+**Published Initial Checkpoint:** [`https://huggingface.co/Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) (`global_step = 60`, `3,932,160` tokens, `val_loss = 8.79296`)  
 **Full Pretraining Target:** `3,276,800,000` non-padding optimizer-consumed tokens (`50,000` steps × `65,536` tokens/step)
 
 ---
@@ -18,8 +18,8 @@
 | **Streaming Pretraining & 4-Format SFT Engine** | **READY & VERIFIED** | Bounded-RAM streaming (`StreamingPretrainDataset`, `StreamingSFTDataset`), zero-overshoot token accounting, 7-dim exact resume, & cross-stage `--init-from` SFT weight loading. |
 | **Distributed Multi-Node Shard Curation** | **READY & VERIFIED** | Ed25519-signed `ShardManifest`, cross-node `shard_content_hash` parity check, and duplicate/overlap/revoked-node rejection (`dataset_pipeline.py`). |
 | **Observatory & Vercel Free Control Plane** | **READY & VERIFIED** | `/api/v2/observatory/datasets`, `/brain/learning` UI panel, zero `HF_TOKEN` exposure, `/tmp` fallback on `VERCEL=1`, <50 MB bundle hygiene. |
-| **Initial Live GPU Run & HF Export Parity** | **EXECUTED (50 STEPS)** | Verified on Tesla T4 (`3,276,800` tokens, `EXACT_STATE_RESTORED` across sessions, `loss: 10.5538 → 9.2940`, `val_loss: 9.03479`, `max_logit_diff = 0.0`). |
-| **Full `3.2768B`-Token Pretraining + SFT Convergence** | **INFRASTRUCTURE READY — PENDING EXTERNAL GPU HOURS** | Software pipeline is 100% ready; full `3,276,800,000`-token execution (`~0.10%` completed so far) requires external multi-GPU compute (`A100` / `H100` / `L40S`). |
+| **Initial Live GPU Run & HF Export Parity** | **EXECUTED (60 STEPS)** | Verified on Tesla T4 (`3,932,160` tokens, `EXACT_STATE_RESTORED` across sessions, `loss: 10.5538 → 9.0992`, `val_loss: 8.79296`, `perplexity: 6,587.68`, `max_logit_diff = 0.0`). |
+| **Full `3.2768B`-Token Pretraining + SFT Convergence** | **INFRASTRUCTURE READY — PENDING EXTERNAL GPU HOURS** | Software pipeline is 100% ready; full `3,276,800,000`-token execution (`~0.12%` completed so far) requires external multi-GPU compute (`A100` / `H100` / `L40S`). |
 
 > [!IMPORTANT]
 > **Epistemic Honesty Notice:** Having a verified dataset acquisition pipeline, `READY_FOR_TRAINING` manifests, and an initial 50-step checkpoint on Hugging Face does **not** mean full `3.2768B` pretraining is finished. Both `gate_evidence.py` and `/api/v2/observatory/datasets` report exact `actually_consumed_in_training_tokens` separately from prepared corpus tokens and never simulate full-scale training completion.

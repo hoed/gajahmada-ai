@@ -91,10 +91,10 @@ def sync_model_card(
     staging_dir: str = "./models/bumblecore-300m-card-sync",
     export_dir: Optional[str] = None,
     stage: str = "pretraining",
-    global_step: int = 50,
+    global_step: int = 60,
     actual_steps: int = 30,
-    tokens_processed: int = 3_276_800,
-    val_loss: Optional[float] = 9.03479,
+    tokens_processed: int = 3_932_160,
+    val_loss: Optional[float] = 8.79296,
     confirm_upload: bool = False,
 ) -> Dict[str, Any]:
     repo_id = validate_hf_repo_id(repo_id)
@@ -261,10 +261,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--staging-dir", default="./models/bumblecore-300m-card-sync")
     parser.add_argument("--export-dir", default=None, help="Optional local export dir containing artifact_manifest.json.")
     parser.add_argument("--stage", default="pretraining", choices=("pretraining", "sft"))
-    parser.add_argument("--global-step", type=int, default=50)
+    parser.add_argument("--global-step", type=int, default=60)
     parser.add_argument("--actual-steps", type=int, default=30)
-    parser.add_argument("--tokens-processed", type=int, default=3_276_800)
-    parser.add_argument("--val-loss", type=float, default=9.03479)
+    parser.add_argument("--tokens-processed", type=int, default=3_932_160)
+    parser.add_argument("--val-loss", type=float, default=8.79296)
     parser.add_argument("--confirm-upload", action="store_true", help="Commit directly to Hugging Face Hub (requires HF_TOKEN).")
     args = parser.parse_args(argv)
 

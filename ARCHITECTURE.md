@@ -7,7 +7,7 @@ GajahMada AI separates its **lightweight Python web control plane** from **heavy
 1. **No Mandatory External LLM APIs:** Core query handling, document retrieval, scoped SQLite memory, and cryptographic signing run locally without OpenAI, Gemini, or Claude keys.
 2. **Transparent Capability Reporting:** Endpoints (`/health`, `/api/v2/intelligence/diagnose`, `/api/v2/platform/status`) report actual runtime state (`neural_inference_active: false` when no model checkpoint is present on disk, rather than simulating neural generation).
 3. **Strict State Separation:** Ingested documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and neural checkpoints (`./models/`) are stored and authorized independently. Live chat requests never modify model weights, and unauthenticated chat requests never write to server memory or the event ledger.
-4. **Analytical Presets vs. Trained Checkpoints:** Small `GNNM-01-*` checkpoints can be trained locally on CPU; `GNNM-BumbleCore-300M` (`303,350,784` parameters) has a verified GPU training/export pipeline and an early experimental 50-step checkpoint on Hugging Face; larger presets (`OPTICORE 1B–7B`, `TITANFORGE 30B–120B`) are **analytical parameter and VRAM/FLOPs calculators only** (`resource_estimator.py`).
+4. **Analytical Presets vs. Trained Checkpoints:** Small `GNNM-01-*` checkpoints can be trained locally on CPU; `GNNM-BumbleCore-300M` (`303,350,784` parameters) has a verified GPU training/export pipeline and an early experimental 60-step (`3,932,160`-token) checkpoint on Hugging Face; larger presets (`OPTICORE 1B–7B`, `TITANFORGE 30B–120B`) are **analytical parameter and VRAM/FLOPs calculators only** (`resource_estimator.py`).
 
 ---
 

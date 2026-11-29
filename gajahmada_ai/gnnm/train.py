@@ -164,54 +164,56 @@ def execute_training_run(
     dataset_validation: Optional[Dict[str, Any]] = None
     if not smoke:
         if not dataset_path:
-            return {
-                "mode": "blocked",
-                "stage": stage,
-                "status": "DATASET_GOVERNANCE_FAILED",
-                "error": (
-                    f"Full {stage} strictly requires an approved external dataset directory with dataset_manifest.json "
-                    "(--dataset <dir>). Seed corpus is permitted ONLY with --smoke."
-                ),
-            }
-        if stage == "sft":
-            min_sft = int(raw_cfg.get("sft", {}).get("min_sft_examples", 100))
-            dataset_validation = validate_sft_dataset(dataset_path, min_examples=min_sft, require_approved=True)
-        else:
-            dataset_validation = validate_dataset_and_manifest(dataset_path, require_approved=True, min_documents=1)
-        if not dataset_validation["valid"]:
-            return {
-                "mode": "blocked",
-                "stage": stage,
-                "status": "DATASET_GOVERNANCE_FAILED",
-                "dataset_errors": dataset_validation["errors"],
-                "error": "External dataset manifest/license/integrity validation failed; training refused.",
-            }
-        ds_manifest_obj = dataset_validation["manifest"] or {}
-        if ds_manifest_obj.get("source") == "huggingface":
-            from gajahmada_ai.gnnm.data.huggingface.dataset_manifest import verify_hf_dataset_manifest
-
-            hf_ver = verify_hf_dataset_manifest(dataset_path)
-            if not hf_ver["valid"]:
+            if not preflight_only:
                 return {
                     "mode": "blocked",
                     "stage": stage,
                     "status": "DATASET_GOVERNANCE_FAILED",
-                    "dataset_errors": hf_ver["errors"],
-                    "error": "Hugging Face dataset manifest provenance/approval verification failed.",
+                    "error": (
+                        f"Full {stage} strictly requires an approved external dataset directory with dataset_manifest.json "
+                        "(--dataset <dir>). Seed corpus is permitted ONLY with --smoke."
+                    ),
                 }
-        if registry_db_path:
-            from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
-
-            hf_reg = HuggingFaceDatasetRegistry(db_path=registry_db_path)
-            try:
-                hf_reg.assert_ready_for_training(str(ds_manifest_obj.get("dataset_id", "")))
-            except (KeyError, PermissionError) as exc:
+        else:
+            if stage == "sft":
+                min_sft = int(raw_cfg.get("sft", {}).get("min_sft_examples", 100))
+                dataset_validation = validate_sft_dataset(dataset_path, min_examples=min_sft, require_approved=True)
+            else:
+                dataset_validation = validate_dataset_and_manifest(dataset_path, require_approved=True, min_documents=1)
+            if not dataset_validation["valid"]:
                 return {
                     "mode": "blocked",
                     "stage": stage,
-                    "status": "DATASET_NOT_READY_FOR_TRAINING",
-                    "error": str(exc),
+                    "status": "DATASET_GOVERNANCE_FAILED",
+                    "dataset_errors": dataset_validation["errors"],
+                    "error": "External dataset manifest/license/integrity validation failed; training refused.",
                 }
+            ds_manifest_obj = dataset_validation["manifest"] or {}
+            if ds_manifest_obj.get("source") == "huggingface":
+                from gajahmada_ai.gnnm.data.huggingface.dataset_manifest import verify_hf_dataset_manifest
+
+                hf_ver = verify_hf_dataset_manifest(dataset_path)
+                if not hf_ver["valid"]:
+                    return {
+                        "mode": "blocked",
+                        "stage": stage,
+                        "status": "DATASET_GOVERNANCE_FAILED",
+                        "dataset_errors": hf_ver["errors"],
+                        "error": "Hugging Face dataset manifest provenance/approval verification failed.",
+                    }
+            if registry_db_path:
+                from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
+
+                hf_reg = HuggingFaceDatasetRegistry(db_path=registry_db_path)
+                try:
+                    hf_reg.assert_ready_for_training(str(ds_manifest_obj.get("dataset_id", "")))
+                except (KeyError, PermissionError) as exc:
+                    return {
+                        "mode": "blocked",
+                        "stage": stage,
+                        "status": "DATASET_NOT_READY_FOR_TRAINING",
+                        "error": str(exc),
+                    }
 
     preflight = run_bumblecore_preflight(
         cfg=cfg,
