@@ -128,13 +128,41 @@ def test_dataset_builder_separates_pretraining_and_sft_with_manifests():
         assert sft["manifest"]["rejected_count"] == 1
 
 
+def _create_self_contained_tiny_checkpoint(ckpt_dir: str) -> str:
+    """Create an isolated GNNM-01-Tiny checkpoint in tmp_dir so CI runs cleanly on a fresh clone."""
+    from gajahmada_ai.gnnm.config import GNNM_PRESETS
+    from gajahmada_ai.gnnm.model import GNNMTransformer, HAS_TORCH, torch
+    from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+
+    os.makedirs(ckpt_dir, exist_ok=True)
+    tok = GNNMBPETokenizer()
+    base = GNNM_PRESETS["GNNM-01-Tiny"]
+    cfg_dict = base.to_dict()
+    cfg_dict["vocab_size"] = tok.vocab_size
+    from gajahmada_ai.gnnm.config import GNNMConfig
+
+    valid_fields = GNNMConfig.__dataclass_fields__.keys()
+    cfg = GNNMConfig(**{k: v for k, v in cfg_dict.items() if k in valid_fields})
+    cfg.save(os.path.join(ckpt_dir, "config.json"))
+    tok.save(os.path.join(ckpt_dir, "tokenizer.json"))
+    pt_path = os.path.join(ckpt_dir, "model.pt")
+    if HAS_TORCH and torch is not None:
+        model = GNNMTransformer(cfg)
+        torch.save(model.state_dict(), pt_path)
+    else:
+        with open(pt_path, "wb") as f:
+            f.write(b"GNNM_CI_TINY_CHECKPOINT_PLACEHOLDER_V1")
+    return ckpt_dir
+
+
 def test_evaluation_gate_model_registry_promotion_and_rollback():
     from gajahmada_ai.gnnm.model import HAS_TORCH
     from gajahmada_ai.neural.router import ModelRouter
 
     with tempfile.TemporaryDirectory() as tmp:
+        tiny_ckpt = _create_self_contained_tiny_checkpoint(os.path.join(tmp, "gnnm-01-tiny"))
         reg_path = os.path.join(tmp, "registry.json")
-        router = ModelRouter(gguf_model_path="/nonexistent", native_model_path="./models/gnnm-01-tiny")
+        router = ModelRouter(gguf_model_path="/nonexistent", native_model_path=tiny_ckpt)
         reg = GNNMModelRegistry(storage_path=reg_path, runtime_router=router)
 
         # Register & activate baseline production model v1 (valid checkpoint on disk)
@@ -142,7 +170,7 @@ def test_evaluation_gate_model_registry_promotion_and_rollback():
             version_id="gnnm-v1",
             model_name="GNNM-01-Tiny",
             architecture="GNNM-DecoderOnly-Transformer",
-            checkpoint_path="./models/gnnm-01-tiny",
+            checkpoint_path=tiny_ckpt,
             status=ModelPromotionStatus.APPROVED,
         )
         reg.promote("gnnm-v1", operator_approved=True)
@@ -153,7 +181,7 @@ def test_evaluation_gate_model_registry_promotion_and_rollback():
             version_id="gnnm-dev-only",
             model_name="GNNM-01-Tiny",
             architecture="GNNM-DecoderOnly-Transformer",
-            checkpoint_path="./models/gnnm-01-tiny",
+            checkpoint_path=tiny_ckpt,
             status=ModelPromotionStatus.DEVELOPMENT,
         )
         with pytest.raises(ValueError):
@@ -211,7 +239,7 @@ def test_evaluation_gate_model_registry_promotion_and_rollback():
         # Without PyTorch -> MUST return TRAINING_NOT_EXECUTED (NEVER APPROVED!)
         # With PyTorch -> executes REAL training, computes SHA-256, verifies inference, evaluates, promotes, & rolls back!
         run_res = pipeline.run_training_job(
-            base_checkpoint_dir="./models/gnnm-01-tiny",
+            base_checkpoint_dir=tiny_ckpt,
             mode="continued_pretraining",
             records=[good_rec],
             candidate_eval_fn=good_candidate,
@@ -252,45 +280,48 @@ def test_v2_learning_train_promote_rollback_endpoints():
     assert client.post("/api/v2/learning/promote/v1", json={"operator_approved": True}).status_code == 401
     assert client.post("/api/v2/learning/rollback").status_code == 401
 
-    # Register two APPROVED versions to verify promote -> rollback via API
-    reg.register_version(
-        version_id="api-test-v1",
-        model_name="GNNM-01-Tiny",
-        architecture="GNNM-DecoderOnly-Transformer",
-        checkpoint_path="./models/gnnm-01-tiny",
-        status=ModelPromotionStatus.APPROVED,
-    )
-    reg.register_version(
-        version_id="api-test-v2",
-        model_name="GNNM-01-Tiny",
-        architecture="GNNM-DecoderOnly-Transformer",
-        checkpoint_path="./models/gnnm-01-tiny",
-        status=ModelPromotionStatus.APPROVED,
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tiny_ckpt = _create_self_contained_tiny_checkpoint(os.path.join(tmp, "gnnm-01-tiny"))
 
-    # Promote without operator_approved=True MUST fail (403)
-    assert client.post(
-        "/api/v2/learning/promote/api-test-v1",
-        headers={"X-API-Key": admin_key},
-        json={"operator_approved": False},
-    ).status_code == 403
+        # Register two APPROVED versions to verify promote -> rollback via API
+        reg.register_version(
+            version_id="api-test-v1",
+            model_name="GNNM-01-Tiny",
+            architecture="GNNM-DecoderOnly-Transformer",
+            checkpoint_path=tiny_ckpt,
+            status=ModelPromotionStatus.APPROVED,
+        )
+        reg.register_version(
+            version_id="api-test-v2",
+            model_name="GNNM-01-Tiny",
+            architecture="GNNM-DecoderOnly-Transformer",
+            checkpoint_path=tiny_ckpt,
+            status=ModelPromotionStatus.APPROVED,
+        )
 
-    r_p1 = client.post(
-        "/api/v2/learning/promote/api-test-v1",
-        headers={"X-API-Key": admin_key},
-        json={"operator_approved": True, "notes": "baseline"},
-    )
-    assert r_p1.status_code == 200
-    assert r_p1.json()["active_version"]["version_id"] == "api-test-v1"
+        # Promote without operator_approved=True MUST fail (403)
+        assert client.post(
+            "/api/v2/learning/promote/api-test-v1",
+            headers={"X-API-Key": admin_key},
+            json={"operator_approved": False},
+        ).status_code == 403
 
-    r_p2 = client.post(
-        "/api/v2/learning/promote/api-test-v2",
-        headers={"X-API-Key": admin_key},
-        json={"operator_approved": True, "notes": "upgrade"},
-    )
-    assert r_p2.status_code == 200
-    assert r_p2.json()["active_version"]["version_id"] == "api-test-v2"
+        r_p1 = client.post(
+            "/api/v2/learning/promote/api-test-v1",
+            headers={"X-API-Key": admin_key},
+            json={"operator_approved": True, "notes": "baseline"},
+        )
+        assert r_p1.status_code == 200
+        assert r_p1.json()["active_version"]["version_id"] == "api-test-v1"
 
-    r_rb = client.post("/api/v2/learning/rollback", headers={"X-API-Key": admin_key})
-    assert r_rb.status_code == 200
-    assert r_rb.json()["active_version"]["version_id"] == "api-test-v1"
+        r_p2 = client.post(
+            "/api/v2/learning/promote/api-test-v2",
+            headers={"X-API-Key": admin_key},
+            json={"operator_approved": True, "notes": "upgrade"},
+        )
+        assert r_p2.status_code == 200
+        assert r_p2.json()["active_version"]["version_id"] == "api-test-v2"
+
+        r_rb = client.post("/api/v2/learning/rollback", headers={"X-API-Key": admin_key})
+        assert r_rb.status_code == 200
+        assert r_rb.json()["active_version"]["version_id"] == "api-test-v1"
