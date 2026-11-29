@@ -7,6 +7,7 @@ Dual-runner compatible:
 """
 from __future__ import annotations
 
+import importlib
 import os
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 def _has_torch() -> bool:
     try:
-        import torch  # noqa: F401
+        importlib.import_module("torch")
         return True
     except Exception:
         return False
@@ -152,7 +153,7 @@ class TestBatch6NativeE2EAndCuda(unittest.TestCase):
             self.assertTrue(result.capabilities_used["neural_used_in_this_call"])
 
     def test_cuda_inference_if_available(self) -> None:
-        import torch
+        torch = importlib.import_module("torch")
 
         if not torch.cuda.is_available():
             self.skipTest("CUDA GPU not available on this host")
