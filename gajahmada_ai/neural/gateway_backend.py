@@ -38,14 +38,17 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
         inference_url: Optional[str] = None,
         inference_key: Optional[str] = None,
         timeout_sec: float = 30.0,
+        retry_cooldown_sec: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
     ):
         self._raw_url = (inference_url if inference_url is not None else os.environ.get("GAJAHMADA_INFERENCE_URL", "")).strip()
         self._api_key = (inference_key if inference_key is not None else os.environ.get("GAJAHMADA_INFERENCE_KEY", "")).strip()
         self.timeout_sec = max(1.0, float(timeout_sec))
+        self.retry_cooldown_sec = max(0.0, float(retry_cooldown_sec))
         self._transport = transport
         self._base_url: Optional[str] = None
         self._load_error: Optional[str] = None
+        self._next_retry_at: float = 0.0
         self._remote_health: Dict[str, Any] = {}
         self.metadata = ModelCapabilityMetadata(
             model_id="GNNM-BumbleCore-Remote",
@@ -80,12 +83,28 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             return {}
         return {"Authorization": f"Bearer {self._api_key}"}
 
-    def _client(self) -> httpx.Client:
+    def _client(self, connect_timeout: float = 3.0) -> httpx.Client:
         return httpx.Client(
-            timeout=self.timeout_sec,
+            timeout=httpx.Timeout(self.timeout_sec, connect=min(self.timeout_sec, connect_timeout)),
             follow_redirects=False,
             transport=self._transport,
         )
+
+    def _mark_offline(self, reason: str) -> None:
+        self.metadata.is_loaded = False
+        self._load_error = reason
+        self._next_retry_at = time.monotonic() + self.retry_cooldown_sec
+
+    def maybe_reconnect(self) -> bool:
+        """Lazily probe the remote node after cooldown so Vercel auto-reconnects when local node returns."""
+        if self.metadata.is_loaded:
+            return True
+        self._refresh_env_if_unset()
+        if not self._raw_url or not self._api_key:
+            return False
+        if time.monotonic() < self._next_retry_at:
+            return False
+        return self.load_model()
 
     def load_model(self, model_path: Optional[str] = None, **kwargs) -> bool:
         if model_path:
@@ -134,10 +153,10 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
                 self.metadata.quantization = str(model_info.get("precision") or "Remote-Native")
                 self.metadata.is_loaded = True
                 self._load_error = None
+                self._next_retry_at = 0.0
                 return True
         except Exception as exc:
-            self._load_error = f"Failed to reach BumbleCore inference node ({type(exc).__name__})."
-            self.metadata.is_loaded = False
+            self._mark_offline(f"Failed to reach BumbleCore inference node ({type(exc).__name__}).")
             return False
 
     def generate(
@@ -190,6 +209,8 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
                         err_code = r.json().get("error", {}).get("code", err_code)
                     except Exception:
                         pass
+                    if r.status_code in (502, 503, 504, 530):
+                        self._mark_offline(f"Remote inference node offline (HTTP {r.status_code}).")
                     return GenerationResult(
                         text="",
                         backend_name="bumblecore-gateway",
@@ -221,6 +242,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
                     },
                 )
         except Exception as exc:
+            self._mark_offline(f"Gateway connection error ({type(exc).__name__}).")
             return GenerationResult(
                 text="",
                 backend_name="bumblecore-gateway",

@@ -150,6 +150,58 @@ def _run_pytorch_vercel_gateway_e2e() -> None:
     print("ALL_PYTORCH_BATCH4_VERCEL_GATEWAY_TESTS_PASSED")
 
 
+def test_gateway_auto_fallback_and_auto_reconnect() -> None:
+    """When local node goes offline, Vercel falls back cleanly; when back online, it auto-reconnects."""
+    import httpx
+    from gajahmada_ai.neural.router import ModelRouter
+
+    node_online = {"value": True}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not node_online["value"]:
+            return httpx.Response(530, json={"error": {"code": "TUNNEL_OFFLINE"}})
+        if request.url.path == "/health":
+            return httpx.Response(
+                200,
+                json={
+                    "model_loaded": True,
+                    "node_id": "local-pc",
+                    "model": {"id": "GNNM-BumbleCore-300M", "context_length": 2048, "precision": "fp32"},
+                },
+            )
+        if request.url.path == "/v1/generate":
+            return httpx.Response(
+                200,
+                json={"text": "Jawaban native BumbleCore", "model": "GNNM-BumbleCore-300M", "usage": {"completion_tokens": 3}},
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    router = ModelRouter(
+        inference_gateway_url="https://inference-node.example.com",
+        inference_gateway_key="test-gateway-key-1234",
+        gateway_transport=transport,
+    )
+    router.gateway_backend.retry_cooldown_sec = 0.0
+    assert router.gateway_backend.load_model() is True
+    assert router.get_active_neural_backend() is router.gateway_backend
+
+    # Simulate local PC shutting down
+    node_online["value"] = False
+    res = router.route_generation("Halo")
+    assert res.neural_used is False
+    assert router.gateway_backend.metadata.is_loaded is False
+
+    # While offline, router returns None so Vercel automatically uses built-in RAG + symbolic
+    assert router.get_active_neural_backend() is None
+
+    # Simulate local PC turning back on
+    node_online["value"] = True
+    reconnected = router.get_active_neural_backend()
+    assert reconnected is router.gateway_backend
+    assert router.gateway_backend.metadata.is_loaded is True
+
+
 if pytest is not None:
     @pytest.mark.skipif(not HAS_TORCH, reason="PyTorch required for live BumbleCore gateway E2E test")
     def test_pytorch_vercel_gateway_e2e() -> None:

@@ -86,7 +86,13 @@ class ModelRouter:
             return primary
         for name in allowed_names:
             b = self.registry.get_backend(name)
-            if b and b.health().get("neural_inference_active"):
+            if not b:
+                continue
+            if name == "bumblecore-gateway" and not b.health().get("neural_inference_active"):
+                maybe_reconnect = getattr(b, "maybe_reconnect", None)
+                if callable(maybe_reconnect):
+                    maybe_reconnect()
+            if b.health().get("neural_inference_active"):
                 return b
         return None
 
