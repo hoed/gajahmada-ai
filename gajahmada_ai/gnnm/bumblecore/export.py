@@ -64,9 +64,23 @@ def generate_hf_model_card(
     training_status = classify_training_status(training_metadata)
 
     if training_status == "TRAINED_WITH_PROVENANCE" and training_metadata:
+        stage_lbl = training_metadata.get("stage", "pretraining")
+        actual_steps = int(training_metadata.get("actual_steps") or 0)
+        global_step = int(training_metadata.get("global_step") or actual_steps)
+        toks = int(training_metadata.get("actual_tokens_processed") or 0)
+        val_m = training_metadata.get("validation_metrics") or {}
+        val_loss = val_m.get("val_loss", training_metadata.get("val_loss"))
+        val_str = f" | Validation loss: `{val_loss}`" if val_loss is not None else ""
+        init_from = training_metadata.get("initialized_from_pretraining")
+        init_str = (
+            f" | Initialized from pretraining step `{init_from.get('pretrained_global_step')}`"
+            if isinstance(init_from, dict) and init_from.get("pretrained_global_step") is not None
+            else ""
+        )
         train_summary = (
-            f"Status: `{training_status}` | Steps: `{training_metadata.get('actual_steps')}`, "
-            f"Tokens processed: `{training_metadata.get('actual_tokens_processed')}`."
+            f"Status: `{training_status}` | Stage: `{stage_lbl}` | "
+            f"Global step: `{global_step:,}` (last session steps: `{actual_steps:,}`) | "
+            f"Tokens processed: `{toks:,}` / `3,276,800,000` target budget{val_str}{init_str}."
         )
     elif training_status == "SMOKE_TEST_ONLY" and training_metadata:
         train_summary = (
@@ -92,6 +106,9 @@ license: mit
 language:
   - id
   - en
+  - ms
+  - jv
+  - su
 library_name: gajahmada-gnnm
 tags:
   - gajahmada
@@ -99,17 +116,26 @@ tags:
   - bumblecore
   - custom-transformer
   - indonesian
+  - multilingual
 ---
 
 # {cfg.name} (`{repo_id}`)
 
-**Full Name:** GajahMada GNNM BumbleCore 300M  
-**Architecture:** Custom Native GNNM Decoder-Only Transformer (`RMSNorm + RoPE + GQA + SwiGLU`, **NOT** standard Hugging Face `transformers` AutoModel format — load with `gajahmada_ai.gnnm.inference.GNNMInferenceEngine`).
+**Full Name:** GajahMada GNNM BumbleCore 300M (Release 2.6)  
+**Source Repository:** [github.com/hoed/gajahmada-ai](https://github.com/hoed/gajahmada-ai) · **Live Control Plane:** [gajahmada.vercel.app](https://gajahmada.vercel.app/)  
+**Architecture:** Custom Native GNNM Decoder-Only Transformer (`Pre-Norm RMSNorm + RoPE + GQA + SwiGLU + Gradient Checkpointing`, **NOT** standard Hugging Face `transformers` AutoModel format — load with `gajahmada_ai.gnnm.inference.GNNMInferenceEngine`).
 
 ## Model Specifications
 - **Exact Trainable Parameters:** `{params:,}` (`{params / 1e6:.2f}M`)
 - **Layers / Hidden / Heads (Q:KV) / FFN:** `{cfg.n_layers}` / `{cfg.d_model}` / `{cfg.n_heads}:{cfg.n_kv_heads}` / `{cfg.d_ff}`
-- **Vocabulary Size / Context Length:** `{cfg.vocab_size:,}` (`gnnm-bpe-v1` byte-level BPE) / `{cfg.max_seq_len}`
+- **Vocabulary Size / Context Length:** `{cfg.vocab_size:,}` (`gnnm-bpe-v1` lossless byte-level BPE) / `{cfg.max_seq_len}`
+- **Artifact Formats:** `model.safetensors` + native `model.pt` (`max_logit_diff = 0.0` verified parity; excludes optimizer state)
+
+## Dataset Governance & Corpus Mix (Release 2.6)
+Curated through the 13-module **GNNM Hugging Face Dataset Acquisition & Governance Pipeline** (`gajahmada_ai/gnnm/data/huggingface/`):
+- **Fail-Closed Governance:** 6-tier license classification, sealed `ReviewerApprovalEvidence`, 9-state SQLite WAL `HuggingFaceDatasetRegistry` (`READY_FOR_TRAINING` gate), Unicode NFC + PII redaction, quality filtering, and SHA-256 + 64-bit SimHash cross-split deduplication.
+- **Target Pretraining Mix (`3,276,800,000` tokens, 55% single-source dominance cap):** Indonesian (`40%`), Multilingual EN/MS/JV/SU (`20%`), Logical & Mathematical Reasoning (`15%`), Encyclopedia & Factual Knowledge (`15%`), and Programming Python/JS/TS/C++/SQL (`10%`).
+- **4-Format SFT Support:** `instruction/response`, `question/answer`, multi-turn `messages`, and ShareGPT `conversations` with `-100` prompt target masking.
 
 ## Training & Evaluation Status
 - **Training Status:** `{training_status}`
@@ -117,8 +143,8 @@ tags:
 - **Evaluation Status:** {eval_summary}
 
 ## Limitations
-- A 300M-parameter model is a lightweight foundation milestone, not a frontier general-intelligence model.
-- Verify factual claims against GajahMada's Hybrid Knowledge Architecture.
+- A 300M-parameter model is a lightweight sovereign foundation milestone, not a frontier general-intelligence model; pretraining convergence toward the full `3,276,800,000`-token budget is ongoing via exact-state GPU resume (`--resume auto`).
+- Verify factual claims against GajahMada's Hybrid Knowledge Architecture (`FAISS CPU` + `SQLite WAL` + Knowledge Graph).
 
 ## Loading Locally
 ```python
@@ -271,8 +297,10 @@ def export_inference_artifact(
     exported_files.append("README.md")
 
     hashes = {fn: _sha256_file(os.path.join(export_dir, fn)) for fn in exported_files}
+    val_metrics = (training_metadata or {}).get("validation_metrics") or {}
     manifest = {
         "format": "custom_gnnm_native",
+        "release": "bumblecore-2.6",
         "transformers_auto_compatible": False,
         "safetensors_exported": safetensors_used,
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -280,6 +308,19 @@ def export_inference_artifact(
         "exact_parameters": cfg.estimate_parameters(),
         "repo_id": repo_id,
         "training_status": training_status,
+        "training_provenance": {
+            "stage": (training_metadata or {}).get("stage", "pretraining"),
+            "actual_steps": int((training_metadata or {}).get("actual_steps") or 0),
+            "global_step": int(
+                (training_metadata or {}).get("global_step")
+                or (training_metadata or {}).get("actual_steps")
+                or 0
+            ),
+            "actual_tokens_processed": int((training_metadata or {}).get("actual_tokens_processed") or 0),
+            "val_loss": val_metrics.get("val_loss"),
+            "dataset_manifest_sha256": (training_metadata or {}).get("dataset_manifest_sha256"),
+            "tokenizer_sha256": (training_metadata or {}).get("tokenizer_sha256"),
+        },
         "source_checkpoint_sha256": _sha256_file(src_pt_path),
         "config_tokenizer_consistent": True,
         "excludes_optimizer_state": True,

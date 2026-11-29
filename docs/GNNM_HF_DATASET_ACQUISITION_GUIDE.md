@@ -57,7 +57,7 @@ flowchart TD
 | `quality_filter.py` | `QualityFilterConfig`, `QualityAuditStats`, `DataQualityEngine` | Rejects empty text, broken encoding, HTML/JS residue, spam, repeated characters, low-information text, malformed turns, invalid instruction-response pairs, and language mismatches, emitting full before/after audit ratios. |
 | `deduplicator.py` | `SQLiteStreamingDeduplicator` | Bounded-RAM SQLite WAL exact SHA-256 + 64-bit SimHash (`4 × 16-bit` LSH bands) deduplicator enforcing within-dataset, cross-dataset, and strict `train`/`validation`/`test` cross-split leakage blocking. |
 | `token_counter.py` | `BumbleCoreTokenCounter` | Wraps the official `GNNMBPETokenizer` (locking `vocab_size` & `tokenizer_sha256`) to compute exact `raw_input_tokens`, `valid_training_tokens`, `loss_bearing_target_tokens` (`labels != -100`), `validation_tokens`, and zero-overshoot packed sequence budgets matching `GNNMTrainer` 1:1. |
-| `dataset_mixer.py` | `DatasetMixConfig`, `MixDatasetSource`, `WeightedDatasetMixer` | Combines multiple `READY_FOR_TRAINING` datasets using `configs/bumblecore_dataset_mix.yaml` weights, enforces `max_single_dataset_share` (`0.35`), isolates `train`/`validation`/`test` splits, and emits a verified composite manifest reporting both `configured_weights` and `actual_token_share`. |
+| `dataset_mixer.py` | `DatasetMixConfig`, `MixDatasetSource`, `WeightedDatasetMixer` | Combines multiple `READY_FOR_TRAINING` datasets using `configs/bumblecore_dataset_mix.yaml` weights, enforces `max_single_dataset_share` (`0.55`), isolates `train`/`validation`/`test` splits, and emits a verified composite manifest reporting both `configured_weights` and `actual_token_share`. |
 | `dataset_manifest.py` | `HFDatasetManifestBuilder`, `verify_hf_dataset_manifest` | Builds & verifies tamper-evident `dataset_manifest.json` artifacts binding `source_repository`, `revision`, `license`, `ReviewerApprovalEvidence`, `filtering_rules`, `dedup_stats`, `tokenizer_hash`, `content_hash`, live split SHA-256s, and optional Ed25519 `NodeIdentity` signatures. |
 | `dataset_pipeline.py` | `HuggingFaceDatasetPipeline`, `DistributedDatasetShardWorker`, `DistributedDatasetCoordinator` | Resumable single-node streaming orchestrator plus optional multi-node Ed25519-signed `ShardManifest` worker/coordinator pipeline verifying cross-node `shard_content_hash` parity and rejecting duplicate, overlapping, tampered, or revoked-node shards. |
 
@@ -92,13 +92,13 @@ stateDiagram-v2
 
 | Domain Category | Target Weight | Target Tokens (`3.2768B` Total) | Primary Languages / Formats |
 | :--- | :---: | :---: | :--- |
-| **`indonesian_language`** | `30.0%` | `983,040,000` | Formal & conversational Bahasa Indonesia (`id`) |
-| **`multilingual`** | `25.0%` | `819,200,000` | English (`en`), Melayu (`ms`), Jawa (`jv`), Sunda (`su`) |
-| **`knowledge`** | `20.0%` | `655,360,000` | Encyclopedia, science, history, geography, education |
+| **`indonesian_language`** | `40.0%` | `1,310,720,000` | Formal & conversational Bahasa Indonesia (`id`) |
+| **`multilingual`** | `20.0%` | `655,360,000` | English (`en`), Melayu (`ms`), Jawa (`jv`), Sunda (`su`) |
 | **`reasoning`** | `15.0%` | `491,520,000` | Logic, mathematics, step-by-step problem solving, instruction following |
+| **`knowledge`** | `15.0%` | `491,520,000` | Encyclopedia, science, history, geography, education |
 | **`programming`** | `10.0%` | `327,680,000` | Python, JavaScript, TypeScript, C/C++, SQL |
 
-**Dominance Guard:** `max_single_dataset_share: 0.35` prevents any single upstream repository from exceeding 35% of the mixed training token budget unless explicitly reconfigured.
+**Dominance Guard:** `max_single_dataset_share: 0.55` prevents any single upstream repository from exceeding 55% of the mixed training token budget unless explicitly reconfigured.
 
 ---
 

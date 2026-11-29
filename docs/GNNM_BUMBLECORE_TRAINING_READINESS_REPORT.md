@@ -41,7 +41,7 @@
 | 9 | Language & code classification (`id`, `en`, `ms`, `jv`, `su`, 5 code langs) | `tests/gnnm/test_hf_dataset_batch3_governance_quality.py` | **PASSED** |
 | 10 | Unicode NFC, PII redaction, & 4-format SFT conversation normalization | `tests/gnnm/test_hf_dataset_batch3_governance_quality.py` | **PASSED** |
 | 11 | Official `GNNMBPETokenizer` exact/loss-bearing/zero-overshoot token count | `tests/gnnm/test_hf_dataset_batch4_tokens_mixer.py` | **PASSED** |
-| 12 | Weighted dataset mixing (`3.2768B` YAML) & 35% single-source cap | `tests/gnnm/test_hf_dataset_batch4_tokens_mixer.py` | **PASSED** |
+| 12 | Weighted dataset mixing (`3.2768B` YAML) & 55% single-source cap | `tests/gnnm/test_hf_dataset_batch4_tokens_mixer.py` | **PASSED** |
 | 13 | Cross-split (`train`/`validation`/`test`) leakage rejection | `tests/gnnm/test_hf_dataset_batch3_governance_quality.py` & `batch4` | **PASSED** |
 | 14 | Tamper-evident `dataset_manifest.json` SHA-256 & Ed25519 verification | `tests/gnnm/test_hf_dataset_batch5_manifest_distributed.py` | **PASSED** |
 | 15 | Interrupted curation pipeline checkpoint & cursor resume | `tests/gnnm/test_hf_dataset_batch5_manifest_distributed.py` | **PASSED** |

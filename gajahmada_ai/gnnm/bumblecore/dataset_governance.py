@@ -478,6 +478,10 @@ def validate_sft_dataset(
                     errors.append(f"{tag}: {err_code}")
                     break
                 checked += 1
+    if checked < min_examples and not any("EMPTY_OR_INSUFFICIENT_DATASET" in e for e in errors):
+        errors.append(
+            f"INSUFFICIENT_SFT_TRAIN_EXAMPLES: train split has {checked} examples < required {min_examples}."
+        )
     return {
         "valid": len(errors) == 0 and checked >= min_examples,
         "errors": errors,
