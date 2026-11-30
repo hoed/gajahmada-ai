@@ -112,7 +112,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     resize() {
       if (!this.canvas || !this.ctx || !this.canvas.parentElement) return false;
-      const rect = this.canvas.parentElement.getBoundingClientRect();
+      const canvasRect = this.canvas.getBoundingClientRect();
+      const rect = (canvasRect.width >= 10 && canvasRect.height >= 10)
+        ? canvasRect
+        : this.canvas.parentElement.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return false;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.round(rect.width * dpr);
@@ -130,9 +133,10 @@ document.addEventListener('DOMContentLoaded', () => {
     _bindEvents() {
       this.resize();
       window.addEventListener('resize', () => this.resize());
-      if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      if (typeof ResizeObserver !== 'undefined') {
         const ro = new ResizeObserver(() => this.resize());
-        ro.observe(this.canvas.parentElement);
+        ro.observe(this.canvas);
+        if (this.canvas.parentElement) ro.observe(this.canvas.parentElement);
       }
 
       this.canvas.addEventListener('mousedown', (e) => {
@@ -838,6 +842,15 @@ document.addEventListener('DOMContentLoaded', () => {
     bar.classList.toggle('collapsed');
     e.target.textContent = bar.classList.contains('collapsed') ? '▲ EXPAND' : '▼ MINIMIZE';
   });
+  // Auto-collapse bottom telemetry bar on mobile viewports so the Brain map & panels have full height
+  if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
+    const bar = document.getElementById('obs-stream-bar');
+    const btn = document.getElementById('btn-stream-toggle');
+    if (bar && !bar.classList.contains('collapsed')) {
+      bar.classList.add('collapsed');
+      if (btn) btn.textContent = '▲ EXPAND';
+    }
+  }
 
   function refreshAllActive() {
     loadOverviewAndBrain();
