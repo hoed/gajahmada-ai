@@ -121,15 +121,19 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             return False
 
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
-        ok, clean_or_err = validate_peer_url(
-            self._raw_url,
-            allow_local=not is_vercel,
-            resolve_dns=is_vercel and (self._transport is None),
-        )
+        try:
+            ok, clean_or_err = validate_peer_url(
+                self._raw_url,
+                allow_local=not is_vercel,
+                resolve_dns=is_vercel and (self._transport is None),
+            )
+        except Exception as exc:
+            self._base_url = None
+            self._mark_offline(f"Inference gateway URL validation error ({type(exc).__name__}).")
+            return False
         if not ok:
             self._base_url = None
-            self._load_error = f"Inference gateway URL rejected by SSRF guard: {clean_or_err}"
-            self.metadata.is_loaded = False
+            self._mark_offline(f"Inference gateway URL rejected by SSRF guard: {clean_or_err}")
             return False
 
         self._base_url = clean_or_err

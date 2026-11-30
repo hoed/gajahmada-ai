@@ -272,7 +272,16 @@ def ensure_initialized():
         elif os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip():
             # Vercel Free control plane NEVER loads PyTorch weights locally; it connects
             # only over HTTPS to the dedicated BumbleCore Inference Node via server-side env vars.
-            engine.router.load_available_models()
+            try:
+                engine.router.load_available_models()
+            except Exception as exc:
+                record_log(
+                    "core.engine",
+                    "WARN",
+                    f"Remote BumbleCore gateway startup probe skipped: {sanitize_exception(exc)}",
+                    event="gateway.startup_probe_failed",
+                    exc=exc,
+                )
         cap = engine.capability_status()
         record_log(
             "core.engine",

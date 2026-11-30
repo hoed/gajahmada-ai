@@ -113,7 +113,7 @@ def validate_peer_url(
         if should_resolve:
             try:
                 infos = socket.getaddrinfo(hostname, port or 80, proto=socket.IPPROTO_TCP)
-            except socket.gaierror:
+            except (socket.gaierror, OSError):
                 return False, f"Unable to resolve peer hostname: {hostname}"
             if not infos:
                 return False, f"No DNS records resolved for peer hostname: {hostname}"
