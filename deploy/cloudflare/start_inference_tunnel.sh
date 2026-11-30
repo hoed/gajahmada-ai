@@ -6,7 +6,17 @@
 set -euo pipefail
 
 INFERENCE_PORT=8090
-INFERENCE_KEY="${GAJAHMADA_INFERENCE_KEY:-gm-gajahmada-inference-secret-2024}"
+INFERENCE_KEY="${GAJAHMADA_INFERENCE_KEY:-}"
+if [ -z "$INFERENCE_KEY" ]; then
+    echo -e "\033[0;31m[GajahMada]\033[0m GAJAHMADA_INFERENCE_KEY wajib diset dari environment eksternal (min 24 karakter)."
+    echo "  Contoh: export GAJAHMADA_INFERENCE_KEY=\"\$(openssl rand -base64 32)\""
+    exit 1
+fi
+if [ "${#INFERENCE_KEY}" -lt 24 ] || [ "$INFERENCE_KEY" = "gm-gajahmada-inference-secret-2024" ]; then
+    echo -e "\033[0;31m[GajahMada]\033[0m GAJAHMADA_INFERENCE_KEY terlalu lemah atau menggunakan kunci default yang sudah dicabut."
+    echo "  Generate kunci baru: export GAJAHMADA_INFERENCE_KEY=\"\$(openssl rand -base64 32)\""
+    exit 1
+fi
 if [ -n "${GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR:-}" ]; then
     CHECKPOINT_DIR="$GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR"
 elif [ -f "./models/bumblecore-300m-export/model.safetensors" ] || [ -f "./models/bumblecore-300m-export/model.pt" ]; then
@@ -77,16 +87,17 @@ GAJAHMADA_INFERENCE_MODE="NATIVE_WITH_KNOWLEDGE" \
     --host 127.0.0.1 --port "$INFERENCE_PORT" &
 SERVER_PID=$!
 
-# Tunggu server siap
-info "Menunggu server siap..."
-for i in $(seq 1 30); do
-    if curl -sf "http://127.0.0.1:$INFERENCE_PORT/health" &>/dev/null; then
-        info "✅ Inference server siap!"
+# Tunggu server siap dan verifikasi auth aktif + model termuat SEBELUM membuka tunnel
+info "Menunggu server siap (verifikasi auth & model integrity)..."
+for i in $(seq 1 45); do
+    HEALTH_JSON="$(curl -sf "http://127.0.0.1:$INFERENCE_PORT/health" 2>/dev/null || true)"
+    if [ -n "$HEALTH_JSON" ] && echo "$HEALTH_JSON" | grep -q '"auth_configured":true' && echo "$HEALTH_JSON" | grep -q '"model_loaded":true'; then
+        info "✅ Inference server siap (auth aktif & model termuat)!"
         break
     fi
     sleep 2
-    if [ "$i" -eq 30 ]; then
-        error "Server gagal start dalam 60 detik. Cek log di atas."
+    if [ "$i" -eq 45 ]; then
+        error "Server gagal siap dengan auth + model aktif dalam 90 detik. Tunnel TIDAK dibuka demi keamanan."
     fi
 done
 
@@ -107,8 +118,8 @@ warn "  1. Salin URL https://xxxx.trycloudflare.com"
 warn "     yang muncul di output cloudflared di atas"
 warn ""
 warn "  2. Set di Vercel Project → Settings → Env Vars:"
-warn "     GAJAHMADA_INFERENCE_URL = https://xxxx.trycloudflare.com"
-warn "     GAJAHMADA_INFERENCE_KEY = $INFERENCE_KEY"
+warn "     GAJAHMADA_INFERENCE_URL  = https://xxxx.trycloudflare.com"
+warn "     GAJAHMADA_INFERENCE_KEY  = <gunakan nilai rahasia dari environment Anda; tidak dicetak di sini>"
 warn "     GAJAHMADA_INFERENCE_MODE = NATIVE_WITH_KNOWLEDGE"
 warn ""
 warn "  3. Redeploy Vercel"

@@ -25,6 +25,11 @@ RUN pip install --upgrade pip \
 COPY gajahmada_ai /app/gajahmada_ai
 COPY scripts /app/scripts
 
+# Run inference process as non-root user
+RUN addgroup --system appuser && adduser --system --ingroup appuser --home /home/appuser appuser \
+    && chown -R appuser:appuser /app /home/appuser
+USER appuser
+
 EXPOSE 8090
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

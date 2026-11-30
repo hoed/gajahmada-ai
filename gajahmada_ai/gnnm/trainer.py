@@ -603,16 +603,25 @@ class GNNMTrainer:
         Detects dataset/tokenizer/config/target_tokens mismatches and environment/topology drift.
         Never claims EXACT_STATE_RESTORED when hardware, precision, or software version changed.
         """
+        ckpt_real = os.path.realpath(checkpoint_dir)
         weights_path = os.path.join(checkpoint_dir, "model.pt")
-        if not os.path.isfile(weights_path):
+        if not os.path.isfile(weights_path) or not os.path.realpath(weights_path).startswith(ckpt_real + os.sep):
             raise FileNotFoundError(f"Checkpoint weights not found: {weights_path}")
 
         trainer_state_path = os.path.join(checkpoint_dir, "trainer_state.pt")
-        t_state = (
-            torch.load(trainer_state_path, map_location=self.device, weights_only=False)
-            if os.path.isfile(trainer_state_path)
-            else {}
-        )
+        t_state: Dict[str, Any] = {}
+        if os.path.isfile(trainer_state_path):
+            if not os.path.realpath(trainer_state_path).startswith(ckpt_real + os.sep):
+                raise ValueError("Refusing to load trainer_state.pt outside checkpoint directory (symlink traversal blocked).")
+            try:
+                t_state = torch.load(trainer_state_path, map_location=self.device, weights_only=True)
+            except Exception:
+                # Local Python RNG/optimizer state may require pickle deserialization; only allow for verified local dirs
+                if os.environ.get("GAJAHMADA_STRICT_SAFE_TORCH_LOAD", "0").strip() == "1":
+                    raise ValueError(
+                        "trainer_state.pt failed torch.load(weights_only=True) under GAJAHMADA_STRICT_SAFE_TORCH_LOAD=1."
+                    )
+                t_state = torch.load(trainer_state_path, map_location=self.device, weights_only=False)
         saved_hashes = t_state.get("provenance_hashes") or {}
         mismatches: List[str] = []
         if expected_dataset_hash and saved_hashes.get("dataset_manifest_sha256") and expected_dataset_hash != saved_hashes["dataset_manifest_sha256"]:

@@ -56,6 +56,7 @@ returns table (
   similarity float
 )
 language sql stable
+set search_path = public, extensions
 as $$
   select
     kr.content_hash,
@@ -69,6 +70,7 @@ as $$
     1 - (kr.embedding <=> query_embedding) as similarity
   from public.knowledge_records kr
   where kr.embedding is not null
+    and kr.visibility = 'COLLECTIVE'
     and 1 - (kr.embedding <=> query_embedding) >= min_similarity
   order by kr.embedding <=> query_embedding
   limit match_count;

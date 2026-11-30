@@ -1394,7 +1394,16 @@
           <div class="top-logs-hdr">
             <span><span class="p-num amber" style="margin-right:5px">LOG</span>SYSTEM LOGS // LIVE TELEMETRY (GET
               /node/logs)</span>
-            <div style="display:flex;align-items:center;gap:4px">
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap">
+              <select id="log-filter-level" class="tiny-btn" title="Filter severity" style="background:#071014;color:#e2e8f0">
+                <option value="">ALL</option>
+                <option value="OK">OK</option>
+                <option value="INFO">INFO</option>
+                <option value="WARN">WARN</option>
+                <option value="ERROR">ERROR</option>
+              </select>
+              <input id="log-filter-service" class="tiny-btn" type="text" placeholder="service/module" title="Filter service/module" style="width:92px;background:#071014;color:#e2e8f0;text-transform:none" />
+              <button class="tiny-btn" id="btn-toggle-debug-logs" title="Admin-only Secure Debug View (GET /node/logs/debug)">OPERATOR</button>
               <button class="tiny-btn" id="btn-sync-logs-inline" title="Tarik log terbaru">SYNC</button>
               <button class="tiny-btn" id="btn-export-logs-inline" title="Unduh file log">EXPORT</button>
               <button class="tiny-btn" id="btn-clear-logs-inline" title="Bersihkan log">CLEAR</button>

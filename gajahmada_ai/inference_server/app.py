@@ -46,6 +46,7 @@ from gajahmada_ai.gnnm.inference import (
     discover_bumblecore_checkpoint,
 )
 from gajahmada_ai.gnnm.model import HAS_TORCH, torch
+from gajahmada_ai.security.logging import sanitize_exception
 from gajahmada_ai.security.rate_limit import SlidingWindowRateLimiter
 
 
@@ -134,8 +135,8 @@ class InferenceServiceState:
         except Exception as exc:
             self.runtime = None
             self.load_status = "LOAD_ERROR"
-            # Strip absolute directory prefixes from public error strings
-            self.load_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            # Strip absolute directory prefixes and any secret patterns from public error strings
+            self.load_error = sanitize_exception(exc, max_len=240)
             return False
 
     def record_privacy_safe_log(
@@ -415,13 +416,25 @@ def create_inference_app(
                 "avg_latency_ms": m["avg_latency_ms"],
             }
 
+        auth_configured = bool(state.cfg.api_key and len(state.cfg.api_key) >= 16)
+        config_valid = bool(
+            loaded
+            and model_summary is not None
+            and model_summary.get("id")
+            and model_summary.get("checkpoint_sha256")
+            and int(model_summary.get("vocab_size") or 0) > 0
+            and int(model_summary.get("context_length") or 0) > 0
+        )
+
         body = {
-            "status": "ok" if loaded else "degraded",
+            "status": "ok" if (loaded and auth_configured and config_valid) else "degraded",
             "release": "2.6",
             "engine": "bumblecore-native",
             "external_providers_used": False,
             "node_id": cfg.node_id,
+            "auth_configured": auth_configured,
             "model_loaded": loaded,
+            "config_valid": config_valid,
             "load_status": state.load_status,
             "load_error": None if loaded else state.load_error,
             "model": model_summary,

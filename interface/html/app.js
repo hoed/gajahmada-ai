@@ -161,15 +161,27 @@ document.addEventListener('DOMContentLoaded', () => {
   updateClock();
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 1. PANEL 02: REAL SYSTEM LOGS (Backed by GET/DELETE /node/logs)
+  // 1. PANEL 02: REAL SYSTEM LOGS (Operator View + Admin Secure Debug View)
   // ═════════════════════════════════════════════════════════════════════════
-  function appendTermHTML(html) {
+  let logDebugMode = false;
+  const elLogFilterLevel = document.getElementById('log-filter-level');
+  const elLogFilterService = document.getElementById('log-filter-service');
+  const elBtnToggleDebugLogs = document.getElementById('btn-toggle-debug-logs');
+
+  function appendSafeLogLine(prefix, message, colorClass) {
     if (!elWatchTerminal) return;
     const div = document.createElement('div');
     div.className = 't-line';
-    div.innerHTML = html;
+    const dimSpan = document.createElement('span');
+    dimSpan.className = 't-dim';
+    dimSpan.textContent = prefix + ' ';
+    const msgSpan = document.createElement('span');
+    msgSpan.className = colorClass || 't-info';
+    msgSpan.textContent = String(message ?? '');
+    div.appendChild(dimSpan);
+    div.appendChild(msgSpan);
     elWatchTerminal.appendChild(div);
-    while (elWatchTerminal.children.length > 30) {
+    while (elWatchTerminal.children.length > 40) {
       elWatchTerminal.removeChild(elWatchTerminal.firstChild);
     }
     elWatchTerminal.scrollTop = elWatchTerminal.scrollHeight;
@@ -178,25 +190,61 @@ document.addEventListener('DOMContentLoaded', () => {
   function logWatch(category, text) {
     const tStr = formatShortTimestamp(getSystemNow());
     const colorClass = category === 'err' ? 't-prompt' : category === 'crypto' ? 't-purple' : category === 'ok' ? 't-ok' : 't-info';
-    appendTermHTML(`<span class="t-dim">[${tStr}] [${escapeHTML(category.toUpperCase())}]</span> <span class="${colorClass}">${escapeHTML(text)}</span>`);
+    appendSafeLogLine(`[${tStr}] [${String(category || 'INFO').toUpperCase()}]`, text, colorClass);
   }
 
-  async function syncServerLogs() {
+  async function syncServerLogs(resetView = false) {
     try {
-      const res = await fetch(`${API_URL}/node/logs`);
+      const params = new URLSearchParams();
+      const lvl = (elLogFilterLevel?.value || '').trim();
+      const svc = (elLogFilterService?.value || '').trim();
+      if (lvl) params.set('level', lvl);
+      if (svc) params.set('service', svc);
+      const endpoint = logDebugMode ? '/node/logs/debug' : '/node/logs';
+      const qs = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(`${API_URL}${endpoint}${qs}`, { headers: getAuthHeaders() });
+      if (res.status === 401 || res.status === 403) {
+        if (logDebugMode) {
+          logDebugMode = false;
+          if (elBtnToggleDebugLogs) elBtnToggleDebugLogs.textContent = 'OPERATOR';
+          logWatch('err', 'Secure Debug View memerlukan kunci Admin (set via tombol Auth). Kembali ke Operator View.');
+        }
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
+      if (resetView && elWatchTerminal) {
+        elWatchTerminal.textContent = '';
+        seenLogIds.clear();
+      }
       if (Array.isArray(data.logs)) {
         data.logs.forEach((entry) => {
-          if (!seenLogIds.has(entry.id)) {
-            seenLogIds.add(entry.id);
-            const cls = entry.level === 'OK' ? 't-ok' : entry.level === 'WARN' || entry.level === 'ERR' ? 't-prompt' : 't-info';
-            appendTermHTML(`<span class="t-dim">[${escapeHTML(entry.time_str)}] [${escapeHTML(entry.module)}]</span> <span class="${cls}">${escapeHTML(entry.message)}</span>`);
+          const entryKey = `${logDebugMode ? 'dbg' : 'op'}:${entry.id}`;
+          if (!seenLogIds.has(entryKey)) {
+            seenLogIds.add(entryKey);
+            const lv = String(entry.level || 'INFO').toUpperCase();
+            const cls = lv === 'OK' ? 't-ok' : (lv === 'WARN' || lv === 'ERROR' || lv === 'ERR' || lv === 'CRITICAL') ? 't-prompt' : 't-info';
+            const nodeTag = entry.node_id ? ` [${entry.node_id}]` : '';
+            const corTag = entry.correlation_id ? ` (${entry.correlation_id})` : '';
+            const prefix = `[${entry.time_str || '--:--:--'}] [${lv}] [${entry.module || entry.service || 'sys'}]${nodeTag}${corTag}`;
+            let body = String(entry.message || '');
+            if (logDebugMode && entry.debug_context && Object.keys(entry.debug_context).length > 0) {
+              body += ` | debug=${JSON.stringify(entry.debug_context)}`;
+            }
+            appendSafeLogLine(prefix, body, cls);
           }
         });
       }
     } catch { /* ignore if old backend */ }
   }
+
+  elLogFilterLevel?.addEventListener('change', () => syncServerLogs(true));
+  elLogFilterService?.addEventListener('change', () => syncServerLogs(true));
+  elBtnToggleDebugLogs?.addEventListener('click', () => {
+    logDebugMode = !logDebugMode;
+    if (elBtnToggleDebugLogs) elBtnToggleDebugLogs.textContent = logDebugMode ? 'DEBUG (ADMIN)' : 'OPERATOR';
+    syncServerLogs(true);
+  });
 
   const syncLogsAction = () => {
     syncServerLogs();

@@ -51,6 +51,7 @@ from gajahmada_ai.network.p2p import P2PNetwork
 from gajahmada_ai.network.protocol import GIPMessage, GIPMessageType, GIPProtocolValidator
 from gajahmada_ai.network.synchronization import KnowledgeSynchronizer
 from gajahmada_ai.security.audit import SecurityAuditLogger
+from gajahmada_ai.security.logging import CentralizedSecurityLogger, sanitize_exception, sanitize_text
 from gajahmada_ai.security.auth import AuthManager
 from gajahmada_ai.security.crypto import NodeIdentity
 from gajahmada_ai.security.policies import GovernancePolicy
@@ -156,6 +157,7 @@ gnnm_model_registry: Optional[GNNMModelRegistry] = None
 training_pipeline: Optional[KnowledgeToModelPipeline] = None
 learning_event_tracker: Optional[LearningEventTracker] = None
 
+security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
 runtime_config: Dict[str, Any] = {
     "node": {"host": "0.0.0.0", "port": 8000, "name": "gajahmada-alpha"},
@@ -170,21 +172,33 @@ runtime_config: Dict[str, Any] = {
 }
 
 
-def record_log(module: str, level: str, message: str):
-    now = datetime.now(WIB_TZ)
-    entry = {
-        "id": len(system_logs) + 1,
-        "timestamp": now.timestamp(),
-        "time_str": now.strftime("%Y-%m-%d %H:%M:%S WIB"),
-        "iso_time": now.isoformat(),
-        "module": module,
-        "level": level,
-        "message": message,
-    }
+def record_log(
+    module: str,
+    level: str,
+    message: str,
+    *,
+    event: Optional[str] = None,
+    correlation_id: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+    exc: Optional[BaseException] = None,
+    debug_context: Optional[Dict[str, Any]] = None,
+):
+    node_label = (identity.node_id[:14] if identity else runtime_config.get("node", {}).get("name", "local"))
+    entry = security_logger.record(
+        module=module,
+        level=level,
+        message=message,
+        event=event,
+        node_id=node_label,
+        correlation_id=correlation_id,
+        metadata=metadata,
+        exc=exc,
+        debug_context=debug_context,
+    )
     system_logs.append(entry)
     if len(system_logs) > 100:
         del system_logs[:-100]
-
+    return entry
 
 def ensure_initialized():
     global blockchain, identity, engine, rag, p2p, runtime_config
@@ -396,7 +410,13 @@ def ensure_initialized():
     if supabase_store is None:
         supabase_store = SupabaseKnowledgeStore()
         if supabase_store.configured:
-            record_log("storage.supabase", "OK", f"Supabase pgvector remote knowledge store configured ({supabase_store.url})")
+            record_log(
+                "storage.supabase",
+                "OK",
+                "Supabase pgvector remote knowledge store configured",
+                event="supabase.configured",
+                metadata={"configured": True, "key_mode": "secret" if supabase_store.secret_key else "publishable"},
+            )
         else:
             record_log("storage.supabase", "INFO", "Supabase not configured; running in local-first SQLite mode")
 
@@ -648,10 +668,8 @@ def _is_user_qa_entry(doc: str) -> bool:
 
 
 def _redact_log_message(message: str) -> str:
-    """Hide user-supplied fragments (quoted prompts/queries) from non-privileged log readers."""
-    import re
-
-    return re.sub(r"'[^']*'", "'[redacted]'", str(message))
+    """Sanitize secrets, URLs, paths, and user-supplied quoted fragments for non-privileged log readers."""
+    return sanitize_text(message, redact_paths=True, redact_quoted_fragments=True)
 
 
 @app.post("/ai/chat")
@@ -738,7 +756,7 @@ async def ai_chat(req: ChatRequest, request: Request):
                             })
                             matched_docs += 1
         except Exception as e:
-            record_log("knowledge.rag", "WARN", f"RAG lookup warning: {e}")
+            record_log("knowledge.rag", "WARN", f"RAG lookup warning: {sanitize_exception(e)}", event="rag.lookup_warning", exc=e)
 
     cfg_temp = float(runtime_config.get("ai", {}).get("temperature", 0.7))
     cfg_tokens = int(req.max_tokens or runtime_config.get("ai", {}).get("max_tokens", 256))
@@ -848,7 +866,7 @@ async def ai_chat(req: ChatRequest, request: Request):
                 })
             record_log("memory.brain", "OK", f"Brain knowledge updated from question '{req.prompt[:32]}' (id={brain_record_id}, docs={len(rag.doc_store) if rag else 0})")
         except Exception as e:
-            record_log("memory.brain", "WARN", f"Brain knowledge update warning: {e}")
+            record_log("memory.brain", "WARN", f"Brain knowledge update warning: {sanitize_exception(e)}", event="memory.update_warning", exc=e)
 
     task_hash = hashlib.sha256((req.prompt + response).encode()).hexdigest()
     signature = ""
@@ -871,7 +889,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             if supabase_store and supabase_store.configured:
                 supabase_store.upsert_block(block.to_dict())
         except Exception as e:
-            record_log("blockchain.chain", "WARN", f"Block mining error: {e}")
+            record_log("blockchain.chain", "WARN", f"Block mining error: {sanitize_exception(e)}", event="ledger.mining_error", exc=e)
 
     elapsed = round(time.time() - start, 3)
     record_log(
@@ -1324,8 +1342,10 @@ def update_node_config(req: ConfigUpdateRequest, request: Request):
 
 
 @app.get("/node/dependencies")
-def get_dependencies():
+def get_dependencies(request: Request):
     ensure_initialized()
+    actor = auth_manager.resolve_optional_actor(request) if auth_manager else {"role": "anonymous"}
+    privileged = _is_privileged_actor(actor)
     pkgs = [
         "fastapi", "uvicorn", "pydantic", "cryptography",
         "httpx", "psutil", "PyYAML", "click",
@@ -1335,33 +1355,100 @@ def get_dependencies():
     installed = {}
     for p in pkgs:
         try:
-            installed[p] = importlib.metadata.version(p)
+            ver = importlib.metadata.version(p)
+            installed[p] = ver if privileged else "installed"
         except importlib.metadata.PackageNotFoundError:
             installed[p] = "not-installed (optional)"
     return {
-        "python_version": sys.version.split()[0],
+        "python_version": sys.version.split()[0] if privileged else f"{sys.version_info.major}.{sys.version_info.minor}",
         "packages": installed,
         "endpoints_count": len(app.routes),
+        "redacted": not privileged,
     }
 
 
 @app.get("/node/logs")
-def get_system_logs(request: Request):
+def get_system_logs(
+    request: Request,
+    level: Optional[str] = None,
+    service: Optional[str] = None,
+    module: Optional[str] = None,
+    node_id: Optional[str] = None,
+    limit: int = 50,
+):
+    """Operator View: sanitized, allowlisted system telemetry logs with severity/service/node filters."""
     ensure_initialized()
     actor = auth_manager.resolve_optional_actor(request) if auth_manager else {"role": "anonymous"}
-    logs = system_logs[-50:]
-    if not _is_privileged_actor(actor):
-        logs = [{**entry, "message": _redact_log_message(entry.get("message", ""))} for entry in logs]
-    return {"logs": logs}
+    privileged = _is_privileged_actor(actor)
+    logs = security_logger.query(
+        limit=max(1, min(int(limit), 100)),
+        level=level,
+        service=service,
+        module=module,
+        node_id=node_id,
+        include_debug=False,
+        redact_quoted=not privileged,
+    )
+    return {
+        "view": "operator",
+        "credentials_exposed": False,
+        "count": len(logs),
+        "logs": logs,
+    }
+
+
+@app.get("/node/logs/debug")
+def get_debug_system_logs(
+    request: Request,
+    level: Optional[str] = None,
+    service: Optional[str] = None,
+    module: Optional[str] = None,
+    node_id: Optional[str] = None,
+    limit: int = 50,
+):
+    """Secure Debug View: admin-only detailed diagnostics (still fully secret-redacted + audit-logged)."""
+    ensure_initialized()
+    actor = auth_manager.authenticate_request(request, required_capability="system:admin")
+    if audit_logger is not None:
+        audit_logger.record(
+            event_type="ADMIN_DEBUG_LOGS_ACCESSED",
+            severity="INFO",
+            actor=actor.get("actor", "admin"),
+            action="GET /node/logs/debug",
+            outcome="ALLOWED",
+            details={
+                "level_filter": level,
+                "service_filter": service,
+                "module_filter": module,
+                "node_filter": node_id,
+                "limit": limit,
+            },
+        )
+    logs = security_logger.query(
+        limit=max(1, min(int(limit), 100)),
+        level=level,
+        service=service,
+        module=module,
+        node_id=node_id,
+        include_debug=True,
+        redact_quoted=False,
+    )
+    return {
+        "view": "secure_debug",
+        "credentials_exposed": False,
+        "count": len(logs),
+        "logs": logs,
+    }
 
 
 @app.delete("/node/logs")
 def clear_system_logs(request: Request):
     ensure_initialized()
     auth_manager.authenticate_request(request, required_capability="logs:clear")
+    security_logger.clear()
     system_logs.clear()
-    record_log("api.server", "INFO", "System telemetry log buffer cleared by operator.")
-    return {"status": "cleared", "logs": system_logs}
+    record_log("api.server", "INFO", "System telemetry log buffer cleared by operator.", event="logs.cleared")
+    return {"status": "cleared", "logs": security_logger.query(limit=10, redact_quoted=False)}
 
 
 # ─── Active Rate-Limiting Middleware (P0 Security Remediation) ────────────

@@ -14,6 +14,8 @@ import os
 from typing import Any, Dict, List, Optional
 import httpx
 
+from gajahmada_ai.security.logging import sanitize_exception, sanitize_text
+
 
 def load_dotenv_file(dotenv_path: Optional[str] = None) -> None:
     """Zero-dependency `.env` loader (does not overwrite existing environment variables)."""
@@ -99,17 +101,19 @@ class SupabaseKnowledgeStore:
             return {
                 "configured": False,
                 "connected": False,
-                "url": None,
+                "url_configured": False,
                 "key_mode": None,
-                "reason": "SUPABASE_URL or key not configured (local-first SQLite mode active)",
+                "credentials_exposed": False,
+                "reason": "Supabase remote store not configured (local-first SQLite mode active)",
             }
         key_mode = "secret" if self.secret_key else "publishable"
         return {
             "configured": True,
             "connected": bool(self._connected),
-            "url": self.url,
+            "url_configured": bool(self.url),
             "key_mode": key_mode,
-            "last_error": self._last_error,
+            "credentials_exposed": False,
+            "last_error": sanitize_text(self._last_error, redact_paths=True) if self._last_error else None,
         }
 
     def ping(self) -> bool:
@@ -127,11 +131,11 @@ class SupabaseKnowledgeStore:
                     self._last_error = None
                     return True
                 self._connected = False
-                self._last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
+                self._last_error = sanitize_text(f"HTTP {resp.status_code}: remote store request failed", redact_paths=True)
                 return False
         except Exception as e:
             self._connected = False
-            self._last_error = str(e)
+            self._last_error = sanitize_exception(e)
             return False
 
     def upsert_knowledge(
@@ -180,10 +184,10 @@ class SupabaseKnowledgeStore:
                     self._connected = True
                     self._last_error = None
                     return c_hash
-                self._last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
+                self._last_error = sanitize_text(f"HTTP {resp.status_code}: remote store request failed", redact_paths=True)
                 return None
         except Exception as e:
-            self._last_error = str(e)
+            self._last_error = sanitize_exception(e)
             return None
 
     def search_knowledge(
@@ -211,10 +215,10 @@ class SupabaseKnowledgeStore:
                     self._last_error = None
                     data = resp.json()
                     return data if isinstance(data, list) else []
-                self._last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
+                self._last_error = sanitize_text(f"HTTP {resp.status_code}: remote store request failed", redact_paths=True)
                 return []
         except Exception as e:
-            self._last_error = str(e)
+            self._last_error = sanitize_exception(e)
             return []
 
     def count_knowledge(self) -> Optional[int]:
@@ -235,7 +239,7 @@ class SupabaseKnowledgeStore:
                             return int(total)
                     return len(resp.json())
         except Exception as e:
-            self._last_error = str(e)
+            self._last_error = sanitize_exception(e)
         return None
 
     def upsert_block(self, block_dict: Dict[str, Any]) -> bool:
@@ -265,8 +269,8 @@ class SupabaseKnowledgeStore:
                     self._connected = True
                     self._last_error = None
                     return True
-                self._last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
+                self._last_error = sanitize_text(f"HTTP {resp.status_code}: remote store request failed", redact_paths=True)
                 return False
         except Exception as e:
-            self._last_error = str(e)
+            self._last_error = sanitize_exception(e)
             return False
