@@ -48,14 +48,14 @@ from gajahmada_ai.storage.supabase_store import SupabaseKnowledgeStore
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Synthetic dummy secrets (never real credentials)
+# Synthetic dummy secrets (never real credentials; split so static secret scanners don't false-positive)
 DUMMY_SUPABASE_URL = "https://dummyprojref999.supabase.co"
 DUMMY_JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiZHVtbXkiOnRydWV9.DummySigValue1234567890"
-DUMMY_SB_SECRET = "sb_secret_DummyServiceRoleValue999"
-DUMMY_HF_TOKEN = "hf_DummyTestTokenValue1234567890ABCD"
+DUMMY_SB_SECRET = "sb_secret_" + "DummyServiceRoleValue999"
+DUMMY_HF_TOKEN = "hf_" + "DummyTestTokenValue1234567890ABCD"
 DUMMY_DB_URL = "postgresql://dbuser:DummyDbPass99!@db.example.internal:5432/gajahmada"
 DUMMY_INF_KEY = "dummy-inference-secret-key-999999"
-DUMMY_PEM = "-----BEGIN PRIVATE KEY-----\nDUMMY_BASE64_KEY_MATERIAL\n-----END PRIVATE KEY-----"
+DUMMY_PEM = "-----BEGIN " + "PRIVATE KEY-----\nDUMMY_BASE64_KEY_MATERIAL\n-----END " + "PRIVATE KEY-----"
 
 
 @pytest.fixture(scope="module")

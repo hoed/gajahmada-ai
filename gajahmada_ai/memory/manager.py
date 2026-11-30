@@ -79,6 +79,7 @@ class MemoryManager:
         organization_id: Optional[str] = None,
         agent_id: Optional[str] = None,
         session_id: Optional[str] = None,
+        skip_contradiction_scan: bool = False,
     ) -> Dict[str, Any]:
         clean_content = content.strip()
         if not clean_content:
@@ -134,32 +135,34 @@ class MemoryManager:
             return d
 
         # Rule 2: Scan existing semantic/collective memories for contradictions and preserve both!
-        existing_records = self.storage.list_records(memory_type=memory_type.value, limit=250)
+        # (Skipped only during trusted system_bootstrap seeding to avoid O(N^2) serverless cold-start timeouts.)
         detected_contradictions = []
-        for ex in existing_records:
-            if ex["record_id"] == record.record_id:
-                continue
-            contra = self.contradiction_detector.check_pair(
-                ex["record_id"],
-                ex["content"],
-                record.record_id,
-                record.content,
-            )
-            if contra is not None:
-                c_dict = {
-                    "contradiction_id": contra.contradiction_id,
-                    "record_a_id": contra.record_a_id,
-                    "record_b_id": contra.record_b_id,
-                    "subject": contra.subject,
-                    "claim_a": contra.claim_a,
-                    "claim_b": contra.claim_b,
-                    "reason": contra.reason,
-                    "severity": contra.severity,
-                    "resolution_status": "OPEN",
-                    "detected_at": time.time(),
-                }
-                self.storage.save_contradiction(c_dict)
-                detected_contradictions.append(c_dict)
+        if not skip_contradiction_scan:
+            existing_records = self.storage.list_records(memory_type=memory_type.value, limit=250)
+            for ex in existing_records:
+                if ex["record_id"] == record.record_id:
+                    continue
+                contra = self.contradiction_detector.check_pair(
+                    ex["record_id"],
+                    ex["content"],
+                    record.record_id,
+                    record.content,
+                )
+                if contra is not None:
+                    c_dict = {
+                        "contradiction_id": contra.contradiction_id,
+                        "record_a_id": contra.record_a_id,
+                        "record_b_id": contra.record_b_id,
+                        "subject": contra.subject,
+                        "claim_a": contra.claim_a,
+                        "claim_b": contra.claim_b,
+                        "reason": contra.reason,
+                        "severity": contra.severity,
+                        "resolution_status": "OPEN",
+                        "detected_at": time.time(),
+                    }
+                    self.storage.save_contradiction(c_dict)
+                    detected_contradictions.append(c_dict)
 
         rec_dict = record.to_storage_dict()
         if scope_meta:

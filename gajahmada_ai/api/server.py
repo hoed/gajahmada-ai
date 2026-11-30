@@ -315,6 +315,7 @@ def ensure_initialized():
                     confidence=0.92,
                     verification_status=VerificationStatus.VERIFIED,
                     visibility_policy=VisibilityPolicy.COLLECTIVE,
+                    skip_contradiction_scan=True,
                 )
         record_log("memory.manager", "OK", f"5-Tier MemoryManager mounted ({memory_manager.storage.health()['active_records']} records)")
 
