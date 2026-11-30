@@ -93,16 +93,27 @@ GAJAHMADA_INFERENCE_MODE="NATIVE_WITH_KNOWLEDGE" \
 SERVER_PID=$!
 
 # Tunggu server siap dan verifikasi auth aktif + model termuat SEBELUM membuka tunnel
-info "Menunggu server siap (verifikasi auth & model integrity)..."
-for i in $(seq 1 45); do
+info "Menunggu server siap (memuat bobot model + verifikasi auth & integrity, maks 240 detik)..."
+for i in $(seq 1 120); do
+    if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        error "Proses inference server berhenti sebelum siap. Cek pesan error di atas."
+    fi
     HEALTH_JSON="$(curl -sf "http://127.0.0.1:$INFERENCE_PORT/health" 2>/dev/null || true)"
-    if [ -n "$HEALTH_JSON" ] && echo "$HEALTH_JSON" | grep -q '"auth_configured":true' && echo "$HEALTH_JSON" | grep -q '"model_loaded":true'; then
-        info "✅ Inference server siap (auth aktif & model termuat)!"
-        break
+    if [ -n "$HEALTH_JSON" ]; then
+        READY_STATE="$(printf '%s' "$HEALTH_JSON" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print("OK" if (d.get("auth_configured") and d.get("model_loaded")) else f"NOT_READY:{d.get(\"load_status\")}:{d.get(\"load_error\")}")' 2>/dev/null || true)"
+        if [ "$READY_STATE" = "OK" ]; then
+            info "✅ Inference server siap (auth aktif & model termuat)!"
+            break
+        elif [ -n "$READY_STATE" ]; then
+            error "Server merespons /health tetapi tidak siap ($READY_STATE). Tunnel TIDAK dibuka."
+        fi
+    fi
+    if [ $((i % 5)) -eq 0 ]; then
+        info "  ... masih memuat model ($((i * 2))s)..."
     fi
     sleep 2
-    if [ "$i" -eq 45 ]; then
-        error "Server gagal siap dengan auth + model aktif dalam 90 detik. Tunnel TIDAK dibuka demi keamanan."
+    if [ "$i" -eq 120 ]; then
+        error "Server gagal siap dengan auth + model aktif dalam 240 detik. Tunnel TIDAK dibuka demi keamanan."
     fi
 done
 
