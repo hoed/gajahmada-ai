@@ -99,6 +99,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       </div>`;
     const box = document.getElementById('plt-chat-box');
     const inp = document.getElementById('plt-chat-input');
+    const pltSid = 'plt-' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    const pltHistory = [];
     const send = async () => {
       const q = inp.value.trim();
       if (!q) return;
@@ -109,10 +111,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         const res = await fetch('/ai/chat', {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ prompt: q }),
+          body: JSON.stringify({ prompt: q, session_id: pltSid, history: pltHistory.slice(-12) }),
         });
         const d = await res.json();
-        box.innerHTML += `<div class="chat-msg ai">${esc(d.response || d.detail || 'No response')}</div>`;
+        const text = d.response || d.detail || 'No response';
+        const srcs = Array.isArray(d.sources) && d.sources.length
+          ? `<details style="margin-top:6px;font-size:11px;opacity:.85"><summary style="cursor:pointer">Sumber (${d.sources.length})</summary><ul style="margin:4px 0 0 16px">${d.sources.map(x => `<li>${/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a>` : esc(x.title || x.url || '')}</li>`).join('')}</ul></details>`
+          : '';
+        const meta = d.answer_origin ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')} · ${esc(d.answer_origin)}</div>` : '';
+        box.innerHTML += `<div class="chat-msg ai">${esc(text)}${srcs}${meta}</div>`;
+        pltHistory.push({ role: 'user', content: q }, { role: 'assistant', content: String(text).slice(0, 1500) });
+        if (pltHistory.length > 24) pltHistory.splice(0, pltHistory.length - 24);
       } catch (err) {
         box.innerHTML += `<div class="chat-msg ai">Error: ${esc(err.message)}</div>`;
       }

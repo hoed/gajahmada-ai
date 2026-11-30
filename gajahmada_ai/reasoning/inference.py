@@ -1,5 +1,6 @@
 from typing import Any, Dict, Optional
 
+from gajahmada_ai.conversation.quality import assess_generation_quality
 from gajahmada_ai.neural.interfaces import GenerationResult
 from gajahmada_ai.reasoning.evidence import EvidenceEvaluationResult
 from gajahmada_ai.reasoning.symbolic import SymbolicDeductionResult
@@ -30,6 +31,8 @@ class HybridInferenceCombiner:
                     "uncertainty": 0.28,
                     "verification_status": "UNVERIFIED",
                     "native_status": "EXECUTED",
+                    "answer_origin": "native_bumblecore",
+                    "native_output_accepted": True,
                     "verified_facts": [],
                     "unverified_claims": [
                         f"Native BumbleCore generation ({neural_res.model_id}): {neural_res.text[:240]}"
@@ -47,12 +50,15 @@ class HybridInferenceCombiner:
                 "uncertainty": 1.0,
                 "verification_status": "UNVERIFIED",
                 "native_status": "NATIVE_MODEL_UNAVAILABLE",
+                "answer_origin": "unavailable",
+                "native_output_accepted": None,
                 "verified_facts": [],
                 "unverified_claims": [],
                 "inferences": [],
                 "unknown_information": [f"Native BumbleCore unavailable: {reason}"],
             }
 
+        answer_origin = "unavailable"
         verified_facts = []
         unverified_claims = []
         inferences = []
@@ -70,7 +76,16 @@ class HybridInferenceCombiner:
             else:
                 unverified_claims.append(f"[{ev.evidence_id} | unverified] {snippet}")
 
+        # Native output is accepted as the user-facing answer only if it passes the quality gate.
+        # Native inference is still reported as having run (neural_used) either way.
+        native_usable = False
+        native_quality = None
         if neural_res and neural_res.neural_used and neural_res.text:
+            evidence_text = "\n".join(e.content for e in evidence_res.evidence_items[:3])
+            native_quality = assess_generation_quality(neural_res.text, objective, evidence_text)
+            native_usable = native_quality.usable
+
+        if native_usable:
             # Rule: Never treat LLM-generated statements as verified facts automatically!
             if evidence_res.verification_status == "VERIFIED":
                 inferences.append(f"Neural synthesis grounded on verified evidence ({neural_res.model_id}): {neural_res.text[:240]}")
@@ -87,14 +102,21 @@ class HybridInferenceCombiner:
 
         deterministic_done = symbolic_res.applicable and symbolic_res.math_value is not None
         if deterministic_done:
-            pass  # exact symbolic result is the complete answer; no neural elaboration needed
-        elif neural_res and neural_res.neural_used and neural_res.text:
+            answer_origin = "symbolic_engine"  # exact symbolic result is the complete answer; no neural elaboration needed
+        elif native_usable:
             parts.append(neural_res.text)
+            answer_origin = "native_bumblecore"
         elif fallback_synthesizer is not None:
             context_text = "\n".join(e.content for e in evidence_res.evidence_items[:3])
-            parts.append(fallback_synthesizer(objective, context=context_text))
+            synthesized = fallback_synthesizer(objective, context=context_text)
+            if synthesized:
+                parts.append(synthesized)
+            answer_origin = "rule_based_fallback"
         elif evidence_res.evidence_items:
             parts.append(evidence_res.evidence_items[0].content)
+            answer_origin = "knowledge_evidence"
+        elif not parts and fallback_synthesizer is not None:
+            pass  # rule fallback intentionally returned nothing; composer reports "unavailable" honestly
         elif not parts:
             parts.append(
                 f"Insufficient verified evidence in local memory to establish a verified conclusion for '{objective}'."
@@ -124,4 +146,7 @@ class HybridInferenceCombiner:
             "unverified_claims": unverified_claims,
             "inferences": inferences,
             "unknown_information": unknowns,
+            "answer_origin": answer_origin,
+            "native_output_accepted": (native_usable if native_quality is not None else None),
+            "native_quality": native_quality.to_dict() if native_quality is not None else None,
         }

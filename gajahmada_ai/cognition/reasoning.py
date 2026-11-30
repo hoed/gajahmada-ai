@@ -74,6 +74,9 @@ class CognitiveReasoningPipeline:
         use_neural: bool = True,
         actor_context: Optional[Any] = None,
         inference_mode: Optional[str] = None,
+        use_knowledge: bool = True,
+        use_rule_fallback: bool = True,
+        conversation_context: str = "",
     ) -> ReasoningResult:
         t0 = time.time()
         eff_mode = resolve_inference_mode(inference_mode)
@@ -170,9 +173,9 @@ class CognitiveReasoningPipeline:
             return result
 
         # 3. MEMORY & HYBRID KNOWLEDGE RETRIEVAL (Additive — skipped in NATIVE_ONLY mode)
-        raw_evidence = [] if eff_mode == InferenceMode.NATIVE_ONLY else list(memory_records or [])
+        raw_evidence = [] if (eff_mode == InferenceMode.NATIVE_ONLY or not use_knowledge) else list(memory_records or [])
         hybrid_context_block = ""
-        if eff_mode != InferenceMode.NATIVE_ONLY and self.knowledge_controller is not None and actor_context is not None:
+        if use_knowledge and eff_mode != InferenceMode.NATIVE_ONLY and self.knowledge_controller is not None and actor_context is not None:
             try:
                 hk_res = self.knowledge_controller.query(
                     query=perceived.normalized_text,
@@ -269,13 +272,16 @@ class CognitiveReasoningPipeline:
             if eff_mode == InferenceMode.NATIVE_ONLY
             else (hybrid_context_block or "\n".join(e.content for e in evidence_res.evidence_items[:3]))
         )
+        if conversation_context:
+            # Dialogue history is not external knowledge, so it is allowed in every inference mode.
+            context_str = f"{conversation_context}\n\n{context_str}" if context_str else conversation_context
         if eff_mode == InferenceMode.NATIVE_ONLY:
             # Strictly require native BumbleCore (local or gateway); never use GGUF or external providers
             active_b = self.model_router.get_active_neural_backend()
             if active_b is not None and active_b.metadata.backend_type in ("gajahmada-native", "bumblecore-gateway"):
                 neural_res = active_b.generate(
                     prompt=perceived.normalized_text,
-                    context="",
+                    context=conversation_context or "",
                     max_tokens=max_tokens,
                     temperature=temperature,
                 )
@@ -315,12 +321,25 @@ class CognitiveReasoningPipeline:
         )
 
         # 7. EVIDENCE FUSION
+        effective_fallback = None
+        if eff_mode != InferenceMode.NATIVE_ONLY and use_rule_fallback and self.fallback_synthesizer is not None:
+            if use_knowledge:
+                effective_fallback = self.fallback_synthesizer
+            else:
+                # Rule synthesizer without topic lookup/crawl: chit-chat must not trigger encyclopedia retrieval.
+                base_synth = self.fallback_synthesizer
+
+                def effective_fallback(obj: str, context: str = "") -> str:  # type: ignore[misc]
+                    try:
+                        return base_synth(obj, context=context, allow_lookup=False)
+                    except TypeError:
+                        return ""
         fused = self.combiner.fuse(
             objective=perceived.normalized_text,
             symbolic_res=symbolic_res if eff_mode != InferenceMode.NATIVE_ONLY else self.symbolic_reasoner.reason("", facts=[]),
             evidence_res=evidence_res,
             neural_res=neural_res,
-            fallback_synthesizer=None if eff_mode == InferenceMode.NATIVE_ONLY else self.fallback_synthesizer,
+            fallback_synthesizer=effective_fallback,
             inference_mode=eff_mode.value,
         )
         steps.append(
@@ -397,6 +416,10 @@ class CognitiveReasoningPipeline:
         cap_report["evidence_count_in_this_call"] = len(evidence_models)
         if fused.get("native_status"):
             cap_report["native_status"] = fused["native_status"]
+        cap_report["answer_origin"] = fused.get("answer_origin")
+        cap_report["native_output_accepted"] = fused.get("native_output_accepted")
+        cap_report["native_quality"] = fused.get("native_quality")
+        cap_report["knowledge_retrieval_enabled"] = bool(use_knowledge)
 
         if neural_res.neural_used or eff_mode == InferenceMode.NATIVE_ONLY:
             meta = neural_res.metadata or {}

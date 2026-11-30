@@ -71,4 +71,5 @@ def test_existing_correct_answers_unchanged(client):
     assert "Gajah Mada" in _ask(client, "Siapa Mahapatih Gajah Mada?")
     assert "84" in _ask(client, "Berapa 12 * 7?")
     assert "38" in _ask(client, "Berapa jumlah provinsi di Indonesia?")
-    assert "Halo" in _ask(client, "Apa kabar?")
+    # Conversational layer answers small talk naturally ("Baik, ...") instead of the legacy "Halo! ... /help" banner.
+    assert any(w in _ask(client, "Apa kabar?").lower() for w in ("halo", "baik"))

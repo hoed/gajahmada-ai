@@ -28,6 +28,14 @@ from gajahmada_ai.knowledge.controller import GNNMKnowledgeAdapter, HybridKnowle
 from gajahmada_ai.knowledge.ingestion import KnowledgeIngestionPipeline
 from gajahmada_ai.knowledge.interfaces import HybridKnowledgeConfig
 from gajahmada_ai.knowledge.open_knowledge import crawl_internet_knowledge, format_references_footer
+from gajahmada_ai.conversation import (
+    ConversationIntent,
+    ConversationIntentClassifier,
+    ConversationMemoryStore,
+    ConversationSession,
+    ResponseComposer,
+)
+from gajahmada_ai.conversation.composer import detect_dialogue_act
 from gajahmada_ai.knowledge.rag import LocalKnowledge
 from gajahmada_ai.knowledge.retriever import HybridKnowledgeRetriever
 from gajahmada_ai.knowledge.source_registry import SourceRegistry
@@ -134,6 +142,9 @@ gip_validator: Optional[GIPProtocolValidator] = None
 peer_discovery: Optional[PeerDiscoveryRegistry] = None
 federation_registry: Optional[FederationRegistry] = None
 knowledge_sync: Optional[KnowledgeSynchronizer] = None
+conversation_memory = ConversationMemoryStore()
+conversation_classifier = ConversationIntentClassifier()
+response_composer = ResponseComposer()
 learning_manager: Optional[LearningExperimentManager] = None
 supabase_store: Optional[SupabaseKnowledgeStore] = None
 source_registry: Optional[SourceRegistry] = None
@@ -431,6 +442,10 @@ class ChatRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=16384)
     max_tokens: int = Field(default=256, ge=16, le=4096)
     distribute: bool = False
+    # Conversational Intelligence (additive, all optional / backward compatible)
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    history: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=40)
+    response_style: str = Field(default="conversational", pattern="^(conversational|legacy)$")
 
 
 class EmbeddingRequest(BaseModel):
@@ -656,19 +671,44 @@ async def ai_chat(req: ChatRequest, request: Request):
     matched_docs = 0
     memory_records = []
 
+    # ── Conversational layer: session, intent, follow-up resolution ─────────
+    legacy_style = req.response_style == "legacy"
+    session_key = conversation_memory.make_key(
+        (actor_info or {}).get("actor", "anonymous"), req.session_id or request.headers.get("x-session-id")
+    )
+    session: Optional[ConversationSession] = (
+        conversation_memory.get_or_create(session_key) if (session_key and not legacy_style) else None
+    )
+    if session is None and req.history and not legacy_style:
+        session = ConversationSession("ephemeral")  # stateless client (e.g. Vercel): history rides with the request
+    if session is not None:
+        conversation_memory.seed_from_history(session, req.history)
+    intent_res = conversation_classifier.classify(req.prompt, has_history=bool(session and session.has_history))
+    resolved = conversation_memory.resolve(session, req.prompt, intent_res.intent)
+    query_text = resolved.standalone
+    strategy = intent_res.strategy
+    use_knowledge = True if legacy_style else strategy.use_knowledge
+    use_rule_fallback = True if legacy_style else strategy.use_rule_fallback
+    dialogue_act = None if legacy_style else (
+        detect_dialogue_act(req.prompt) if intent_res.intent == ConversationIntent.CASUAL_CONVERSATION else None
+    )
+    conversation_context = (
+        "" if (legacy_style or session is None) else conversation_memory.build_context(session, query_text)
+    )
+
     active_top_k = int(learning_manager.adapter.active_strategy.get("retrieval_top_k", 3)) if learning_manager else 2
 
-    if rag and engine:
+    if rag and engine and use_knowledge:
         try:
-            query_emb = engine.create_embedding(req.prompt)
+            query_emb = engine.create_embedding(query_text)
             if query_emb:
                 if _is_privileged_actor(actor_info):
-                    results = rag.search(query_emb, k=active_top_k, query_text=req.prompt)
+                    results = rag.search(query_emb, k=active_top_k, query_text=query_text)
                 else:
                     # Never surface other users' stored Q&A: over-fetch, filter, then trim to top-k.
                     results = [
                         r
-                        for r in rag.search(query_emb, k=max(active_top_k * 8, 24), query_text=req.prompt)
+                        for r in rag.search(query_emb, k=max(active_top_k * 8, 24), query_text=query_text)
                         if not _is_user_qa_entry(r)
                     ][:active_top_k]
                 if results:
@@ -705,13 +745,41 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     # Execute through the 14-Stage Cognitive Reasoning Pipeline (with canonical AccessContext)
     reasoning_res = cognitive_pipeline.execute(
-        objective=req.prompt,
+        objective=query_text,
         memory_records=memory_records,
         max_tokens=cfg_tokens,
         temperature=cfg_temp,
         actor_context=chat_access_ctx,
+        use_neural=True if os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() == "NATIVE_ONLY" else (dialogue_act is None),
+        use_knowledge=use_knowledge,
+        use_rule_fallback=use_rule_fallback,
+        conversation_context=conversation_context,
     )
-    response = reasoning_res.conclusion
+    raw_response = reasoning_res.conclusion
+
+    crawled_refs = getattr(engine, "last_crawled_knowledge", None) if engine else None
+    extra_sources = [
+        {"title": r.get("title", "Sumber"), "url": r.get("url", ""), "kind": "web"}
+        for r in ((crawled_refs or {}).get("references") or [])
+        if isinstance(r, dict) and str(r.get("url", "")).startswith("http")
+    ]
+    composed = None
+    if legacy_style:
+        response = raw_response
+    else:
+        composed = response_composer.compose(
+            intent=intent_res,
+            question=req.prompt,
+            raw_conclusion=raw_response,
+            capabilities=reasoning_res.capabilities_used,
+            evidence=reasoning_res.evidence,
+            confidence=reasoning_res.confidence,
+            verification_status=reasoning_res.verification_status,
+            extra_sources=extra_sources,
+        )
+        response = composed.text
+        if session is not None and session.key != "ephemeral":
+            conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)
 
     is_priv_caller = _is_privileged_actor(actor_info)
 
@@ -737,13 +805,15 @@ async def ai_chat(req: ChatRequest, request: Request):
                 knowledge_entry = f"{crawled_info['title']}: {crawled_info['extract']} (Referensi: {crawled_info.get('source_url', '')})"
                 src_type = "internet_knowledge_crawler"
             else:
-                clean_resp = response.split("\n\n---\n📚")[0].strip()
+                clean_resp = raw_response.split("\n\n---\n📚")[0].strip()
                 knowledge_entry = f"Pertanyaan: {req.prompt.strip()} | Jawaban: {clean_resp}"
                 src_type = "cognitive_brain_qa_update"
 
             is_generic_fallback = (
-                "Permintaan telah diproses oleh **GajahMada Hybrid Cognitive Engine**" in response
-                or "Belum ada data spesifik untuk" in response
+                "Permintaan telah diproses oleh **GajahMada Hybrid Cognitive Engine**" in raw_response
+                or "Belum ada data spesifik untuk" in raw_response
+                or not raw_response.strip()
+                or (composed is not None and composed.origin in ("unavailable", "dialogue_act"))
             )
             if rag and engine and not is_generic_fallback and knowledge_entry not in rag.doc_store:
                 k_emb = engine.create_embedding(knowledge_entry)
@@ -826,6 +896,18 @@ async def ai_chat(req: ChatRequest, request: Request):
         "capabilities_used": reasoning_res.capabilities_used,
         "strategy_version": learning_outcome.get("strategy_version", 1),
         "procedural_record_id": learning_outcome.get("procedural_record_id"),
+        "intent": intent_res.intent.value,
+        "answer_origin": composed.origin if composed else (reasoning_res.capabilities_used or {}).get("answer_origin"),
+        "native_bumblecore_generated": bool(composed.native_bumblecore_generated) if composed else None,
+        "sources": composed.sources if composed else [],
+        "conversation": {
+            "session_active": bool(session),
+            "history_used": bool(conversation_context),
+            "followup_resolved": resolved.used_history,
+            "resolved_query": resolved.standalone if resolved.used_history else None,
+            "style": req.response_style,
+        },
+        "diagnostic": composed.diagnostic() if composed else None,
     }
 
 

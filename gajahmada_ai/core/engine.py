@@ -121,7 +121,7 @@ class AIModelEngine:
 
         return self._synthesize_response(prompt, context=context)
 
-    def _synthesize_response(self, prompt: str, context: str = "") -> str:
+    def _synthesize_response(self, prompt: str, context: str = "", allow_lookup: bool = True) -> str:
         q = prompt.strip()
         ql = q.lower()
         now = get_wib_now()
@@ -208,6 +208,9 @@ class AIModelEngine:
         if quran_ans:
             return quran_ans
 
+        if not allow_lookup:
+            # Conversational turns without knowledge intent: no keyword-topic templates, no crawling.
+            return ""
         return self._answer_topic_question(q, ql, detailed, current_year, years_merdeka, context)
 
     # ── Topic answering with a question-relevance gate ──────────────────────

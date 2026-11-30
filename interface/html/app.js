@@ -1601,7 +1601,64 @@ document.addEventListener('DOMContentLoaded', () => {
     return safe;
   }
 
-  function createChatElement(role, text, timeTaken = null, blockIndex = null, isDialog = false) {
+  // ── Conversational session (follow-ups, multi-turn). Stateless-safe: history is resent with each request. ──
+  const GM_SESSION_ID = (() => {
+    const mk = () => 'web-' + ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Math.random().toString(36).slice(2) + Date.now().toString(36)));
+    try {
+      let sid = sessionStorage.getItem('gm_session');
+      if (!sid) { sid = mk(); sessionStorage.setItem('gm_session', sid); }
+      return sid.slice(0, 64);
+    } catch { return mk().slice(0, 64); }
+  })();
+  let gmChatHistory = [];
+  const isDiagnosticMode = () => {
+    try { return localStorage.getItem('gm_diag') === '1' || /[?&]diag=1\b/.test(location.search); } catch { return false; }
+  };
+  const ORIGIN_LABELS = {
+    native_bumblecore: 'BUMBLECORE NATIVE',
+    rule_based_fallback: 'FALLBACK · RULES',
+    knowledge_evidence: 'FALLBACK · KNOWLEDGE',
+    symbolic_engine: 'SYMBOLIC ENGINE',
+    dialogue_act: 'DIALOG',
+    extractive_summary: 'EXTRACTIVE',
+    unavailable: 'NO VERIFIED ANSWER',
+  };
+
+  function buildAnswerExtras(meta) {
+    // Collapsible sources + diagnostics, kept out of the answer text itself.
+    if (!meta) return '';
+    let html = '';
+    const srcs = Array.isArray(meta.sources) ? meta.sources.filter(x => x && (x.title || x.url)) : [];
+    if (srcs.length) {
+      const items = srcs.map(x => {
+        const title = escapeHTML(String(x.title || x.url));
+        const url = String(x.url || '');
+        return /^https?:\/\//i.test(url)
+          ? `<li><a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${title}</a></li>`
+          : `<li>${title}${url ? ` <span class="ci-src-local">(${escapeHTML(url)})</span>` : ''}</li>`;
+      }).join('');
+      html += `<details class="ci-sources"><summary>Sumber (${srcs.length})</summary><ul>${items}</ul></details>`;
+    }
+    const diag = {
+      intent: meta.intent,
+      answer_origin: meta.answer_origin,
+      native_bumblecore_generated: meta.native_bumblecore_generated,
+      confidence: meta.confidence,
+      verification_status: meta.verification_status,
+      reasoning_id: meta.reasoning_id,
+      block_index: meta.block_index,
+      task_hash: meta.task_hash,
+      signature: meta.signature,
+      rag_matches: meta.rag_matches,
+      conversation: meta.conversation,
+      diagnostic: meta.diagnostic,
+      capabilities_used: meta.capabilities_used,
+    };
+    html += `<details class="ci-diag"${isDiagnosticMode() ? ' open' : ''}><summary>Diagnostik node</summary><pre>${escapeHTML(JSON.stringify(diag, null, 2))}</pre></details>`;
+    return html;
+  }
+
+  function createChatElement(role, text, timeTaken = null, blockIndex = null, isDialog = false, meta = null) {
     const isUser = role === 'user';
     const isErr  = role === 'error';
 
@@ -1617,6 +1674,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let sig = isUser ? `${nowStamp} · POST /ai/chat` : `${nowStamp} · ED25519 VERIFIED`;
     if (timeTaken !== null) sig += ` · ${parseFloat(timeTaken).toFixed(2)}s`;
     if (blockIndex !== null) sig += ` · BLOCK #${blockIndex}`;
+    if (!isUser && !isErr && meta && meta.answer_origin) sig += ` · ${ORIGIN_LABELS[meta.answer_origin] || String(meta.answer_origin).toUpperCase()}`;
 
     item.innerHTML = `
       <div class="ci-meta" ${isDialog ? 'style="font-size:9.5px;margin-bottom:4px"' : ''}>
@@ -1624,17 +1682,18 @@ document.addEventListener('DOMContentLoaded', () => {
         <span class="ci-sig">${escapeHTML(sig)}</span>
       </div>
       <div class="ci-text">${isUser ? escapeHTML(text) : formatRichChatHTML(text)}</div>
+      ${(!isUser && !isErr) ? buildAnswerExtras(meta) : ''}
     `;
     return item;
   }
 
-  function appendChatMessage(role, text, timeTaken = null, blockIndex = null) {
+  function appendChatMessage(role, text, timeTaken = null, blockIndex = null, meta = null) {
     if (elMessagesWrap) {
-      elMessagesWrap.appendChild(createChatElement(role, text, timeTaken, blockIndex, false));
+      elMessagesWrap.appendChild(createChatElement(role, text, timeTaken, blockIndex, false, meta));
       elMessagesWrap.scrollTop = elMessagesWrap.scrollHeight;
     }
     if (elModalMessagesWrap) {
-      elModalMessagesWrap.appendChild(createChatElement(role, text, timeTaken, blockIndex, true));
+      elModalMessagesWrap.appendChild(createChatElement(role, text, timeTaken, blockIndex, true, meta));
       elModalMessagesWrap.scrollTop = elModalMessagesWrap.scrollHeight;
     }
   }
@@ -1776,7 +1835,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch(`${API_URL}/ai/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: text, max_tokens: currentMaxTokens }),
+        body: JSON.stringify({
+          prompt: text,
+          max_tokens: currentMaxTokens,
+          session_id: GM_SESSION_ID,
+          history: gmChatHistory.slice(-12),
+        }),
       });
 
       let data = null;
@@ -1805,7 +1869,9 @@ document.addEventListener('DOMContentLoaded', () => {
           const crawledReply = await crawlBrowserOpenKnowledge(text);
           if (crawledReply) finalReply = crawledReply;
         }
-        appendChatMessage('ai', finalReply, data.time_taken, data.block_index);
+        appendChatMessage('ai', finalReply, data.time_taken, data.block_index, data);
+        gmChatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: String(finalReply).slice(0, 1500) });
+        if (gmChatHistory.length > 24) gmChatHistory = gmChatHistory.slice(-24);
         fetchNodeInfo();
         fetchChain();
         refreshKnowledgeStats();

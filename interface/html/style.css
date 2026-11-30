@@ -1945,3 +1945,13 @@ body {
     display: none !important;
   }
 }
+
+/* ── Conversational answer extras: collapsible sources + diagnostics (answer text stays clean) ── */
+.ci-sources, .ci-diag { margin-top: 6px; font-size: 11px; color: #94a3b8; }
+.ci-sources > summary, .ci-diag > summary { cursor: pointer; user-select: none; color: #5eead4; opacity: .85; }
+.ci-sources > summary:hover, .ci-diag > summary:hover { opacity: 1; }
+.ci-sources ul { margin: 4px 0 0 16px; padding: 0; }
+.ci-sources a { color: #2dd4bf; text-decoration: underline; word-break: break-all; }
+.ci-src-local { opacity: .7; }
+.ci-diag pre { margin: 4px 0 0; padding: 8px; max-height: 220px; overflow: auto; background: #04080a;
+  border: 1px solid rgba(45,212,191,0.25); border-radius: 3px; font-size: 10.5px; white-space: pre-wrap; word-break: break-word; }
