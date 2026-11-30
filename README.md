@@ -8,12 +8,12 @@
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
 [![Release: v2.6.0](https://img.shields.io/badge/Release-v2.6.0-cyan.svg)](CHANGELOG.md)
-[![Tests: 192 Passed](https://img.shields.io/badge/Tests-192%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Tests: 256 Passed](https://img.shields.io/badge/Tests-256%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 
-[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [HF Dataset Pipeline](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) · [Training Readiness](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [HF Dataset Pipeline](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 
@@ -25,8 +25,8 @@
 
 | Status Tier | Capabilities | Notes & Limitations |
 | :--- | :--- | :--- |
-| **1. Runs Out-of-the-Box Today**<br>(`pip install -r requirements.txt`) | • FastAPI REST API + Web UI (`/`, `/chat`, `/dashboard`, `/brain` Observatory)<br>• Deterministic AST math/logic evaluator (`SymbolicReasoner`), SQLite WAL document ingestion, BM25/vector hybrid search, & 252 offline reference facts (`world_facts.py`)<br>• 5-tier SQLite persistent memory with 9-scope `AccessContext` RBAC<br>• Ed25519 node identity, signed GIP/2.0 HTTPS peer messaging, & local signed event ledger<br>• 13-module Hugging Face dataset governance, license/quality filter, SimHash deduplicator, BPE token counter, & weighted dataset mixer | Runs on standard CPU (`<50 MB` dependency footprint). Does **not** include bundled neural LLM weights; when no checkpoint is loaded, the API reports `neural_inference_active: false` and answers only from retrieved documents, symbolic math/logic, or curated facts. |
-| **2. Experimental / Requires Local PyTorch or External GPU** | • Custom PyTorch Decoder-Only Transformer (`GNNMTransformer`: Pre-Norm RMSNorm, RoPE, GQA, SwiGLU) + Byte-Level BPE (`GNNMBPETokenizer`)<br>• Small local CPU smoke/reference runs (`GNNM-01-Tiny` 918K params, `GNNM-01-12M` 11.24M params)<br>• **`GNNM-BumbleCore-300M` (`303,350,784` params):** Reproducible streaming pretraining + 4-format SFT pipeline & Google Colab GPU notebook<br>• Optional local `faiss-cpu` vector search (`FaissLocalProvider`) | The published [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) artifact is an **early experimental checkpoint (`global_step = 60`, `3,932,160` tokens, `val_loss = 8.79296` — ~0.12% of the `3.28B` target budget)** verifying pipeline integrity & Safetensors parity, **not** a converged general-purpose model. |
+| **1. Runs Out-of-the-Box Today**<br>(`pip install -r requirements.txt`) | • FastAPI REST API + Web UI (`/`, `/chat`, `/dashboard`, `/brain` Observatory) with collapsible sources & diagnostics<br>• Conversational Intelligence layer (`gajahmada_ai/conversation/`): 10-intent routing, session/history follow-up resolution, native quality gate, & natural-prose response composer<br>• Deterministic AST math/logic evaluator (`SymbolicReasoner`), SQLite WAL document ingestion, BM25/vector hybrid search, & 252 offline reference facts (`world_facts.py`)<br>• 5-tier SQLite persistent memory with 9-scope `AccessContext` RBAC & optional Supabase pgvector (`COLLECTIVE`-scoped RPC)<br>• Centralized log redaction (`security/logging.py`) with Operator & Admin Secure Debug log views, Ed25519 node identity, signed GIP/2.0 HTTPS peer messaging, & local signed event ledger<br>• 13-module Hugging Face dataset governance, `fka/prompts.chat` instruction-pool tooling, & weighted dataset mixer | Runs on standard CPU (`<50 MB` dependency footprint). Does **not** bundle neural LLM weights; when no local checkpoint or remote BumbleCore gateway is active, the API reports `neural_inference_active: false` and answers honestly from retrieved evidence, symbolic math/logic, or curated facts. |
+| **2. Experimental / Requires Local PyTorch or External GPU** | • Custom PyTorch Decoder-Only Transformer (`GNNMTransformer`: Pre-Norm RMSNorm, RoPE, GQA, SwiGLU) + Byte-Level BPE (`GNNMBPETokenizer`)<br>• Standalone BumbleCore Native Inference Server (`gajahmada_ai/inference_server/`, non-root `Dockerfile.inference`) + Vercel Remote Gateway (`bumblecore-gateway`) with circuit-breaker auto-fallback & auto-reconnect<br>• Small local CPU smoke/reference runs (`GNNM-01-Tiny` 918K params, `GNNM-01-12M` 11.24M params)<br>• **`GNNM-BumbleCore-300M` (`303,350,784` params):** Reproducible streaming pretraining + 4-format SFT pipeline & Google Colab GPU notebook<br>• Optional local `faiss-cpu` vector search (`FaissLocalProvider`) | The published [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) artifact is an **early experimental checkpoint (`global_step = 60`, `3,932,160` tokens, `val_loss = 8.79296` — ~0.12% of the `3.28B` target budget)** verifying inference/export pipeline integrity, **not** a converged conversational model. In `NATIVE_WITH_KNOWLEDGE` mode, incoherent early-checkpoint generations are gated by `assess_generation_quality()` rather than overwriting verified evidence. |
 | **3. Analytical Calculators / Serverless Limits / Planned** | • Model Factory parameter & VRAM/FLOPs calculators (`OPTICORE 1B–7B`, `TITANFORGE 30B–120B` presets)<br>• Live Vercel Free demo ([`gajahmada.vercel.app`](https://gajahmada.vercel.app/))<br>• Future multi-node WAN transport (`libp2p`) & BFT consensus | **`OPTICORE` and `TITANFORGE` have zero trained weights** — they exist solely as analytical configuration & hardware-sizing estimators (`resource_estimator.py`). On Vercel Free, storage in `/tmp` is ephemeral unless optional Supabase is configured, and PyTorch/FAISS/training are disabled by design. |
 
 ---
@@ -35,23 +35,25 @@
 
 ```mermaid
 flowchart TD
-    UI["Web Control Plane & Observatory<br/>(/ · /chat · /dashboard · /brain)"] --> API["FastAPI Control Plane<br/>(Rate Limit · RBAC AccessContext · SSRF Guard)"]
+    UI["Web Control Plane & Observatory<br/>(/ · /chat · /dashboard · /brain)"] --> API["FastAPI Control Plane<br/>(Rate Limit · RBAC · SSRF Guard · Log Redaction)"]
 
-    API --> COG["Hybrid Query Pipeline<br/>Symbolic Math/Logic · Relevance Gate · Evidence Scoring"]
-    COG --> HK["External Knowledge (SQLite WAL)<br/>Document Chunks · BM25 / Optional Local FAISS · Offline Facts"]
+    API --> CONV["Conversational Layer<br/>10-Intent Router · Session Memory · Quality Gate · Composer"]
+    CONV --> COG["Hybrid Reasoning Pipeline<br/>Symbolic Math/Logic · Relevance Gate · Evidence Scoring"]
+    COG --> HK["External Knowledge (SQLite WAL)<br/>Document Chunks · BM25 / Optional FAISS · Offline Facts"]
     COG --> MEM["Scoped Persistent Memory (SQLite WAL)<br/>9 Visibility Scopes · Optional Supabase pgvector"]
-    COG --> MR["Optional Local GNNM Backend<br/>(Inactive by Default Unless Checkpoint Placed in ./models)"]
+    COG --> MR["Native BumbleCore Backend<br/>Local PyTorch OR Remote HTTPS Gateway (Auto-Fallback)"]
 
     subgraph GPU["Offline / External GPU Training Workflow (Separate from Web Runtime)"]
-        HF["HF Dataset Governance & Mixer<br/>(gajahmada_ai/gnnm/data/huggingface/)"] --> TRN["Streaming Pretraining & SFT<br/>(gajahmada_ai/gnnm/train.py)"]
+        HF["HF Dataset Governance & prompts.chat Pool<br/>(gajahmada_ai/gnnm/data/huggingface/)"] --> TRN["Streaming Pretraining & SFT<br/>(gajahmada_ai/gnnm/train.py)"]
         TRN --> EXP["Checkpoint Verification & Safetensors Export<br/>(scripts/release_bumblecore_300m_hf.py)"]
     end
 ```
 
 ### Core Subsystems
-1. **Hybrid Retrieval & Scoped Memory (`gajahmada_ai/knowledge/`, `gajahmada_ai/memory/`):** Separates ingested external documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and optional model weights. Enforces fail-closed 9-scope visibility rules (`PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, `PUBLIC`). Unauthenticated chat queries are strictly read-only.
-2. **GNNM Transformer & Dataset Pipeline (`gajahmada_ai/gnnm/`):** Implements `GNNMTransformer`, heap-indexed 32K Byte-Level BPE (`tokenizer.py`), streaming JSONL loaders, exact token-budget accounting, 7-dimension checkpoint resume, cross-stage `--init-from` SFT weight loading, and a 13-module Hugging Face dataset curation/governance stack (`data/huggingface/`).
-3. **Security & Peer Messaging (`gajahmada_ai/security/`, `gajahmada_ai/network/`, `gajahmada_ai/blockchain/`):** Constant-time API key auth (`X-API-Key` / `Bearer`), CSPRNG Ed25519 node keys (`0600`), DNS/IPv6-aware SSRF & redirect protection, SQLite WAL replay protection for signed GIP/2.0 messages, and a hash-chained local signed event ledger. See [SECURITY.md](SECURITY.md).
+1. **Conversational Intelligence (`gajahmada_ai/conversation/`):** Routes user messages across 10 conversational intents, maintains actor/session-isolated short-term dialogue memory with follow-up resolution (`session_id` + stateless `history`), gates incoherent early-checkpoint native outputs, and composes natural prose with collapsible source citations. See [docs/CONVERSATIONAL_INTELLIGENCE.md](docs/CONVERSATIONAL_INTELLIGENCE.md).
+2. **Hybrid Retrieval & Scoped Memory (`gajahmada_ai/knowledge/`, `gajahmada_ai/memory/`):** Separates ingested external documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and optional model weights. Enforces fail-closed 9-scope visibility rules (`PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, `PUBLIC`) and `COLLECTIVE`-scoped Supabase pgvector RPC queries. Unauthenticated chat queries are strictly read-only.
+3. **BumbleCore Native Inference & Dataset Pipeline (`gajahmada_ai/gnnm/`, `gajahmada_ai/inference_server/`, `gajahmada_ai/neural/`):** Implements `GNNMTransformer`, heap-indexed 32K Byte-Level BPE (`tokenizer.py`), standalone authenticated Inference API + Docker container (`Dockerfile.inference`), Vercel remote gateway with auto-fallback/auto-reconnect (`gateway_backend.py`), and a 13-module Hugging Face dataset curation/governance stack (`data/huggingface/`). See [docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md).
+4. **Security, Centralized Log Redaction & Peer Messaging (`gajahmada_ai/security/`, `gajahmada_ai/network/`, `gajahmada_ai/blockchain/`):** Constant-time API key auth, centralized structured log redaction (`logging.py`) with Operator & audited Admin Debug log views, XSS-safe DOM log rendering, CSPRNG Ed25519 node keys (`0600`), DNS/IPv6-aware SSRF & redirect protection, SQLite WAL replay protection for signed GIP/2.0 messages, and a hash-chained local signed event ledger. See [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -66,14 +68,18 @@ gajahmada/
 ├── gajahmada_ai/
 │   ├── api/                             # FastAPI routes (server.py, v2_routes.py, observatory_routes.py, platform_routes.py)
 │   ├── cognition/ & reasoning/          # Query pipeline, answer relevance gate, symbolic math/logic, evidence scoring
-│   ├── gnnm/                            # Custom PyTorch Transformer, BPE tokenizer, trainer, & resource estimator
+│   ├── conversation/                    # 10-intent router, session memory, native quality gate, composer, prompts.chat & eval
+│   ├── gnnm/                            # Custom PyTorch Transformer, BPE tokenizer, inference runtime, trainer, & estimator
 │   │   ├── bumblecore/                  # Checkpoint verification, streaming loaders, evaluation, & Safetensors export
 │   │   └── data/huggingface/            # 13-module HF discovery, license validator, registry, quality/dedup, & mixer
+│   ├── inference_server/                # Standalone authenticated BumbleCore Native Inference FastAPI service
 │   ├── knowledge/                       # Document chunker, SQLite WAL retriever, optional FAISS provider, & offline facts
 │   ├── learning/                        # Isolated local checkpoint training & evaluation gate
-│   ├── memory/ & storage/               # 5-tier SQLite memory, 9-scope authorization, & optional Supabase client
+│   ├── memory/ & storage/               # 5-tier SQLite memory, 9-scope authorization, & optional Supabase pgvector client
 │   ├── network/ & blockchain/           # Signed GIP/2.0 HTTPS messaging, SSRF-guarded P2P, & local signed event ledger
-│   └── security/                        # AuthManager, AccessContext, Ed25519 NodeIdentity, SSRF guard, & rate limiter
+│   └── security/                        # AuthManager, AccessContext, CentralizedSecurityLogger, Ed25519, SSRF, & rate limit
+├── datasets/conversational/             # Curated bilingual ID/EN SFT seed dataset with provenance & license metadata
+├── deploy/ & Dockerfile.inference       # Fail-closed Cloudflare Tunnel launcher & non-root Docker inference container
 ├── interface/html/                      # Static web UI (/chat, /dashboard, /brain, /model-factory)
 ├── notebooks/                           # Google Colab GPU training & HF export notebook
 ├── scripts/ & sdk/                      # Dataset prep, HF release/card sync CLIs, benchmarks, & Python SDK
@@ -121,9 +127,10 @@ For `GNNM-BumbleCore-300M` (`303.35M` params) dataset curation, GPU pretraining,
 
 | Area | Endpoints | Auth | Description |
 | :--- | :--- | :---: | :--- |
-| **Chat & Reasoning** | `POST /ai/chat`, `POST /api/v2/intelligence/ask`, `GET /api/v2/intelligence/diagnose` | Public (Read-Only) / Operator | Hybrid symbolic + retrieval answering; unauthenticated calls never mutate server state. |
+| **Chat & Reasoning** | `POST /ai/chat`, `POST /api/v2/intelligence/ask`, `GET /api/v2/intelligence/diagnose` | Public (Read-Only) / Operator | Intent-routed conversational answering (`session_id`, `history`, `response_style`, `sources`); unauthenticated calls never mutate server state. |
 | **Knowledge & Memory** | `POST /api/v2/knowledge/{ingest,hybrid-search,promote/{id}}`, `GET/POST /api/v2/memory` | Scoped RBAC | Document ingestion, scoped hybrid search, and multi-attestation knowledge promotion. |
 | **Observatory & Platform** | `GET /api/v2/observatory/{overview,cognition,memory,learning,datasets,nodes}`, `GET /api/v2/platform/{status,models,bumblecore,factory/estimator}` | Scoped RBAC / Redacted | Live runtime status, HF dataset registry metrics, & analytical model resource estimator. |
+| **Telemetry & Logs** | `GET /node/logs` (Operator View), `GET /node/logs/debug` (Secure Debug View), `DELETE /node/logs` | Public (Sanitized) / Admin | Centralized secret-redacted logs with severity/service/node filters; admin debug view records audit trail. |
 | **Network & System** | `POST /api/v2/network/gip`, `POST /api/v2/nodes/register`, `GET /api/v2/system/health` | Operator / Signed GIP | Signed GIP/2.0 message handler, SSRF-validated peer registration, & health diagnostics. |
 
 ---
@@ -134,8 +141,8 @@ For `GNNM-BumbleCore-300M` (`303.35M` params) dataset curation, GPU pretraining,
 python3 -m pytest -q
 ```
 
-- **Standard CI Suite (`.github/workflows/ci.yml`):** **192 passed, 0 failed, 7 skipped** (runs on every push/PR alongside `node --check`, `pip-audit` OSV dependency scanning, and secret pattern checks).
-- **Local PyTorch Suite (`.venv312`):** 6 dedicated PyTorch suites verifying checkpoint tensor/SHA-256 validation, exact token-budget stopping, streaming loaders, 7-dimension checkpoint resume, Safetensors export parity (`max_logit_diff = 0.0`), and pretraining → SFT `--init-from` integration.
+- **Standard CI Suite (`.github/workflows/ci.yml`):** **256 passed, 0 failed, 14 skipped** (including 44 conversational intelligence tests and 53 security hardening/redaction tests, running alongside `node --check`, `pip-audit` OSV dependency scanning, and secret pattern checks).
+- **Local PyTorch Suite (`.venv312`):** Dedicated PyTorch suites verifying checkpoint tensor/SHA-256 validation, native inference server & gateway auto-fallback, exact token-budget stopping, streaming loaders, 7-dimension checkpoint resume, Safetensors export parity (`max_logit_diff = 0.0`), and pretraining → SFT `--init-from` integration.
 
 ---
 
@@ -143,7 +150,10 @@ python3 -m pytest -q
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System design, data flows, and runtime boundaries
 - [CHANGELOG.md](CHANGELOG.md) — Versioned release history
-- [SECURITY.md](SECURITY.md) — Vulnerability disclosure policy and security controls
+- [SECURITY.md](SECURITY.md) — Vulnerability disclosure policy, log redaction, and security controls
+- [docs/CONVERSATIONAL_INTELLIGENCE.md](docs/CONVERSATIONAL_INTELLIGENCE.md) — Intent routing, conversation memory, quality gate, & `prompts.chat` integration
+- [docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) — Native inference runtime, standalone API, Vercel gateway, & Docker deployment
+- [docs/WHITEPAPER.md](docs/WHITEPAPER.md) — Bilingual (EN/ID) project whitepaper
 - [docs/GNNM_ARCHITECTURE.md](docs/GNNM_ARCHITECTURE.md) & [docs/GNNM_BUMBLECORE_ARCHITECTURE.md](docs/GNNM_BUMBLECORE_ARCHITECTURE.md) — `GNNM` Transformer specification
 - [docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) — Hugging Face dataset governance, filtering, & weighted mixing
 - [docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) — BumbleCore 300M validation matrix & external GPU compute requirements

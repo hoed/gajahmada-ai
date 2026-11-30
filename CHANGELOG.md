@@ -5,9 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.6.0] - 2026-11-29
+## [2.6.0] - 2026-11-30
 
 ### Added
+- **BumbleCore Native Inference Engine & Vercel Gateway (`gajahmada_ai/gnnm/inference.py`, `gajahmada_ai/inference_server/`, `gajahmada_ai/neural/gateway_backend.py`):**
+  - Native PyTorch/Safetensors inference runtime (`BumbleCoreInferenceRuntime`) with checkpoint SHA-256 verification and standalone authenticated FastAPI Inference Server (`GET /health`, `GET /v1/models`, `POST /v1/generate`, `POST /v1/chat/completions`, JSON & SSE streaming).
+  - Server-side `RemoteBumbleCoreGatewayBackend` for lightweight Vercel deployments with SSRF validation, circuit-breaker auto-fallback when the local/remote node is offline, and lazy 30-second auto-reconnect.
+  - Explicit inference independence modes (`NATIVE_ONLY`, `NATIVE_WITH_KNOWLEDGE`, `EXTERNAL_PROVIDER_DISABLED`), Docker inference packaging (`Dockerfile.inference`, `docker-compose.inference.yml`), and bilingual project whitepaper (`docs/WHITEPAPER.md`).
+- **Conversational Intelligence Layer (`gajahmada_ai/conversation/`):**
+  - 10-intent response-strategy classifier (`intents.py`), short-term actor/session-isolated conversation memory with follow-up pronoun/`-nya` resolution and long-thread summarization (`memory.py`), heuristic native generation quality gate (`quality.py`), and natural-prose `ResponseComposer` (`composer.py`) separating collapsible source citations from answer bodies while preserving honest `answer_origin` provenance.
+  - `fka/prompts.chat` (CC0-1.0, pinned revision) instruction-pool & constraint-evaluation tooling (`prompts_chat.py`, `scripts/prepare_prompts_chat.py`), curated bilingual ID/EN SFT seed dataset (`datasets/conversational/curated_sft_seed.jsonl`), and conversational evaluation harness (`evaluation.py`, `scripts/eval_conversational.py`).
+- **Centralized Security Logging & Dual-View Dashboard Logs (`gajahmada_ai/security/logging.py`):**
+  - Reusable `CentralizedSecurityLogger` with structured URL/header/mapping/traceback/env-secret redaction and a centralized safe-field allowlist.
+  - Filterable Operator View (`GET /node/logs`) and audited admin-only Secure Debug View (`GET /node/logs/debug`), paired with XSS-safe DOM `textContent` log rendering and filter controls in the Dashboard.
 - **Hugging Face Dataset Acquisition & Governance (`gajahmada_ai/gnnm/data/huggingface/`):**
   - Hub search & dataset card inspection (`hub_client.py`, `dataset_discovery.py`), resumable HTTP `Range` streaming downloader (`dataset_downloader.py`), 6-tier license validator (`license_validator.py`), and 9-state SQLite WAL dataset registry (`dataset_registry.py`).
   - Streaming text & 4-schema SFT normalization (`normalizer.py`), deterministic language/code classifier (`language_classifier.py`), quality filter (`quality_filter.py`), and SQLite WAL SHA-256 + 64-bit SimHash deduplicator (`deduplicator.py`).
@@ -15,14 +25,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **BumbleCore 300M Training & Export Tooling (`gajahmada_ai/gnnm/bumblecore/`):**
   - 303.35M-parameter Decoder-Only Transformer configuration (`configs/bumblecore_300m.yaml`), heap-indexed 32K Byte-Level BPE training (`tokenizer.py`), periodic checkpointing (`--save-every`), exact resume (`trainer.py`), cross-stage `--init-from` SFT weight loading (`train.py`), PyTorch/Safetensors export parity verification (`export.py`), and HF Model Card sync CLI (`scripts/sync_bumblecore_hf_card.py`).
   - Published experimental initial GPU checkpoint (`step 60`, `3,932,160` Wikipedia ID+EN tokens, `val_loss = 8.79296`) to [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) with reproducible Google Colab notebook (`notebooks/train_bumblecore_300m_colab.ipynb`).
-- **Observatory & CI Hygiene:**
-  - Added `/api/v2/observatory/datasets` telemetry endpoint, GitHub Actions CI + `pip-audit` OSV dependency scanning + secret scanning (`.github/workflows/ci.yml`), Dependabot configuration (`.github/dependabot.yml`), and `SECURITY.md`.
+- **Observatory, Security Tests & CI Hygiene:**
+  - Added `/api/v2/observatory/datasets` telemetry endpoint, GitHub Actions CI + `pip-audit` OSV dependency scanning + secret scanning (`.github/workflows/ci.yml`), Dependabot configuration (`.github/dependabot.yml`), `SECURITY.md`, and comprehensive security hardening tests (`tests/security/test_security_hardening_comprehensive.py`).
 
 ### Changed
-- Enforced strictly read-only execution on unauthenticated `POST /ai/chat` (matching `/api/v2/intelligence/ask`), preventing unauthenticated memory, working-buffer, or ledger writes.
+- Enforced strictly read-only execution on unauthenticated `POST /ai/chat` (matching `/api/v2/intelligence/ask`), preventing unauthenticated memory, working-buffer, or ledger writes, while adding backward-compatible `session_id`, `history`, `response_style`, `sources`, and `diagnostic` support.
+- Removed raw Supabase project URLs and unredacted error strings from system telemetry logs (`server.py`), `/health`, and `SupabaseKnowledgeStore.health()`, and hardened `public.match_knowledge` in `supabase/schema.sql` with `visibility = 'COLLECTIVE'` and pinned `search_path = public, extensions`.
+- Hardened `deploy/cloudflare/start_inference_tunnel.sh` (removed hardcoded default key, fail-closed external secret validation ≥ 24 chars, never prints secret, verifies `/health` auth + model readiness before opening tunnel), switched `Dockerfile.inference` to non-root `appuser`, redacted anonymous `/node/dependencies` exact versions, and added `realpath` + `weights_only=True` guards to `trainer.py` checkpoint resume.
 - Extended SSRF validation (`ssrf.py`, `p2p.py`) with DNS A/AAAA inspection, IPv4-mapped IPv6 unpacking, CGNAT/IMDSv6 blocks, and `follow_redirects=False` on P2P HTTP clients.
 - Restricted `POST /api/v2/knowledge/promote/{record_id}` to block `SESSION`/`AGENT` promotion and require distinct organizations across federated `node_attestations`.
-- Redacted internal peer endpoint URLs on unauthenticated network status routes and simplified public documentation (`README.md`, `ARCHITECTURE.md`) to distinguish active runtime capabilities from analytical/experimental components.
+- Redacted internal peer endpoint URLs on unauthenticated network status routes and aligned public documentation (`README.md`, `SECURITY.md`, `docs/CONVERSATIONAL_INTELLIGENCE.md`) with active runtime capabilities.
 
 ---
 
