@@ -19,6 +19,8 @@ if [ "${#INFERENCE_KEY}" -lt 24 ] || [ "$INFERENCE_KEY" = "gm-gajahmada-inferenc
 fi
 if [ -n "${GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR:-}" ]; then
     CHECKPOINT_DIR="$GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR"
+elif [ -f "./models/bumblecore-300m-card-sync/model.safetensors" ] || [ -f "./models/bumblecore-300m-card-sync/model.pt" ]; then
+    CHECKPOINT_DIR="./models/bumblecore-300m-card-sync"
 elif [ -f "./models/bumblecore-300m-export/model.safetensors" ] || [ -f "./models/bumblecore-300m-export/model.pt" ]; then
     CHECKPOINT_DIR="./models/bumblecore-300m-export"
 elif [ -f "./models/gnnm-01-12m/model.pt" ]; then
@@ -33,12 +35,15 @@ info()  { echo -e "${GREEN}[GajahMada]${NC} $*"; }
 warn()  { echo -e "${YELLOW}[GajahMada]${NC} $*"; }
 error() { echo -e "${RED}[GajahMada]${NC} $*"; exit 1; }
 
-# --- Cek cloudflared ---
-if ! command -v cloudflared &>/dev/null; then
-    warn "cloudflared tidak ditemukan. Install dengan:"
+# --- Cek cloudflared (PATH atau ~/.local/bin/cloudflared) ---
+CLOUDFLARED_BIN="$(command -v cloudflared || true)"
+if [ -z "$CLOUDFLARED_BIN" ] && [ -x "$HOME/.local/bin/cloudflared" ]; then
+    CLOUDFLARED_BIN="$HOME/.local/bin/cloudflared"
+fi
+if [ -z "$CLOUDFLARED_BIN" ]; then
+    warn "cloudflared tidak ditemukan. Install permanen (tanpa sudo) dengan:"
     echo ""
-    echo "  macOS  : brew install cloudflare/cloudflare/cloudflared"
-    echo "  Linux  : curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared"
+    echo "  mkdir -p ~/.local/bin && curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o ~/.local/bin/cloudflared && chmod +x ~/.local/bin/cloudflared"
     echo ""
     error "Install cloudflared dulu, lalu jalankan ulang script ini."
 fi
@@ -105,7 +110,7 @@ done
 info "Membuka Cloudflare Tunnel..."
 info "(Salin URL https://xxxx.trycloudflare.com yang muncul di bawah)"
 echo ""
-cloudflared tunnel --url "http://127.0.0.1:$INFERENCE_PORT" &
+"$CLOUDFLARED_BIN" tunnel --url "http://127.0.0.1:$INFERENCE_PORT" &
 TUNNEL_PID=$!
 
 # Tangkap URL tunnel dari output cloudflared
