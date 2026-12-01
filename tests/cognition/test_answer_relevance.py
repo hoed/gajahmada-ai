@@ -73,3 +73,36 @@ def test_existing_correct_answers_unchanged(client):
     assert "38" in _ask(client, "Berapa jumlah provinsi di Indonesia?")
     # Conversational layer answers small talk naturally ("Baik, ...") instead of the legacy "Halo! ... /help" banner.
     assert any(w in _ask(client, "Apa kabar?").lower() for w in ("halo", "baik"))
+
+
+def test_foreign_leader_query_does_not_falsely_match_indonesian_corpus(client, monkeypatch):
+    soeharto_passage = (
+        "Pada masa pemerintahan Presiden Soeharto (Presiden ke-2 RI), Indonesia meluncurkan "
+        "Satelit Palapa A1 (mengambil nama dari Sumpah Palapa Gajah Mada)."
+    )
+    assert relevance_score("Siapa nama presiden rusia", soeharto_passage) < 0.6
+    assert select_best_passage("Siapa nama presiden rusia", [soeharto_passage]) is None
+
+    # Offline / no live result: must abstain honestly rather than returning Soeharto/Prabowo.
+    import gajahmada_ai.core.engine as engine_mod
+
+    monkeypatch.setattr(engine_mod, "crawl_internet_knowledge", lambda _q: None)
+    ans_offline = _ask(client, "Siapa nama presiden rusia")
+    assert "Soeharto" not in ans_offline
+    assert "Prabowo" not in ans_offline
+    assert "belum menemukan" in ans_offline.lower()
+
+    # When live Wikipedia/web lookup succeeds, it must be reached and returned.
+    monkeypatch.setattr(
+        engine_mod,
+        "crawl_internet_knowledge",
+        lambda _q: {
+            "title": "Presiden Rusia",
+            "extract": "Presiden Rusia saat ini adalah Vladimir Putin.",
+            "source_url": "https://id.wikipedia.org/wiki/Presiden_Rusia",
+            "references": [{"title": "Presiden Rusia", "url": "https://id.wikipedia.org/wiki/Presiden_Rusia"}],
+        },
+    )
+    ans_live = _ask(client, "Siapa nama presiden rusia")
+    assert "Vladimir Putin" in ans_live
+    assert "Soeharto" not in ans_live

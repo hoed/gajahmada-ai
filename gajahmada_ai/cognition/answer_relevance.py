@@ -25,6 +25,7 @@ _STOPWORDS = {
     "jelaskan", "sebutkan", "ceritakan", "terangkan", "tentang", "mengenai", "soal", "cara", "kerja",
     "bisa", "dapat", "akan", "sudah", "telah", "ada", "para", "sebuah", "suatu", "itu", "dong", "ya",
     "kah", "lah", "nya", "sih", "gimana", "tahu", "tau", "arti", "makna", "definisi", "pengertian",
+    "nama", "name",
     # English
     "what", "who", "whom", "when", "where", "why", "how", "which", "is", "are", "was", "were", "the", "a",
     "an", "of", "in", "on", "to", "for", "and", "or", "with", "about", "tell", "me", "explain", "please",

@@ -9,6 +9,7 @@ _STOPWORDS = {
     "adalah", "sebagai", "dalam", "atau", "juga", "oleh", "karena", "tentang",
     "apa", "siapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa", "berapa",
     "jelaskan", "tolong", "buatkan", "sebutkan", "ceritakan", "kamu", "anda", "saya",
+    "nama", "name",
 }
 
 
