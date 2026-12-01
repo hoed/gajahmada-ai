@@ -56,6 +56,9 @@ class HybridKnowledgeConfig:
     enable_bm25: bool = field(default_factory=lambda: _env_bool("GM_KNOWLEDGE_ENABLE_BM25", True))
     enable_vector_search: bool = field(default_factory=lambda: _env_bool("GM_KNOWLEDGE_ENABLE_VECTOR_SEARCH", True))
     enable_graph_search: bool = field(default_factory=lambda: _env_bool("GM_KNOWLEDGE_ENABLE_GRAPH_SEARCH", True))
+    enable_reranking: bool = field(default_factory=lambda: _env_bool("GM_KNOWLEDGE_ENABLE_RERANKING", True))
+    enable_temporal_freshness: bool = field(default_factory=lambda: _env_bool("GM_KNOWLEDGE_TEMPORAL_FRESHNESS", True))
+    stale_after_days: float = 365.0
     enable_distributed_sources: bool = field(
         default_factory=lambda: _env_bool("GM_KNOWLEDGE_ENABLE_DISTRIBUTED_SOURCES", False)
     )
@@ -185,26 +188,41 @@ class KnowledgeRecord:
 
 @dataclass
 class RetrievalResult:
-    """Single ranked retrieval hit with explicit provenance and scoring breakdown."""
+    """Single ranked retrieval hit with explicit provenance, trust, freshness, and scoring breakdown."""
 
     record: KnowledgeRecord
     score: float
     semantic_score: float = 0.0
     lexical_score: float = 0.0
     graph_score: float = 0.0
+    freshness_score: float = 1.0
+    trust_score: float = 0.75
+    is_stale: bool = False
+    age_days: float = 0.0
     retriever_source: str = "hybrid"
 
     def to_dict(self) -> Dict[str, Any]:
+        c_hash = (
+            self.record.provenance.get("content_hash")
+            or self.record.provenance.get("document_hash")
+            or self.record.provenance.get("integrity_hash")
+            or ""
+        )
         return {
             "record_id": self.record.record_id,
             "source_id": self.record.source_id,
             "source_type": self.record.source_type,
             "knowledge_layer": self.record.knowledge_layer,
             "content": self.record.content,
+            "content_hash": c_hash,
             "score": round(self.score, 5),
             "semantic_score": round(self.semantic_score, 5),
             "lexical_score": round(self.lexical_score, 5),
             "graph_score": round(self.graph_score, 5),
+            "freshness_score": round(self.freshness_score, 5),
+            "trust_score": round(self.trust_score, 5),
+            "is_stale": self.is_stale,
+            "age_days": round(self.age_days, 2),
             "verification_status": self.record.verification_status,
             "visibility_policy": self.record.visibility_policy,
             "timestamp": self.record.timestamp,

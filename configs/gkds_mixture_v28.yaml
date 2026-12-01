@@ -1,0 +1,17 @@
+# GNNM Knowledge Dataset Standard (GKDS) — Experimental Mixture Profile v2.8
+# Configurable initial token-share targets for governed GNNM experiments.
+# Volatile facts, full encyclopedic articles, and legal portals remain in External RAG.
+
+gkds_mixture:
+  profile_name: gkds-experimental-v2.8
+  separate_rag_corpus: true
+  max_single_source_share: 0.40
+  category_weights:
+    general_high_quality_text: 0.30
+    indonesian_language_knowledge: 0.20
+    english_language_knowledge: 0.15
+    instruction_conversation: 0.15
+    science_education: 0.08
+    mathematics_reasoning: 0.05
+    programming_technical: 0.05
+    multilingual_other: 0.02

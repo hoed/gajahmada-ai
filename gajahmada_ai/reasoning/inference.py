@@ -24,9 +24,10 @@ class HybridInferenceCombiner:
         inference_mode: str = "NATIVE_WITH_KNOWLEDGE",
     ) -> Dict[str, Any]:
         if inference_mode == "NATIVE_ONLY":
-            if neural_res and neural_res.neural_used and neural_res.text:
+            if neural_res and neural_res.neural_used:
+                out_text = neural_res.text or "[EOS]"
                 return {
-                    "conclusion": neural_res.text,
+                    "conclusion": out_text,
                     "confidence": 0.72,
                     "uncertainty": 0.28,
                     "verification_status": "UNVERIFIED",
@@ -35,7 +36,7 @@ class HybridInferenceCombiner:
                     "native_output_accepted": True,
                     "verified_facts": [],
                     "unverified_claims": [
-                        f"Native BumbleCore generation ({neural_res.model_id}): {neural_res.text[:240]}"
+                        f"Native BumbleCore generation ({neural_res.model_id}): {out_text[:240]}"
                     ],
                     "inferences": [f"Generated exclusively by native model {neural_res.model_id}."],
                     "unknown_information": [],
@@ -76,21 +77,31 @@ class HybridInferenceCombiner:
             else:
                 unverified_claims.append(f"[{ev.evidence_id} | unverified] {snippet}")
 
-        # Native output is accepted as the user-facing answer only if it passes the quality gate.
-        # Native inference is still reported as having run (neural_used) either way.
+        # Native output is accepted as the user-facing answer only if it passes the quality gate
+        # and does not emit fabricated citations absent from retrieved evidence.
         native_usable = False
         native_quality = None
+        citation_audit: Optional[Dict[str, Any]] = None
+        sanitized_native_text = neural_res.text if neural_res else ""
         if neural_res and neural_res.neural_used and neural_res.text:
+            from gajahmada_ai.knowledge.controller import verify_citations_against_evidence
+
+            allowed_srcs = [
+                {"index": i + 1, "record_id": e.evidence_id, "source_id": e.source}
+                for i, e in enumerate(evidence_res.evidence_items)
+            ]
+            citation_audit = verify_citations_against_evidence(neural_res.text, allowed_srcs)
+            sanitized_native_text = citation_audit["sanitized_text"] if not citation_audit["clean"] else neural_res.text
             evidence_text = "\n".join(e.content for e in evidence_res.evidence_items[:3])
-            native_quality = assess_generation_quality(neural_res.text, objective, evidence_text)
-            native_usable = native_quality.usable
+            native_quality = assess_generation_quality(sanitized_native_text, objective, evidence_text)
+            native_usable = native_quality.usable and bool(sanitized_native_text.strip())
 
         if native_usable:
             # Rule: Never treat LLM-generated statements as verified facts automatically!
             if evidence_res.verification_status == "VERIFIED":
-                inferences.append(f"Neural synthesis grounded on verified evidence ({neural_res.model_id}): {neural_res.text[:240]}")
+                inferences.append(f"Neural synthesis grounded on verified evidence ({neural_res.model_id}): {sanitized_native_text[:240]}")
             else:
-                unverified_claims.append(f"Unverified neural generation ({neural_res.model_id}): {neural_res.text[:240]}")
+                unverified_claims.append(f"Unverified neural generation ({neural_res.model_id}): {sanitized_native_text[:240]}")
 
         if not verified_facts and not symbolic_res.applicable:
             unknowns.append(f"No verified primary evidence or symbolic proof found for: '{objective[:100]}'")
@@ -104,7 +115,7 @@ class HybridInferenceCombiner:
         if deterministic_done:
             answer_origin = "symbolic_engine"  # exact symbolic result is the complete answer; no neural elaboration needed
         elif native_usable:
-            parts.append(neural_res.text)
+            parts.append(sanitized_native_text)
             answer_origin = "native_bumblecore"
         elif fallback_synthesizer is not None:
             context_text = "\n".join(e.content for e in evidence_res.evidence_items[:3])

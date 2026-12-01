@@ -1,0 +1,173 @@
+{
+  "generated_at": "2026-12-01T19:40:09.888676+00:00",
+  "gkds_version": "2.8.0",
+  "total_unique_corpus_documents": 895,
+  "split_counts": {
+    "train": 700,
+    "validation": 96,
+    "test": 99
+  },
+  "split_leakage_clean": true,
+  "tokenizer_trained_on_split": "train_only",
+  "tokenizer_leakage_clean": true,
+  "mixture_profile": {
+    "profile_name": "gkds-experimental-v2.8",
+    "normalized_weights": {
+      "general_high_quality_text": 0.3,
+      "indonesian_language_knowledge": 0.2,
+      "english_language_knowledge": 0.15,
+      "instruction_conversation": 0.15,
+      "science_education": 0.08,
+      "mathematics_reasoning": 0.05,
+      "programming_technical": 0.05,
+      "multilingual_other": 0.02
+    },
+    "sum": 1.0,
+    "separate_rag_corpus": true,
+    "max_single_source_share": 0.4
+  },
+  "dataset_token_contributions": {
+    "total_tokens": 49743,
+    "by_source": {
+      "hf_knowledge_base_md_for_rag_1": {
+        "documents": 656,
+        "tokens": 40437,
+        "category": "general_high_quality_text",
+        "share": 0.8129
+      },
+      "gkds_programming_understanding": {
+        "documents": 1,
+        "tokens": 63,
+        "category": "programming_technical",
+        "share": 0.0013
+      },
+      "gkds_english_knowledge": {
+        "documents": 4,
+        "tokens": 296,
+        "category": "english_language_knowledge",
+        "share": 0.006
+      },
+      "gkds_science_edu": {
+        "documents": 3,
+        "tokens": 282,
+        "category": "science_education",
+        "share": 0.0057
+      },
+      "gajahmada_indonesia_corpus": {
+        "documents": 14,
+        "tokens": 5480,
+        "category": "indonesian_language_knowledge",
+        "share": 0.1102
+      },
+      "gkds_indonesian_national_knowledge": {
+        "documents": 9,
+        "tokens": 1008,
+        "category": "indonesian_language_knowledge",
+        "share": 0.0203
+      },
+      "gkds_math_reasoning": {
+        "documents": 2,
+        "tokens": 156,
+        "category": "mathematics_reasoning",
+        "share": 0.0031
+      },
+      "gajahmada_offline_encyclopedia": {
+        "documents": 7,
+        "tokens": 1674,
+        "category": "general_high_quality_text",
+        "share": 0.0337
+      },
+      "gkds_multilingual_nusantara": {
+        "documents": 2,
+        "tokens": 180,
+        "category": "multilingual_other",
+        "share": 0.0036
+      },
+      "gkds_general_id": {
+        "documents": 1,
+        "tokens": 93,
+        "category": "general_high_quality_text",
+        "share": 0.0019
+      },
+      "gkds_general_en": {
+        "documents": 1,
+        "tokens": 74,
+        "category": "general_high_quality_text",
+        "share": 0.0015
+      }
+    },
+    "by_category": {
+      "general_high_quality_text": {
+        "documents": 665,
+        "tokens": 42278,
+        "share": 0.8499
+      },
+      "programming_technical": {
+        "documents": 1,
+        "tokens": 63,
+        "share": 0.0013
+      },
+      "english_language_knowledge": {
+        "documents": 4,
+        "tokens": 296,
+        "share": 0.006
+      },
+      "science_education": {
+        "documents": 3,
+        "tokens": 282,
+        "share": 0.0057
+      },
+      "indonesian_language_knowledge": {
+        "documents": 23,
+        "tokens": 6488,
+        "share": 0.1304
+      },
+      "mathematics_reasoning": {
+        "documents": 2,
+        "tokens": 156,
+        "share": 0.0031
+      },
+      "multilingual_other": {
+        "documents": 2,
+        "tokens": 180,
+        "share": 0.0036
+      }
+    }
+  },
+  "benchmark_categories": [
+    "indonesian_general_knowledge",
+    "english_general_knowledge",
+    "indonesian_history_geography",
+    "indonesian_government_institutions",
+    "science_technology",
+    "mathematics",
+    "programming",
+    "reading_comprehension",
+    "conversational_followup",
+    "instruction_following",
+    "factual_qa",
+    "evidence_grounded_generation",
+    "unknown_answer_handling",
+    "multilingual_understanding"
+  ],
+  "benchmark_questions_total": 560,
+  "registry_summary": {
+    "total_datasets": 23,
+    "storage_mode": "PERSISTENT_SQLITE_WAL",
+    "state_counts": {
+      "DISCOVERED": 5,
+      "LICENSE_REVIEWED": 16,
+      "APPROVED": 0,
+      "INGESTED": 0,
+      "VALIDATED": 0,
+      "TRAINING_READY": 2,
+      "RAG_READY": 0,
+      "REJECTED": 0,
+      "REVOKED": 0
+    },
+    "training_ready_count": 2,
+    "rag_ready_count": 0,
+    "total_verified_documents": 895,
+    "total_verified_tokens": 24437
+  }
+}

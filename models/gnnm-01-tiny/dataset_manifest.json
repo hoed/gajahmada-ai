@@ -1,0 +1,164 @@
+{
+  "manifest_version": "gkds-manifest-v2.8",
+  "mode": "train",
+  "split_counts": {
+    "train": 700,
+    "validation": 96,
+    "test": 99
+  },
+  "split_hashes": {
+    "train": "67411a41d3d9dfb85db86869477a4ead354bd5b9d5ef085d70db3b2d07fbf781",
+    "validation": "b639191e57d5e5069975a93fdb5de30b48b5e963108cfe082017dfc0fce61736",
+    "test": "6333d76d533cc805e9f255e850cc8eee367b35d37526664537f9409841d863f3"
+  },
+  "combined_corpus_sha256": "dbfcafb2f754c1bc3084dbb46efc69d765b8eda3b61fa518ee7313f412769362",
+  "split_leakage_clean": true,
+  "leakage_audit": {
+    "clean": true,
+    "exact_overlaps": 0,
+    "near_duplicate_overlaps": 0,
+    "details": []
+  },
+  "tokenizer_trained_on_split": "train_only",
+  "tokenizer_leakage_clean": true,
+  "tokenizer_sha256": "0dd6555babf56bea9b26214d88d44a561129fd3e5a55fbaf82e844753ad55f5a",
+  "mixture_profile": {
+    "profile_name": "gkds-experimental-v2.8",
+    "normalized_weights": {
+      "general_high_quality_text": 0.3,
+      "indonesian_language_knowledge": 0.2,
+      "english_language_knowledge": 0.15,
+      "instruction_conversation": 0.15,
+      "science_education": 0.08,
+      "mathematics_reasoning": 0.05,
+      "programming_technical": 0.05,
+      "multilingual_other": 0.02
+    },
+    "sum": 1.0,
+    "separate_rag_corpus": true,
+    "max_single_source_share": 0.4
+  },
+  "dataset_token_contributions": {
+    "total_tokens": 49743,
+    "by_source": {
+      "hf_knowledge_base_md_for_rag_1": {
+        "documents": 656,
+        "tokens": 40437,
+        "category": "general_high_quality_text",
+        "share": 0.8129
+      },
+      "gkds_programming_understanding": {
+        "documents": 1,
+        "tokens": 63,
+        "category": "programming_technical",
+        "share": 0.0013
+      },
+      "gkds_english_knowledge": {
+        "documents": 4,
+        "tokens": 296,
+        "category": "english_language_knowledge",
+        "share": 0.006
+      },
+      "gkds_science_edu": {
+        "documents": 3,
+        "tokens": 282,
+        "category": "science_education",
+        "share": 0.0057
+      },
+      "gajahmada_indonesia_corpus": {
+        "documents": 14,
+        "tokens": 5480,
+        "category": "indonesian_language_knowledge",
+        "share": 0.1102
+      },
+      "gkds_indonesian_national_knowledge": {
+        "documents": 9,
+        "tokens": 1008,
+        "category": "indonesian_language_knowledge",
+        "share": 0.0203
+      },
+      "gkds_math_reasoning": {
+        "documents": 2,
+        "tokens": 156,
+        "category": "mathematics_reasoning",
+        "share": 0.0031
+      },
+      "gajahmada_offline_encyclopedia": {
+        "documents": 7,
+        "tokens": 1674,
+        "category": "general_high_quality_text",
+        "share": 0.0337
+      },
+      "gkds_multilingual_nusantara": {
+        "documents": 2,
+        "tokens": 180,
+        "category": "multilingual_other",
+        "share": 0.0036
+      },
+      "gkds_general_id": {
+        "documents": 1,
+        "tokens": 93,
+        "category": "general_high_quality_text",
+        "share": 0.0019
+      },
+      "gkds_general_en": {
+        "documents": 1,
+        "tokens": 74,
+        "category": "general_high_quality_text",
+        "share": 0.0015
+      }
+    },
+    "by_category": {
+      "general_high_quality_text": {
+        "documents": 665,
+        "tokens": 42278,
+        "share": 0.8499
+      },
+      "programming_technical": {
+        "documents": 1,
+        "tokens": 63,
+        "share": 0.0013
+      },
+      "english_language_knowledge": {
+        "documents": 4,
+        "tokens": 296,
+        "share": 0.006
+      },
+      "science_education": {
+        "documents": 3,
+        "tokens": 282,
+        "share": 0.0057
+      },
+      "indonesian_language_knowledge": {
+        "documents": 23,
+        "tokens": 6488,
+        "share": 0.1304
+      },
+      "mathematics_reasoning": {
+        "documents": 2,
+        "tokens": 156,
+        "share": 0.0031
+      },
+      "multilingual_other": {
+        "documents": 2,
+        "tokens": 180,
+        "share": 0.0036
+      }
+    }
+  },
+  "sources": [
+    "gajahmada_indonesia_corpus",
+    "gajahmada_offline_encyclopedia",
+    "gkds_english_knowledge",
+    "gkds_general_en",
+    "gkds_general_id",
+    "gkds_indonesian_national_knowledge",
+    "gkds_math_reasoning",
+    "gkds_multilingual_nusantara",
+    "gkds_programming_generation",
+    "gkds_programming_understanding",
+    "gkds_science_edu",
+    "hf_knowledge_base_md_for_rag_1"
+  ],
+  "created_at": "2026-12-01T19:38:11.587237+00:00"
+}

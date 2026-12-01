@@ -1,0 +1,990 @@
+{
+  "generated_at": "2026-12-01T19:40:09.888676+00:00",
+  "gkds_version": "2.8.0",
+  "quality_gate_stats": {
+    "checked": 952,
+    "accepted": 895,
+    "rejected_quality": 57,
+    "rejected_secret_or_malware": 0,
+    "rejected_toxic_harmful": 0,
+    "rejected_exact_dup": 0,
+    "rejected_near_dup": 0,
+    "medical_educational_tagged": 4
+  },
+  "quality_engine_snapshot": {
+    "raw_records": 952,
+    "accepted_records": 895,
+    "rejected_records": 57,
+    "acceptance_rate": 0.9401,
+    "raw_chars_total": 177657,
+    "accepted_chars_total": 167243,
+    "pii_redactions_total": 0,
+    "avg_quality_score_before": 0.9624,
+    "avg_quality_score_after": 0.9977,
+    "rejection_reasons": {
+      "EXTREMELY_SHORT": 42,
+      "LOW_WORD_COUNT": 12,
+      "EXCESSIVE_NOISE": 2,
+      "SPAM_URL_FLOOD": 1
+    },
+    "language_counts": {
+      "id": 41,
+      "en": 851,
+      "python": 2,
+      "cpp": 1
+    }
+  },
+  "split_leakage_audit": {
+    "clean": true,
+    "exact_overlaps": 0,
+    "near_duplicate_overlaps": 0,
+    "details": []
+  },
+  "heldout_benchmark_leakage_audit": {
+    "clean": true,
+    "files_checked": 3,
+    "leaked_cases": []
+  },
+  "datasets": [
+    {
+      "dataset_name": "aya_collection",
+      "publisher": "CohereForAI",
+      "original_url": "https://huggingface.co/datasets/CohereForAI/aya_collection",
+      "license": "Apache-2.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "instruction_conversation",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft"
+      ],
+      "provenance_notes": "Multilingual including Indonesian; inspect per-subset terms",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.846434+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.846434+00:00"
+    },
+    {
+      "dataset_name": "bps_datagoid_jdih_brin_bmkg_big_kemdikbud",
+      "publisher": "BPS / Satu Data Indonesia / JDIH / BRIN / BMKG / BIG / Kemdikbud",
+      "original_url": "https://data.go.id/",
+      "license": "GOI_OPEN_DATA_PUBLIC_DOMAIN",
+      "license_verification_status": "VERIFIED",
+      "language": "id",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "rag",
+        "sft"
+      ],
+      "provenance_notes": "Official government open-data & regulatory portals; keep volatile stats in RAG",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.863080+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.863080+00:00"
+    },
+    {
+      "dataset_name": "codesearchnet_stackexchange_stackv2",
+      "publisher": "GitHub / StackExchange / BigCode",
+      "original_url": "https://huggingface.co/datasets/code-search-net/code_search_net",
+      "license": "MIT",
+      "license_verification_status": "UNREVIEWED",
+      "language": "multi",
+      "domain_category": "programming_technical",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "DISCOVERED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Enforce secret/malware scrubbing & per-repo license tracking",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.861059+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.861059+00:00"
+    },
+    {
+      "dataset_name": "culturax_id_en",
+      "publisher": "uonlp",
+      "original_url": "https://huggingface.co/datasets/uonlp/CulturaX",
+      "license": "MIXED_NEEDS_SUBSET_REVIEW",
+      "license_verification_status": "UNREVIEWED",
+      "language": "multi",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "DISCOVERED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining"
+      ],
+      "provenance_notes": "Upstream CommonCrawl/mC4 terms require manual review before APPROVED",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.822412+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.822412+00:00"
+    },
+    {
+      "dataset_name": "databricks_dolly_15k",
+      "publisher": "Databricks",
+      "original_url": "https://huggingface.co/datasets/databricks/databricks-dolly-15k",
+      "license": "CC-BY-SA-3.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "instruction_conversation",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft"
+      ],
+      "provenance_notes": "CC-BY-SA-3.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.843949+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.843949+00:00"
+    },
+    {
+      "dataset_name": "fineweb",
+      "publisher": "HuggingFaceFW",
+      "original_url": "https://huggingface.co/datasets/HuggingFaceFW/fineweb",
+      "license": "ODC-By-1.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "general_high_quality_text",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining"
+      ],
+      "provenance_notes": "Requires strict quality & safety filtering",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.820010+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.820010+00:00"
+    },
+    {
+      "dataset_name": "fineweb_edu",
+      "publisher": "HuggingFaceFW",
+      "original_url": "https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu",
+      "license": "ODC-By-1.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "general_high_quality_text",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining"
+      ],
+      "provenance_notes": "Must filter spam/PII/toxicity; attribution ODC-By-1.0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.818312+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.818312+00:00"
+    },
+    {
+      "dataset_name": "flan_collection",
+      "publisher": "Google Research",
+      "original_url": "https://github.com/google-research/FLAN",
+      "license": "Apache-2.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "instruction_conversation",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft"
+      ],
+      "provenance_notes": "Upstream task subsets carry varied licenses",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.832313+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.832313+00:00"
+    },
+    {
+      "dataset_name": "gkds_curated_bilingual_v28",
+      "publisher": "GajahMada AI Open Knowledge Curated Seed",
+      "original_url": "https://github.com/hoed/gajahmada-ai",
+      "license": "MIT",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 52,
+      "token_count": 2631,
+      "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": true,
+      "rag_eligible": true,
+      "quality_score": 0.9977,
+      "state": "TRAINING_READY",
+      "dataset_version": "2.8.0",
+      "intended_roles": [
+        "pretraining",
+        "sft",
+        "rag"
+      ],
+      "provenance_notes": "Curated repository Indonesian, English, Math, Science, CS & National Knowledge corpus.",
+      "versions": [
+        {
+          "version": "2.8.0",
+          "state": "DISCOVERED",
+          "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+          "document_count": 52,
+          "token_count": 2631,
+          "quality_score": 0.9977,
+          "recorded_at": "2026-12-01T19:37:37.530720+00:00",
+          "note": "Registered in GKDS registry"
+        },
+        {
+          "version": "2.8.0",
+          "state": "LICENSE_REVIEWED",
+          "reviewer_id": "gkds-auto-governance-v2.8",
+          "license_verification_status": "VERIFIED",
+          "rationale": "MIT license and repository provenance verified.",
+          "recorded_at": "2026-12-01T19:37:37.533427+00:00"
+        },
+        {
+          "version": "2.8.0",
+          "state": "APPROVED",
+          "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+          "document_count": 52,
+          "token_count": 2631,
+          "quality_score": 0.9977,
+          "note": "Approved for experimental GNNM-01-Tiny training & RAG",
+          "recorded_at": "2026-12-01T19:37:37.535910+00:00"
+        },
+        {
+          "version": "2.8.0",
+          "state": "INGESTED",
+          "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+          "document_count": 52,
+          "token_count": 2631,
+          "quality_score": 0.9977,
+          "note": "Screened & deduplicated",
+          "recorded_at": "2026-12-01T19:37:37.537986+00:00"
+        },
+        {
+          "version": "2.8.0",
+          "state": "VALIDATED",
+          "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+          "document_count": 52,
+          "token_count": 2631,
+          "quality_score": 0.9977,
+          "note": "Zero cross-split leakage verified",
+          "recorded_at": "2026-12-01T19:37:37.540209+00:00"
+        },
+        {
+          "version": "2.8.0",
+          "state": "TRAINING_READY",
+          "content_hash": "95083a66536d2d5d540de2242a7791448933304fd4be3cb8995f7cef396dd451",
+          "document_count": 52,
+          "token_count": 2631,
+          "quality_score": 0.9977,
+          "note": "Ready for GKDS governed training & RAG",
+          "recorded_at": "2026-12-01T19:37:37.541940+00:00"
+        }
+      ],
+      "updated_at": "2026-12-01T19:37:37.542210+00:00"
+    },
+    {
+      "dataset_name": "gsm8k_math_numinamath",
+      "publisher": "OpenAI / Hendrycks / AI-MO",
+      "original_url": "https://huggingface.co/datasets/openai/gsm8k",
+      "license": "MIT",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "mathematics_reasoning",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft",
+        "evaluation"
+      ],
+      "provenance_notes": "Keep test splits strictly excluded from training",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.855673+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.855673+00:00"
+    },
+    {
+      "dataset_name": "hf_knowledge_base_md_for_rag_1",
+      "publisher": "John6666 (Hugging Face Hub)",
+      "original_url": "https://huggingface.co/datasets/John6666/knowledge_base_md_for_rag_1",
+      "license": "MIT",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "general_high_quality_text",
+      "document_count": 843,
+      "token_count": 21806,
+      "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": true,
+      "rag_eligible": true,
+      "quality_score": 0.9977,
+      "state": "TRAINING_READY",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Local MIT-licensed Markdown RAG pack from Hugging Face.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+          "document_count": 843,
+          "token_count": 21806,
+          "quality_score": 0.9977,
+          "recorded_at": "2026-12-01T19:37:37.546017+00:00",
+          "note": "Registered in GKDS registry"
+        },
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "reviewer_id": "gkds-auto-governance-v2.8",
+          "license_verification_status": "VERIFIED",
+          "rationale": "dataset_meta.json verified license=mit.",
+          "recorded_at": "2026-12-01T19:37:37.548357+00:00"
+        },
+        {
+          "version": "1.0.0",
+          "state": "APPROVED",
+          "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+          "document_count": 843,
+          "token_count": 21806,
+          "quality_score": 0.9977,
+          "note": "",
+          "recorded_at": "2026-12-01T19:37:37.550316+00:00"
+        },
+        {
+          "version": "1.0.0",
+          "state": "INGESTED",
+          "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+          "document_count": 843,
+          "token_count": 21806,
+          "quality_score": 0.9977,
+          "note": "",
+          "recorded_at": "2026-12-01T19:37:37.562854+00:00"
+        },
+        {
+          "version": "1.0.0",
+          "state": "VALIDATED",
+          "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+          "document_count": 843,
+          "token_count": 21806,
+          "quality_score": 0.9977,
+          "note": "",
+          "recorded_at": "2026-12-01T19:37:37.566467+00:00"
+        },
+        {
+          "version": "1.0.0",
+          "state": "TRAINING_READY",
+          "content_hash": "9617c740c933257d29187036097d08f5a0cd361b29eb45e756fd673819d2c86a",
+          "document_count": 843,
+          "token_count": 21806,
+          "quality_score": 0.9977,
+          "note": "",
+          "recorded_at": "2026-12-01T19:37:37.568383+00:00"
+        }
+      ],
+      "updated_at": "2026-12-01T19:37:37.568742+00:00"
+    },
+    {
+      "dataset_name": "indo4b",
+      "publisher": "IndoNLP",
+      "original_url": "https://huggingface.co/datasets/indolem/indo4b",
+      "license": "REQUIRES_TERMS_VERIFICATION",
+      "license_verification_status": "UNREVIEWED",
+      "language": "id",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "DISCOVERED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining"
+      ],
+      "provenance_notes": "Subject to verified access and license review",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.827321+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.827321+00:00"
+    },
+    {
+      "dataset_name": "nasa_pubmed_oer",
+      "publisher": "NASA / NCBI PMC OA / OER",
+      "original_url": "https://data.nasa.gov/",
+      "license": "CC0-1.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "science_education",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Medical content educational-only with attribution",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.858105+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.858105+00:00"
+    },
+    {
+      "dataset_name": "nq_triviaqa_squad",
+      "publisher": "Google / UW / Stanford",
+      "original_url": "https://huggingface.co/datasets/rajpurkar/squad_v2",
+      "license": "CC-BY-SA-4.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "english_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft",
+        "rag",
+        "evaluation"
+      ],
+      "provenance_notes": "Includes unanswerable negative examples (SQuAD v2)",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.853061+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.853061+00:00"
+    },
+    {
+      "dataset_name": "nusax",
+      "publisher": "IndoNLP",
+      "original_url": "https://huggingface.co/datasets/indonesian-nlp/nusax-mt",
+      "license": "CC-BY-SA-4.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "multilingual_other",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "evaluation"
+      ],
+      "provenance_notes": "Indonesian & regional Nusantara languages",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.829742+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.829742+00:00"
+    },
+    {
+      "dataset_name": "openassistant_oasst",
+      "publisher": "LAION",
+      "original_url": "https://huggingface.co/datasets/OpenAssistant/oasst1",
+      "license": "Apache-2.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "instruction_conversation",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft"
+      ],
+      "provenance_notes": "Verify multi-turn role sequence & filter low quality",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.834748+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.834748+00:00"
+    },
+    {
+      "dataset_name": "openhermes_ultrachat",
+      "publisher": "Teknium / HuggingFaceH4",
+      "original_url": "https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k",
+      "license": "MIT",
+      "license_verification_status": "UNREVIEWED",
+      "language": "en",
+      "domain_category": "instruction_conversation",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "DISCOVERED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft"
+      ],
+      "provenance_notes": "Screen synthetic outputs & upstream model terms",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.848774+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.848774+00:00"
+    },
+    {
+      "dataset_name": "oscar_mc4_id",
+      "publisher": "OSCAR / AllenAI",
+      "original_url": "https://huggingface.co/datasets/allenai/c4",
+      "license": "ODC-By-1.0",
+      "license_verification_status": "UNREVIEWED",
+      "language": "id",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "DISCOVERED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining"
+      ],
+      "provenance_notes": "Must inspect per-subset license & aggressive spam filtering",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "DISCOVERED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.824722+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.824722+00:00"
+    },
+    {
+      "dataset_name": "tydiqa_xquad_mkqa_belebele",
+      "publisher": "Google / Facebook / Apple",
+      "original_url": "https://huggingface.co/datasets/google-research-datasets/tydiqa",
+      "license": "Apache-2.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "sft",
+        "rag",
+        "evaluation"
+      ],
+      "provenance_notes": "Includes Indonesian reading comprehension; normalize to GKDS QA schema",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.850887+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.850887+00:00"
+    },
+    {
+      "dataset_name": "wikibooks_wikisource_wikivoyage",
+      "publisher": "Wikimedia Foundation",
+      "original_url": "https://dumps.wikimedia.org/",
+      "license": "CC-BY-SA-4.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "science_education",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Attribution + ShareAlike required",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.816516+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.816516+00:00"
+    },
+    {
+      "dataset_name": "wikidata",
+      "publisher": "Wikimedia Foundation",
+      "original_url": "https://dumps.wikimedia.org/wikidatawiki/",
+      "license": "CC0-1.0",
+      "license_verification_status": "VERIFIED",
+      "language": "multi",
+      "domain_category": "general_high_quality_text",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "rag",
+        "factual_qa"
+      ],
+      "provenance_notes": "Public domain CC0",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.812451+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.812451+00:00"
+    },
+    {
+      "dataset_name": "wikipedia_en",
+      "publisher": "Wikimedia Foundation",
+      "original_url": "https://dumps.wikimedia.org/enwiki/",
+      "license": "CC-BY-SA-4.0",
+      "license_verification_status": "VERIFIED",
+      "language": "en",
+      "domain_category": "english_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Attribution + ShareAlike required",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.807070+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.807070+00:00"
+    },
+    {
+      "dataset_name": "wikipedia_id",
+      "publisher": "Wikimedia Foundation",
+      "original_url": "https://dumps.wikimedia.org/idwiki/",
+      "license": "CC-BY-SA-4.0",
+      "license_verification_status": "VERIFIED",
+      "language": "id",
+      "domain_category": "indonesian_language_knowledge",
+      "document_count": 0,
+      "token_count": 0,
+      "content_hash": "",
+      "download_date": "2026-12-01",
+      "processing_version": "gkds-v2.8",
+      "training_eligible": false,
+      "rag_eligible": false,
+      "quality_score": 0.0,
+      "state": "LICENSE_REVIEWED",
+      "dataset_version": "1.0.0",
+      "intended_roles": [
+        "pretraining",
+        "rag"
+      ],
+      "provenance_notes": "Attribution + ShareAlike required",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "state": "LICENSE_REVIEWED",
+          "content_hash": "",
+          "document_count": 0,
+          "token_count": 0,
+          "quality_score": 0.0,
+          "recorded_at": "2026-12-01T19:05:42.810467+00:00",
+          "note": "Registered in GKDS registry"
+        }
+      ],
+      "updated_at": "2026-12-01T19:05:42.810467+00:00"
+    }
+  ]
+}

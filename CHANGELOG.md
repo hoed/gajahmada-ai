@@ -5,6 +5,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.8.0] - 2026-12-02 — GNNM Knowledge Dataset Standard, Training Integrity & Native RAG Grounding
+
+### Added
+- **GNNM Knowledge Dataset Standard (GKDS, `gajahmada_ai/gnnm/gkds/`):**
+  - Implemented explicit 9-state dataset lifecycle (`DISCOVERED`, `LICENSE_REVIEWED`, `APPROVED`, `INGESTED`, `VALIDATED`, `TRAINING_READY`, `RAG_READY`, `REJECTED`, `REVOKED`) in `GKDSRegistry` (`SQLite WAL`, Vercel `/tmp`-safe) with mandatory license & provenance verification before `APPROVED`, incremental document-hash deduplication, dataset versioning, rollback, and revocation.
+  - Added multi-domain schemas & validators (`GKDSFactualQARecord`, `GKDSIndonesianNationalRecord` covering all 10 national topics with anti-social-media URL checks), configurable experimental mixture profile (`configs/gkds_mixture_v28.yaml`), and `GKDSQualityGate` (SHA-256 + 64-bit SimHash + 3-gram Jaccard near-dup dedup, secret/credential/malware/toxicity screening, math trace verification, `single_turn` vs `multi_turn` instruction separation, educational medical tagging).
+  - Built curated bilingual GKDS dataset pack (`datasets/gkds/`) + evaluated external catalog tracking (`docs/GNNM_KNOWLEDGE_DATASET_STANDARD.md`, `docs/GKDS_DATASET_REGISTRY_AND_PROVENANCE.md`).
+- **Phase 1 Training Integrity & Vocabulary Ablation (`gajahmada_ai/gnnm/integrity.py`, `dataset.py`, `scripts/run_gnnm_28_pipeline.py`):**
+  - Enforced document-level `train`/`validation`/`test` splitting BEFORE tokenizer training (`split_documents()` + `verify_no_split_leakage()`), training `GNNMBPETokenizer` strictly on `train`-split documents (`tokenizer_trained_on_split="train_only"`), recording corpus/tokenizer/config/model hashes, Git commit, dataset token contributions, exact optimizer steps, and reproducible checkpoint resume (`trainer_state.pt` + deterministic `dataset_manifest_sha256`).
+  - Added `run_vocabulary_ablation()` benchmarking `1024` vs `2048` vs `4096` vocab sizes (`1.951` → `4.444` ID bytes/token; `2.679` → `4.052` EN bytes/token) and generated `models/gnnm-01-tiny/README.md`, `run_metadata.json`, `dataset_manifest.json`, and `artifact_manifest.json` (`TRAINED_WITH_PROVENANCE`, `val_loss=4.11866`, `perplexity=61.477`).
+- **560-Question Deterministic Held-Out Benchmark (`gajahmada_ai/gnnm/gkds/benchmark.py`):**
+  - Created 560 zero-leakage evaluation questions (`40` × `14` categories) across Indonesian/English general knowledge, history/geography, government institutions, science/tech, math, programming, reading comprehension, follow-up dialogue, instruction following, factual QA, grounded citation, unknown-answer handling, and multilingual understanding.
+  - Generated `docs/benchmark.json`, `docs/dataset_coverage.json`, `docs/dataset_quality_report.json`, and `docs/model_readiness_report.md` (`Hybrid Overall Acc = 0.8964`, `Recall@5 = 0.9135`, `Citation Correctness = 1.0`, `Hallucination Rate = 0.0`).
+- **Sovereign Distributed Model Registry & Vercel-Safe Control-Plane APIs (`gajahmada_ai/neural/distributed_registry.py`, `api/platform_routes.py`, `api/server.py`):**
+  - Implemented 14-field `DistributedModelDescriptor` advertisement & discovery with Ed25519 signature verification, SSRF checks, pre-load artifact hash validation, explicit rejection of centralized commercial AI providers, and `GET /api/v2/platform/models/distributed`, `POST /api/v2/platform/models/distributed/{advertise,discover}`, and `GET /api/v2/platform/gkds`.
+
+### Changed
+- **Native RAG Grounding & Retrieval Trust/Freshness (`gajahmada_ai/knowledge/{interfaces,context_builder,retriever,controller}.py`, `reasoning/inference.py`, `gnnm/model.py`):**
+  - Preserved FAISS/SQLite WAL/Memory/Supabase subsystems while adding automatic `content_hash` propagation, `SourceRegistry` trust scoring (suppressing `REVOKED`/`REJECTED`), temporal freshness decay + `is_stale` flagging, and reranking.
+  - Added `verify_citations_against_evidence()` (blocking fabricated bracket/source/URL citations), `grounded_mode` query-overlap & `INSUFFICIENT_EVIDENCE` abstention, conflict/stale escalation, and first-step empty-EOS suppression in `GNNMTransformer`.
+- **Comprehensive Documentation Suite:** Added `docs/TRAINING_INTEGRITY_REPORT.md`, `docs/RAG_INTEGRATION_ARCHITECTURE.md`, and `docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md`.
+
+---
+
 ## [2.7.0] - 2026-12-01 — Distributed Intelligence Hardening
 
 ### Added

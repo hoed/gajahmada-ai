@@ -236,11 +236,15 @@ if HAS_TORCH:
             stops = set(stop_token_ids or ())
             if eos_id is not None:
                 stops.add(int(eos_id))
-            for _ in range(max(0, int(max_new_tokens))):
+            for step_idx in range(max(0, int(max_new_tokens))):
                 ctx = out[:, -self.cfg.max_seq_len :]
                 logits, _ = self.forward(ctx)
+                step_logits = logits[:, -1, :]
+                if step_idx == 0 and eos_id is not None and 0 <= int(eos_id) < step_logits.size(-1) and step_logits.size(-1) > 1:
+                    step_logits = step_logits.clone()
+                    step_logits[:, int(eos_id)] = -float("inf")
                 next_tok = self._sample_next_token(
-                    logits[:, -1, :],
+                    step_logits,
                     recent_ids=out,
                     temperature=temperature,
                     top_k=top_k,
@@ -272,11 +276,15 @@ if HAS_TORCH:
             stops = set(stop_token_ids or ())
             if eos_id is not None:
                 stops.add(int(eos_id))
-            for _ in range(max(0, int(max_new_tokens))):
+            for step_idx in range(max(0, int(max_new_tokens))):
                 ctx = out[:, -self.cfg.max_seq_len :]
                 logits, _ = self.forward(ctx)
+                step_logits = logits[:, -1, :]
+                if step_idx == 0 and eos_id is not None and 0 <= int(eos_id) < step_logits.size(-1) and step_logits.size(-1) > 1:
+                    step_logits = step_logits.clone()
+                    step_logits[:, int(eos_id)] = -float("inf")
                 next_tok = self._sample_next_token(
-                    logits[:, -1, :],
+                    step_logits,
                     recent_ids=out,
                     temperature=temperature,
                     top_k=top_k,

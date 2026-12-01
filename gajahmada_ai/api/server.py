@@ -47,6 +47,7 @@ from gajahmada_ai.learning.experiments import LearningExperimentManager
 from gajahmada_ai.learning.learning_events import LearningEventTracker
 from gajahmada_ai.learning.model_registry import GNNMModelRegistry
 from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
+from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
 from gajahmada_ai.memory.distributed import DistributedMemoryReplicator
 from gajahmada_ai.memory.manager import MemoryManager
 from gajahmada_ai.memory.models import MemoryType, VerificationStatus, VisibilityPolicy
@@ -169,6 +170,7 @@ knowledge_ingestion: Optional[KnowledgeIngestionPipeline] = None
 hybrid_knowledge_controller: Optional[HybridKnowledgeController] = None
 gnnm_knowledge_adapter: Optional[GNNMKnowledgeAdapter] = None
 gnnm_model_registry: Optional[GNNMModelRegistry] = None
+distributed_model_registry: Optional[DistributedModelRegistry] = None
 training_pipeline: Optional[KnowledgeToModelPipeline] = None
 learning_event_tracker: Optional[LearningEventTracker] = None
 intelligence_ledger: Optional[IntelligenceLedger] = None
@@ -226,7 +228,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, training_pipeline, learning_event_tracker
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, training_pipeline, learning_event_tracker
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -437,6 +439,31 @@ def ensure_initialized():
             runtime_router=engine.router if engine else None,
         )
 
+    if distributed_model_registry is None:
+        distributed_model_registry = DistributedModelRegistry(
+            storage_path=os.path.join(storage_dir, "distributed_model_registry.json"),
+            allow_local_endpoints=not IS_VERCEL,
+        )
+        # Auto-advertise verified local experimental checkpoint if present
+        tiny_dir = os.path.join(_ROOT, "models", "gnnm-01-tiny")
+        if os.path.isdir(tiny_dir) and identity is not None:
+            node_cfg = runtime_config.get("node", {})
+            raw_host = str(node_cfg.get("host", "127.0.0.1")).strip()
+            adv_host = "127.0.0.1" if raw_host in ("", "0.0.0.0", "::") else raw_host
+            ep = os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip() or (
+                f"http://{adv_host}:{node_cfg.get('port', 8000)}"
+                if not IS_VERCEL
+                else "https://gajahmada.vercel.app"
+            )
+            try:
+                distributed_model_registry.advertise_local_checkpoint(
+                    tiny_dir,
+                    node_identity=identity,
+                    inference_endpoint=ep,
+                )
+            except Exception:
+                pass
+
     if training_pipeline is None:
         training_pipeline = KnowledgeToModelPipeline(
             model_registry=gnnm_model_registry,
@@ -551,6 +578,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "hybrid_knowledge": hybrid_knowledge_controller,
         "gnnm_adapter": gnnm_knowledge_adapter,
         "gnnm_registry": gnnm_model_registry,
+        "distributed_models": distributed_model_registry,
         "training_pipeline": training_pipeline,
         "learning_events": learning_event_tracker,
         "intelligence_ledger": intelligence_ledger,

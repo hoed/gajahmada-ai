@@ -26,7 +26,7 @@ from gajahmada_ai.neural.pytorch_backend import PyTorchNativeBackend
 def main():
     parser = argparse.ArgumentParser(description="Train GajahMada Native Neural Model (GNNM) from scratch")
     parser.add_argument("--preset", default="GNNM-01-Tiny", choices=list(GNNM_PRESETS.keys()))
-    parser.add_argument("--corpus-dir", default="", help="Optional directory of .txt/.jsonl multilingual files")
+    parser.add_argument("--corpus-dir", default="", help="Optional directory of .txt/.md/.jsonl multilingual files")
     parser.add_argument("--jsonl", default="", help="Optional single .jsonl corpus file")
     parser.add_argument("--vocab-size", type=int, default=512)
     parser.add_argument("--seq-len", type=int, default=64)
@@ -34,6 +34,10 @@ def main():
     parser.add_argument("--sft-steps", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--lr", type=float, default=2e-3)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--mode", default="train", choices=["smoke", "train"], help="Separate smoke check from governed model training")
+    parser.add_argument("--governed", action="store_true", help="Use Phase 1 split-before-tokenizer governed GKDS training integrity")
+    parser.add_argument("--resume", default="", help="Optional checkpoint directory for exact-state resume")
     parser.add_argument("--output", default="", help="Output checkpoint directory")
     args = parser.parse_args()
 
@@ -47,6 +51,31 @@ def main():
     if args.jsonl:
         extra_n += corpus.load_from_jsonl(args.jsonl)
     print(f"[Corpus] Seed={seed_n}, External={extra_n}, Total Unique={len(corpus.documents)}")
+
+    if args.governed:
+        from gajahmada_ai.gnnm.integrity import run_governed_gnnm_training
+
+        res = run_governed_gnnm_training(
+            corpus=corpus,
+            output_dir=out_dir,
+            preset=args.preset,
+            mode=args.mode,
+            vocab_size=args.vocab_size,
+            seq_len=args.seq_len,
+            pretrain_steps=args.steps,
+            sft_steps=args.sft_steps,
+            batch_size=args.batch_size,
+            lr=args.lr,
+            seed=args.seed,
+            resume_from=args.resume or None,
+            repo_root=ROOT,
+        )
+        print(f"[Governed Save] status={res['status']} -> {out_dir}")
+        backend = PyTorchNativeBackend(model_path=out_dir)
+        assert backend.load_model()
+        sample = backend.generate("Siapa kamu?", max_tokens=24, temperature=0.4)
+        print(f"[Verify Backend] active={backend.health()['neural_inference_active']} | sample='{sample.text}'")
+        return
 
     tok = GNNMBPETokenizer()
     tok_stats = tok.train(corpus.texts(), target_vocab_size=args.vocab_size, min_frequency=2)

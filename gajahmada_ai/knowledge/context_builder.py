@@ -11,6 +11,7 @@ Enforces:
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import hashlib
 import re
 from typing import Any, Dict, List, Optional
 
@@ -156,12 +157,26 @@ class TokenBudgetContextBuilder:
 
             selected_blocks.append(block)
             used_ctx_tokens += block_tokens
+            c_hash = (
+                rec.provenance.get("content_hash")
+                or rec.provenance.get("document_hash")
+                or rec.provenance.get("integrity_hash")
+                or hashlib.sha256(rec.content.encode("utf-8")).hexdigest()
+            )
             included_sources.append({
+                "index": idx,
                 "record_id": rec.record_id,
                 "source_id": rec.source_id or rec.record_id,
+                "content_hash": c_hash,
                 "knowledge_layer": rec.knowledge_layer,
+                "visibility_policy": rec.visibility_policy,
                 "verification_status": rec.verification_status,
                 "score": round(item.score, 4),
+                "freshness_score": round(getattr(item, "freshness_score", 1.0), 4),
+                "trust_score": round(getattr(item, "trust_score", 0.75), 4),
+                "is_stale": bool(getattr(item, "is_stale", False)),
+                "source_url": rec.provenance.get("source_url") or rec.provenance.get("original_url") or rec.metadata.get("source_url"),
+                "provenance": dict(rec.provenance),
                 "page_number": rec.page_number,
                 "heading": rec.heading,
             })

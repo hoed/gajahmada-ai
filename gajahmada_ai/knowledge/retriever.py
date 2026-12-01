@@ -18,6 +18,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 from gajahmada_ai.knowledge.access_policy import KnowledgeAccessPolicy
@@ -103,6 +104,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         config: Optional[HybridKnowledgeConfig] = None,
         distributed_provider: Optional[Callable[[str, KnowledgeAccessContext, int], List[KnowledgeRecord]]] = None,
         storage_path: Optional[str] = None,
+        source_registry: Optional[Any] = None,
     ):
         self.config = config or HybridKnowledgeConfig()
         self.fallback_embedding_provider = fallback_embedding_provider or HashEmbeddingProvider()
@@ -117,6 +119,7 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         self.access_policy = access_policy or KnowledgeAccessPolicy()
         self.distributed_provider = distributed_provider
         self.storage_path = storage_path
+        self.source_registry = source_registry
         self._db_lock = threading.Lock()
         self._bm25 = BM25Index()
         self._external_records: Dict[str, KnowledgeRecord] = {}
@@ -231,6 +234,8 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             self._external_records[rec.record_id] = rec
 
     def index_record(self, record: KnowledgeRecord) -> KnowledgeRecord:
+        c_hash = hashlib.sha256((record.content or "").encode("utf-8")).hexdigest()
+        record.provenance.setdefault("content_hash", c_hash)
         if not record.embedding:
             record.embedding = self.embedding_provider.embed(record.content)
             record.embedding_encoder_id = self.embedding_provider.encoder_id
@@ -395,8 +400,17 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
         graph_boosts = self._collect_graph_boosts(query)
         q_vec_cache: Dict[str, List[float]] = {}
 
+        now_ts = time.time()
+        stale_threshold_days = max(1.0, float(self.config.stale_after_days))
+        q_terms = set(_tokenize(query))
+        q_lower = (query or "").strip().lower()
+
         ranked: List[RetrievalResult] = []
         for rec in unique_docs:
+            # Ensure content hash is always populated on retrieved records
+            if not rec.provenance.get("content_hash") and not rec.provenance.get("document_hash"):
+                rec.provenance["content_hash"] = hashlib.sha256((rec.content or "").encode("utf-8")).hexdigest()
+
             sem = self._safe_vector_similarity(query, rec, q_vec_cache)
             lex = (bm25_scores.get(rec.record_id, 0.0) / max_bm25) if bm25_scores else 0.0
             g_boost = graph_boosts.get(rec.record_id, 0.0)
@@ -405,9 +419,51 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
             if lex <= 0.0 and sem < 0.12 and g_boost <= 0.0:
                 continue
 
-            # Provenance / verification bonus
+            # Source trust scoring (registry-aware + verification status)
+            trust_score = 0.65
+            if rec.verification_status in ("INDEPENDENTLY_VERIFIED", "VERIFIED", "SOURCE_CORROBORATED"):
+                trust_score = 0.92
+            elif rec.verification_status == "UNVERIFIED":
+                trust_score = 0.45
+            if self.source_registry is not None and rec.source_id:
+                src_meta = self.source_registry.get(rec.source_id)
+                if src_meta is not None:
+                    if src_meta.verification_status in ("REVOKED", "REJECTED"):
+                        continue  # Suppress revoked/rejected sources at retrieval time
+                    if src_meta.verification_status in ("VERIFIED", "INDEPENDENTLY_VERIFIED"):
+                        trust_score = max(trust_score, 0.94)
+
+            # Temporal freshness & staleness detection
+            age_days = 0.0
+            freshness_score = 0.85
+            is_stale = False
+            exp_ts = rec.metadata.get("expires_at")
+            if rec.timestamp and rec.timestamp > 0:
+                age_days = max(0.0, (now_ts - float(rec.timestamp)) / 86400.0)
+                if self.config.enable_temporal_freshness:
+                    freshness_score = max(0.10, math.exp(-age_days / stale_threshold_days))
+                is_stale = age_days > stale_threshold_days
+            if exp_ts is not None and float(exp_ts) < now_ts:
+                is_stale = True
+                freshness_score = min(freshness_score, 0.25)
+
+            # Combined score + optional reranking boost
             ver_bonus = 0.08 if rec.verification_status in ("INDEPENDENTLY_VERIFIED", "VERIFIED", "SOURCE_CORROBORATED") else 0.0
-            combined = (0.50 * sem) + (0.42 * lex) + (0.15 * g_boost) + ver_bonus
+            combined = (0.45 * sem) + (0.38 * lex) + (0.12 * g_boost) + ver_bonus
+            if self.config.enable_reranking:
+                rec_terms = set(_tokenize(rec.content))
+                term_coverage = (len(q_terms & rec_terms) / len(q_terms)) if q_terms else 0.0
+                phrase_bonus = 0.06 if (len(q_lower) >= 6 and q_lower in rec.content.lower()) else 0.0
+                stale_penalty = 0.14 if is_stale else 0.0
+                combined = (
+                    combined
+                    + (0.08 * term_coverage)
+                    + (0.06 * trust_score)
+                    + (0.05 * freshness_score)
+                    + phrase_bonus
+                    - stale_penalty
+                )
+
             ranked.append(
                 RetrievalResult(
                     record=rec,
@@ -415,6 +471,10 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
                     semantic_score=sem,
                     lexical_score=lex,
                     graph_score=g_boost,
+                    freshness_score=freshness_score,
+                    trust_score=trust_score,
+                    is_stale=is_stale,
+                    age_days=age_days,
                     retriever_source=f"{rec.knowledge_layer}:hybrid",
                 )
             )

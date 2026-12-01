@@ -26,6 +26,91 @@ from gajahmada_ai.reasoning.contradictions import ContradictionDetector
 
 _PURE_MATH_RE = re.compile(r"^\s*(hitung|berapa|calculate|compute)?\s*[\d\s\+\-\*\/\(\)\.\^]+\??\s*$", re.IGNORECASE)
 _SMALLTALK_RE = re.compile(r"^\s*(halo|hai|hello|hi|selamat pagi|selamat malam|terima kasih|thanks?)\W*$", re.IGNORECASE)
+_BRACKET_CITE_RE = re.compile(r"\[([A-Za-z0-9_\-:.]{1,64})\]")
+_SOURCE_ID_CITE_RE = re.compile(r"\bsource_id=([A-Za-z0-9_\-:.]{1,64})\b")
+_URL_CITE_RE = re.compile(r"https?://[^\s)\]>'\"]+")
+
+
+def _looks_indonesian(text: str) -> bool:
+    tl = f" {(text or '').lower()} "
+    id_markers = (" apa ", " siapa ", " kapan ", " bagaimana ", " jelaskan ", " berapa ", " tidak ", " indonesia ")
+    return any(m in tl for m in id_markers)
+
+
+_GROUNDING_STOPWORDS = {
+    "apa", "apakah", "siapa", "kapan", "dimana", "di", "ke", "dari", "yang", "dan", "atau",
+    "pada", "tahun", "ini", "itu", "adalah", "dalam", "untuk", "dengan", "berapa", "berapakah",
+    "sebutkan", "jelaskan", "what", "who", "when", "where", "which", "the", "and", "for", "with",
+    "from", "into", "does", "did", "was", "were", "are", "how",
+}
+
+
+def _has_meaningful_query_overlap(query: str, content: str) -> bool:
+    q_toks = [
+        t for t in re.findall(r"[a-z0-9]+", (query or "").lower())
+        if len(t) >= 3 and t not in _GROUNDING_STOPWORDS
+    ]
+    if not q_toks:
+        return True
+    c_toks = set(re.findall(r"[a-z0-9]+", (content or "").lower()))
+    overlap = sum(1 for t in q_toks if t in c_toks)
+    if len(q_toks) <= 2:
+        return overlap >= 1
+    return (overlap / len(q_toks)) >= 0.30 or overlap >= 3
+
+
+def verify_citations_against_evidence(
+    text: str,
+    included_sources: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Validate all inline citations (`[1]`, `[source_id]`, `source_id=...`, and URLs)
+    against `included_sources`. Any ungrounded reference is flagged and stripped.
+    """
+    allowed_indices = {str(s.get("index")) for s in included_sources if s.get("index") is not None}
+    allowed_ids = {
+        str(val)
+        for s in included_sources
+        for val in (s.get("source_id"), s.get("record_id"))
+        if val
+    }
+    allowed_urls = {str(s["source_url"]).rstrip("/") for s in included_sources if s.get("source_url")}
+
+    valid_citations: List[str] = []
+    fabricated_citations: List[str] = []
+    cleaned = text or ""
+
+    for m in _BRACKET_CITE_RE.finditer(text or ""):
+        token = m.group(1).strip()
+        if token in allowed_indices or token in allowed_ids:
+            valid_citations.append(f"[{token}]")
+        else:
+            fabricated_citations.append(f"[{token}]")
+            cleaned = cleaned.replace(f"[{token}]", "")
+
+    for m in _SOURCE_ID_CITE_RE.finditer(text or ""):
+        sid = m.group(1).strip()
+        if sid in allowed_ids:
+            valid_citations.append(f"source_id={sid}")
+        else:
+            fabricated_citations.append(f"source_id={sid}")
+            cleaned = cleaned.replace(f"source_id={sid}", "[unverified-citation-removed]")
+
+    for m in _URL_CITE_RE.finditer(text or ""):
+        u = m.group(0).rstrip(".,;:")
+        if u.rstrip("/") in allowed_urls:
+            valid_citations.append(u)
+        else:
+            fabricated_citations.append(u)
+            cleaned = cleaned.replace(u, "[unverified-url-removed]")
+
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return {
+        "clean": len(fabricated_citations) == 0,
+        "valid_citations": sorted(set(valid_citations)),
+        "fabricated_citations": fabricated_citations,
+        "sanitized_text": cleaned,
+    }
 
 
 class HybridKnowledgeController(KnowledgeController):
@@ -41,6 +126,8 @@ class HybridKnowledgeController(KnowledgeController):
     ):
         self.retriever = retriever
         self.source_registry = source_registry or SourceRegistry()
+        if getattr(self.retriever, "source_registry", None) is None:
+            self.retriever.source_registry = self.source_registry
         self.config = config or HybridKnowledgeConfig()
         self.context_builder = context_builder or TokenBudgetContextBuilder(
             max_seq_len=max(256, self.config.max_context_tokens)
@@ -220,16 +307,109 @@ class GNNMKnowledgeAdapter:
             temperature=temperature,
         )
 
+        grounded_mode = bool(opts.get("grounded_mode", False))
+        min_grounded_score = float(opts.get("min_grounded_score", 0.34 if grounded_mode else 0.22))
+        verified_hits = [
+            h for h in hits if h.record.verification_status in ("VERIFIED", "INDEPENDENTLY_VERIFIED", "SOURCE_CORROBORATED")
+        ]
+        stale_hits = [h for h in hits if getattr(h, "is_stale", False)]
+        unverified_hits = [h for h in hits if h not in verified_hits]
+        conflicts = list(retrieval_pkg.get("conflicts") or [])
+        usable_verified = [
+            h for h in verified_hits
+            if h.score >= min_grounded_score
+            and not getattr(h, "is_stale", False)
+            and (not grounded_mode or _has_meaningful_query_overlap(question, h.record.content))
+        ]
+        insufficient_evidence = (len(hits) == 0) or (grounded_mode and len(usable_verified) == 0)
+
+        citation_check = verify_citations_against_evidence(gen_res.text or "", built.included_sources)
+        final_text = citation_check["sanitized_text"] if not citation_check["clean"] else (gen_res.text or "")
+
+        stale_warnings = [
+            f"Stale source '{h.record.source_id or h.record.record_id}' (age={round(getattr(h, 'age_days', 0.0), 1)}d)"
+            for h in stale_hits
+        ]
+        if grounded_mode and insufficient_evidence:
+            if _looks_indonesian(question):
+                final_text = (
+                    "Informasi terverifikasi tidak mencukupi untuk menjawab pertanyaan ini secara akurat "
+                    "dari sumber bukti yang tersedia."
+                )
+            else:
+                final_text = (
+                    "Insufficient verified evidence is available in the authorized knowledge base "
+                    "to establish a grounded answer."
+                )
+            citation_check = {
+                "clean": True,
+                "valid_citations": [],
+                "fabricated_citations": [],
+                "sanitized_text": final_text,
+            }
+            verification_status = "INSUFFICIENT_EVIDENCE"
+            grounded_ok = False
+        elif conflicts:
+            verification_status = "CONTRADICTED"
+            grounded_ok = False
+            conflict_note = (
+                f" [Contradiction detected across {len(conflicts)} evidence pair(s); "
+                "claims remain unverified pending human or primary source resolution.]"
+            )
+            if grounded_mode and conflict_note.strip() not in final_text:
+                final_text = (final_text + conflict_note).strip()
+        elif unverified_hits and not verified_hits:
+            verification_status = "UNVERIFIED"
+            grounded_ok = False
+            if grounded_mode:
+                final_text = (
+                    f"{final_text} [Note: retrieved sources are UNVERIFIED and not established as fact.]"
+                ).strip()
+        else:
+            verification_status = "VERIFIED" if verified_hits else "UNVERIFIED"
+            grounded_ok = bool(verified_hits) and citation_check["clean"]
+
+        if grounded_mode and stale_warnings and not insufficient_evidence:
+            final_text = f"{final_text} [Stale warning: {'; '.join(stale_warnings)}]".strip()
+
+        retrieval_quality = {
+            "retrieval_executed": retrieval_pkg["retrieval_executed"],
+            "retrieved_count": len(hits),
+            "verified_count": len(verified_hits),
+            "unverified_count": len(unverified_hits),
+            "stale_count": len(stale_hits),
+            "conflict_count": len(conflicts),
+            "top_score": round(hits[0].score, 4) if hits else 0.0,
+            "all_have_content_hash": all(bool(s.get("content_hash")) for s in built.included_sources),
+            "stale_warnings": stale_warnings,
+        }
+        generation_quality = {
+            "neural_used": gen_res.neural_used,
+            "grounded_mode": grounded_mode,
+            "grounded_ok": grounded_ok,
+            "insufficient_evidence": insufficient_evidence,
+            "verification_status": verification_status,
+            "valid_citations": citation_check["valid_citations"],
+            "fabricated_citations_detected": citation_check["fabricated_citations"],
+            "citation_integrity_clean": citation_check["clean"],
+        }
+
         return {
             "generation": gen_res,
-            "text": gen_res.text,
+            "text": final_text,
             "neural_used": gen_res.neural_used,
             "backend_name": gen_res.backend_name,
             "model_id": gen_res.model_id,
             "retrieval_executed": retrieval_pkg["retrieval_executed"],
             "sources": built.included_sources,
-            "conflicts": retrieval_pkg["conflicts"],
+            "conflicts": conflicts,
             "knowledge_layers_used": retrieval_pkg["knowledge_layers_used"],
             "token_budget": built.token_budget,
             "memory_compatible_records": retrieval_pkg["memory_compatible_records"],
+            "verification_status": verification_status,
+            "insufficient_evidence": insufficient_evidence,
+            "stale_warnings": stale_warnings,
+            "citation_verification": citation_check,
+            "retrieval_quality": retrieval_quality,
+            "generation_quality": generation_quality,
         }

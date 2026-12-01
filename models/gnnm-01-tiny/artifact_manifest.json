@@ -1,0 +1,17 @@
+{
+  "model_name": "GNNM-01-Tiny",
+  "training_status": "TRAINED_WITH_PROVENANCE",
+  "files": {
+    "README.md": "58f2424f7be53d9c59d556e5e8038393a3346732ded342fa0c77cf57b31603cc",
+    "config.json": "0342759bdfa2207a4b699aecce4b289af971a918d119adbd75d7ed8bba6cbeac",
+    "dataset_manifest.json": "732f6cf9c418f8695255d923af40d04066690b6ea3f9c6ed672d55d767a9fa28",
+    "metrics.json": "5a9630634600152fc98f43a1b7afcdab77e67d317255322df023f4ae6f755755",
+    "model.pt": "bb2290350229177878c50534d784e8b66091aab40b07ac1838347c613cbeb2ae",
+    "model.safetensors": "d26c8d10832a1568a39bfd21a1e3592c210d135c57f942743924504619581bbf",
+    "run_metadata.json": "4929119c21dc9f0e9af1339b0356504d5e8a418f5fbef8ac33c16ab1df094d17",
+    "tokenizer.json": "8637db8357b5f24f47942c23fbde010e3426ea7e912465cad944f4fab8361d60",
+    "trainer_state.pt": "580dfcd3daf05362fc582e2c9985f0416eab5a2e911ccd64263d77a5552be12c"
+  },
+  "git_commit": "0c255dbf121494e3bc0504ae2ce2a2abfce7aa7f",
+  "verified_at": "2026-12-01T19:39:22.134991+00:00"
+}

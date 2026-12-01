@@ -18,7 +18,7 @@ import json
 import os
 from typing import Any, Callable, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_300m_config
 from gajahmada_ai.gnnm.bumblecore.data_pipeline import validate_gnnm_tokenizer
@@ -121,6 +121,100 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
             gnnm_registry=rt.get("gnnm_registry"),
             neural_inference_active=bool(cap.get("neural_inference_active", False)),
         )
+
+    @router.get("/models/distributed")
+    def list_distributed_models(
+        language: Optional[str] = Query(default=None),
+        capability: Optional[str] = Query(default=None),
+        readiness_status: Optional[str] = Query(default=None),
+        min_context_length: Optional[int] = Query(default=None, ge=16),
+    ):
+        rt = get_runtime()
+        dreg = rt.get("distributed_models")
+        if dreg is None:
+            return {"count": 0, "models": [], "sovereign_policy": "NO_CENTRALIZED_PROVIDERS"}
+        items = dreg.discover_models(
+            language=language,
+            capability=capability,
+            readiness_status=readiness_status,
+            min_context_length=min_context_length,
+        )
+        return {
+            "count": len(items),
+            "sovereign_policy": "NO_CENTRALIZED_PROVIDERS",
+            "models": items,
+        }
+
+    @router.post("/models/distributed/advertise")
+    def advertise_distributed_model(payload: Dict[str, Any], request: Request):
+        rt = get_runtime()
+        rt["auth"].authenticate_request(request, required_capability="learning:approve")
+        dreg = rt.get("distributed_models")
+        if dreg is None:
+            raise HTTPException(status_code=503, detail="DistributedModelRegistry unavailable.")
+        from gajahmada_ai.neural.distributed_registry import DistributedModelDescriptor
+
+        try:
+            fields = {k: v for k, v in payload.items() if k in DistributedModelDescriptor.__dataclass_fields__}
+            if "node_identity" not in fields and rt.get("identity") is not None:
+                fields["node_identity"] = rt["identity"].node_id
+            desc = DistributedModelDescriptor(**fields)
+            sign_locally = bool(payload.get("sign_with_local_node", True))
+            return dreg.advertise_model(
+                desc,
+                signer_identity=rt.get("identity") if sign_locally else None,
+                verifier_identity=rt.get("identity"),
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @router.post("/models/distributed/discover")
+    def ingest_discovered_models(payload: Dict[str, Any], request: Request):
+        rt = get_runtime()
+        rt["auth"].authenticate_request(request, required_capability="learning:approve")
+        dreg = rt.get("distributed_models")
+        if dreg is None:
+            raise HTTPException(status_code=503, detail="DistributedModelRegistry unavailable.")
+        ads = payload.get("advertisements") or []
+        req_sig = bool(payload.get("require_signature", True))
+        return dreg.ingest_peer_advertisements(
+            ads,
+            verifier_identity=rt["identity"],
+            require_signature=req_sig,
+        )
+
+    @router.get("/gkds")
+    def platform_gkds_status():
+        from gajahmada_ai.gnnm.gkds.registry import GKDSRegistry
+        from gajahmada_ai.gnnm.gkds.standard import DEFAULT_GKDS_MIXTURE_WEIGHTS
+
+        gkds_reg = GKDSRegistry()
+        gkds_reg.seed_evaluated_catalog()
+        docs_dir = os.path.join(repo_root, "docs")
+        reports: Dict[str, Any] = {}
+        for key, fn in (
+            ("coverage", "dataset_coverage.json"),
+            ("quality", "dataset_quality_report.json"),
+            ("benchmark", "benchmark.json"),
+        ):
+            fp = os.path.join(docs_dir, fn)
+            if os.path.isfile(fp):
+                try:
+                    with open(fp, "r", encoding="utf-8") as f:
+                        reports[key] = json.load(f)
+                except Exception:
+                    reports[key] = None
+            else:
+                reports[key] = None
+        return {
+            "standard": "GKDS v2.8",
+            "experimental_mixture_weights": DEFAULT_GKDS_MIXTURE_WEIGHTS,
+            "registry_summary": gkds_reg.summary_report(),
+            "datasets": gkds_reg.list_datasets(),
+            "reports": reports,
+        }
 
     @router.get("/models/{family}")
     def get_model_family(family: str):
