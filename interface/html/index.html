@@ -1339,6 +1339,7 @@
           <button class="top-action-btn" id="btn-open-chain" title="Inspeksi, Verifikasi &amp; Tambang Blok Web3">⛓ WEB3
             LEDGER</button>
           <button class="top-action-btn" id="btn-set-api-key" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Masukkan Admin API Key (disimpan di session browser untuk operasi mutasi)">🔑 AUTH</button>
+          <button class="top-action-btn" id="btn-gip-wallet" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.12)" title="GIP-ID 1.0: Autentikasi Crypto Wallet (MetaMask SIWE) &amp; Kelola Node">🦊 WALLET</button>
         </div>
       </div>
 
@@ -2287,6 +2288,44 @@
           <button type="submit" class="prompt-send-btn" id="btn-modal-chat-send"
             style="padding:7px 18px;font-size:11px">TRANSMIT ↵</button>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: GIP-ID 1.0 CRYPTO WALLET AUTH & MULTI-NODE MANAGER -->
+  <div class="modal-backdrop" id="modal-gip-wallet" aria-hidden="true">
+    <div class="modal-window" style="max-width:680px">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="p-num teal">GIP-ID</span>
+          <span class="modal-title">CRYPTO WALLET AUTH &amp; NODE IDENTITY (SIWE EIP-4361)</span>
+        </div>
+        <button class="modal-close" data-close="modal-gip-wallet">&times;</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;font-size:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px;border:1px solid rgba(56,189,248,0.3);border-radius:8px;background:rgba(6,18,28,0.65)">
+          <div id="gip-modal-status" style="color:#cbd5e1">Belum terhubung ke wallet. Menggunakan SIWE off-chain (tanpa gas fee &amp; tanpa seed phrase).</div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="tiny-btn teal-btn" id="btn-gip-connect-metamask">🦊 CONNECT METAMASK</button>
+            <button type="button" class="tiny-btn" id="btn-gip-disconnect" style="display:none">DISCONNECT</button>
+          </div>
+        </div>
+        <div style="padding:10px;border:1px solid rgba(45,212,191,0.25);border-radius:8px;background:rgba(4,12,16,0.55);display:flex;flex-direction:column;gap:8px">
+          <div style="font-weight:700;color:#5eead4">Daftarkan Node ke Wallet (Independen Ed25519 Key)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px">
+            <input type="text" id="gip-reg-node-id" placeholder="node-id (misal: node-a1)" style="padding:6px 8px;background:#071117;border:1px solid rgba(45,212,191,0.35);border-radius:5px;color:#fff;font-family:'JetBrains Mono',monospace;font-size:11px" />
+            <input type="text" id="gip-reg-node-pub" placeholder="Ed25519 public key / node_id" style="padding:6px 8px;background:#071117;border:1px solid rgba(45,212,191,0.35);border-radius:5px;color:#fff;font-family:'JetBrains Mono',monospace;font-size:11px" />
+            <select id="gip-reg-node-role" style="padding:6px 8px;background:#071117;border:1px solid rgba(45,212,191,0.35);border-radius:5px;color:#5eead4;font-family:'JetBrains Mono',monospace;font-size:11px">
+              <option value="NODE_OWNER">NODE_OWNER</option>
+              <option value="NODE_OPERATOR">NODE_OPERATOR</option>
+              <option value="VALIDATOR">VALIDATOR</option>
+              <option value="CONTRIBUTOR">CONTRIBUTOR</option>
+              <option value="OBSERVER">OBSERVER</option>
+            </select>
+          </div>
+          <button type="button" class="tiny-btn teal-btn" id="btn-gip-register-node" style="align-self:flex-start">+ REGISTER NODE</button>
+        </div>
+        <div id="gip-modal-nodes" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto"></div>
       </div>
     </div>
   </div>

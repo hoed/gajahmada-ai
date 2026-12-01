@@ -460,7 +460,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div id="gip-wallet-status" style="font-size:12px;color:var(--txt-dim)">
           ${gipWallet ? `Connected Wallet: <b style="color:var(--cyan)">${esc(gipWallet)}</b>` : 'Not connected. Uses off-chain SIWE personal_sign (zero gas fee, no seed phrase).'}
         </div>
-        <div id="gip-nodes-list" style="font-size:11.5px;color:#cbd5e1"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;margin-top:8px">
+          <input class="obs-input" id="plt-gip-node-id" placeholder="node-id (e.g. node-a1)" />
+          <input class="obs-input" id="plt-gip-node-pub" placeholder="Ed25519 public key" />
+          <select class="obs-select" id="plt-gip-node-role">
+            <option value="NODE_OWNER">NODE_OWNER</option>
+            <option value="NODE_OPERATOR">NODE_OPERATOR</option>
+            <option value="VALIDATOR">VALIDATOR</option>
+            <option value="CONTRIBUTOR">CONTRIBUTOR</option>
+            <option value="OBSERVER">OBSERVER</option>
+          </select>
+          <button class="obs-btn" id="btn-plt-gip-register">+ REGISTER NODE</button>
+        </div>
+        <div id="gip-nodes-list" style="font-size:11.5px;color:#cbd5e1;margin-top:6px"></div>
       </div>`;
     document.getElementById('set-density').onchange = (e) => localStorage.setItem('gm_pref_density', e.target.value);
     const loadNodes = async (tok) => {
@@ -470,11 +482,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!res.ok) return;
         const d = await res.json();
         document.getElementById('gip-nodes-list').innerHTML = d.nodes?.length
-          ? `Owned Nodes (${d.count}): ` + d.nodes.map((n) => `<code>${esc(n.node_id)} [${esc(n.node_role)}/${esc(n.authorization_status)}]</code>`).join(' · ')
+          ? `Owned Nodes (${d.count}):<br/>` + d.nodes.map((n) => `<div style="margin-top:4px"><code>${esc(n.node_id)} [${esc(n.node_role)}/${esc(n.authorization_status)}]</code></div>`).join('')
           : 'No nodes registered to this wallet yet.';
       } catch {}
     };
     if (gipSession) loadNodes(gipSession);
+    document.getElementById('btn-plt-gip-register').onclick = async () => {
+      const tok = sessionStorage.getItem('gm_gip_id_session') || '';
+      const nid = document.getElementById('plt-gip-node-id').value.trim();
+      const pub = document.getElementById('plt-gip-node-pub').value.trim();
+      const role = document.getElementById('plt-gip-node-role').value;
+      if (!tok) { alert('Connect MetaMask first.'); return; }
+      if (!nid || !pub) { alert('Enter node_id and Ed25519 public key.'); return; }
+      const r = await fetch('/api/v2/gip-id/nodes/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-GIP-ID-Session': tok },
+        body: JSON.stringify({ node_id: nid, node_public_key: pub, node_role: role }),
+      });
+      if (!r.ok) { alert((await r.json()).detail || 'Registration failed'); return; }
+      document.getElementById('plt-gip-node-id').value = '';
+      document.getElementById('plt-gip-node-pub').value = '';
+      loadNodes(tok);
+    };
     document.getElementById('btn-gip-metamask').onclick = async () => {
       const st = document.getElementById('gip-wallet-status');
       if (!window.ethereum) {

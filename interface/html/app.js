@@ -42,6 +42,152 @@ document.addEventListener('DOMContentLoaded', () => {
     updateAuthBtnState();
   });
 
+  // GIP-ID 1.0 Crypto Wallet Auth & Multi-Node Manager (MetaMask SIWE EIP-4361)
+  function getGipSession() {
+    try { return (window.sessionStorage.getItem('gm_gip_id_session') || '').trim(); } catch { return ''; }
+  }
+  function getGipWallet() {
+    try { return (window.sessionStorage.getItem('gm_gip_id_wallet') || '').trim(); } catch { return ''; }
+  }
+  function updateGipWalletBtn() {
+    const btn = document.getElementById('btn-gip-wallet');
+    const disc = document.getElementById('btn-gip-disconnect');
+    const st = document.getElementById('gip-modal-status');
+    const w = getGipWallet();
+    if (btn) {
+      btn.textContent = w ? `🦊 ${w.slice(0, 6)}..${w.slice(-4)} ✓` : '🦊 WALLET';
+      btn.style.borderColor = w ? '#4ade80' : '#38bdf8';
+      btn.style.color = w ? '#bbf7d0' : '#bae6fd';
+    }
+    if (disc) disc.style.display = w ? 'inline-block' : 'none';
+    if (st) {
+      st.innerHTML = w
+        ? `Terhubung: <b style="color:#5eead4">${w}</b> (Off-chain SIWE · Zero gas fee)`
+        : 'Belum terhubung ke wallet. Menggunakan SIWE off-chain (tanpa gas fee &amp; tanpa seed phrase).';
+    }
+  }
+  async function loadGipNodesInModal() {
+    const box = document.getElementById('gip-modal-nodes');
+    const tok = getGipSession();
+    if (!box) return;
+    if (!tok) { box.innerHTML = ''; return; }
+    try {
+      const res = await fetch(`${API_URL}/api/v2/gip-id/nodes`, { headers: { 'X-GIP-ID-Session': tok } });
+      if (!res.ok) { box.innerHTML = '<div style="color:#fca5a5">Sesi wallet kedaluwarsa, silakan hubungkan ulang.</div>'; return; }
+      const data = await res.json();
+      const nodes = data.nodes || [];
+      if (!nodes.length) {
+        box.innerHTML = '<div style="color:#94a3b8">Belum ada node terdaftar pada wallet ini.</div>';
+        return;
+      }
+      box.innerHTML = nodes.map((n) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border:1px solid rgba(45,212,191,0.22);border-radius:6px;background:rgba(2,8,12,0.7)">
+          <div>
+            <b>${String(n.node_id).replace(/</g, '&lt;')}</b> · <span style="color:#5eead4">${String(n.node_role)}</span> · <span>${String(n.authorization_status)}</span>
+            <div style="font-size:10px;opacity:0.75">Ed25519 Pub: ${String(n.node_public_key).slice(0, 28)}...</div>
+          </div>
+          <div style="display:flex;gap:5px">
+            <button type="button" class="tiny-btn" data-gip-rotate="${String(n.node_id).replace(/"/g, '&quot;')}">ROTATE</button>
+            <button type="button" class="tiny-btn" data-gip-revoke="${String(n.node_id).replace(/"/g, '&quot;')}" style="border-color:#ef4444;color:#fca5a5">REVOKE</button>
+          </div>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-gip-rotate]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const nid = b.dataset.gipRotate;
+          const newKey = window.prompt(`Masukkan Ed25519 public key baru untuk ${nid}:`);
+          if (!newKey || !newKey.trim()) return;
+          const rr = await fetch(`${API_URL}/api/v2/gip-id/nodes/${encodeURIComponent(nid)}/rotate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-GIP-ID-Session': getGipSession() },
+            body: JSON.stringify({ new_node_public_key: newKey.trim() }),
+          });
+          if (rr.ok) { loadGipNodesInModal(); } else { alert((await rr.json()).detail || 'Gagal rotasi kunci'); }
+        });
+      });
+      box.querySelectorAll('[data-gip-revoke]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const nid = b.dataset.gipRevoke;
+          const reason = window.prompt(`Alasan pencabutan node ${nid}:`, 'Operator revocation');
+          if (!reason) return;
+          const rv = await fetch(`${API_URL}/api/v2/gip-id/nodes/${encodeURIComponent(nid)}/revoke`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-GIP-ID-Session': getGipSession() },
+            body: JSON.stringify({ reason }),
+          });
+          if (rv.ok) { loadGipNodesInModal(); } else { alert((await rv.json()).detail || 'Gagal mencabut node'); }
+        });
+      });
+    } catch { box.innerHTML = ''; }
+  }
+  updateGipWalletBtn();
+  document.getElementById('btn-gip-wallet')?.addEventListener('click', () => {
+    const m = document.getElementById('modal-gip-wallet');
+    if (m) {
+      m.classList.add('open');
+      m.setAttribute('aria-hidden', 'false');
+      updateGipWalletBtn();
+      loadGipNodesInModal();
+    }
+  });
+  document.getElementById('btn-gip-disconnect')?.addEventListener('click', () => {
+    try {
+      window.sessionStorage.removeItem('gm_gip_id_session');
+      window.sessionStorage.removeItem('gm_gip_id_wallet');
+    } catch {}
+    updateGipWalletBtn();
+    loadGipNodesInModal();
+  });
+  document.getElementById('btn-gip-connect-metamask')?.addEventListener('click', async () => {
+    const st = document.getElementById('gip-modal-status');
+    if (!window.ethereum) {
+      if (st) st.textContent = 'MetaMask / EIP-1193 provider tidak terdeteksi di browser ini.';
+      return;
+    }
+    try {
+      const [acct] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+      const chainId = parseInt(chainHex, 16) || 1;
+      const nRes = await (await fetch(`${API_URL}/api/v2/gip-id/nonce`)).json();
+      const domain = window.location.host || 'localhost';
+      const uri = window.location.origin || 'http://localhost';
+      const issuedAt = new Date().toISOString();
+      const siweMsg = `${domain} wants you to sign in with your Ethereum account:\n${acct}\n\nAuthenticate node ownership for GajahMada AI (GIP-ID 1.0)\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: ${nRes.nonce}\nIssued At: ${issuedAt}`;
+      const sig = await window.ethereum.request({ method: 'personal_sign', params: [siweMsg, acct] });
+      const vRes = await fetch(`${API_URL}/api/v2/gip-id/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: siweMsg, signature: sig, expected_domain: domain, expected_uri: uri, expected_chain_id: chainId }),
+      });
+      const vData = await vRes.json();
+      if (!vRes.ok) throw new Error(vData.detail || 'Verifikasi wallet gagal');
+      window.sessionStorage.setItem('gm_gip_id_session', vData.session_token);
+      window.sessionStorage.setItem('gm_gip_id_wallet', vData.wallet_address);
+      updateGipWalletBtn();
+      loadGipNodesInModal();
+    } catch (err) {
+      if (st) st.textContent = `Error wallet auth: ${err.message}`;
+    }
+  });
+  document.getElementById('btn-gip-register-node')?.addEventListener('click', async () => {
+    const tok = getGipSession();
+    const nid = document.getElementById('gip-reg-node-id')?.value.trim() || '';
+    const pub = document.getElementById('gip-reg-node-pub')?.value.trim() || '';
+    const role = document.getElementById('gip-reg-node-role')?.value || 'NODE_OWNER';
+    if (!tok) { alert('Hubungkan MetaMask terlebih dahulu.'); return; }
+    if (!nid || !pub) { alert('Isi node-id dan Ed25519 public key.'); return; }
+    const res = await fetch(`${API_URL}/api/v2/gip-id/nodes/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-GIP-ID-Session': tok },
+      body: JSON.stringify({ node_id: nid, node_public_key: pub, node_role: role }),
+    });
+    const d = await res.json();
+    if (!res.ok) { alert(d.detail || 'Gagal mendaftarkan node'); return; }
+    document.getElementById('gip-reg-node-id').value = '';
+    document.getElementById('gip-reg-node-pub').value = '';
+    loadGipNodesInModal();
+  });
+
   // Enforce GajahMada branding & logo in top-left corner even if HTML was cached
   document.title = 'GajahMada — Sovereign Decentralized Node';
   const elBrandBanner = document.getElementById('btn-brand-status') || document.querySelector('.gold-banner');
@@ -1566,11 +1712,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const tMax = daily.temperature_2m_max?.[0];
 
             if (tempC !== undefined) {
-              fetch(`${API_URL}/ai/ingest`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: `Pertanyaan: ${promptText} | Suhu di ${target.label}: ${tempC}°C (${cond}, kelembapan ${hum}%)` }),
-              }).then(() => refreshKnowledgeStats()).catch(() => {});
+              if (getAdminApiKey()) {
+                fetch(`${API_URL}/ai/ingest`, {
+                  method: 'POST',
+                  headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+                  body: JSON.stringify({ text: `Pertanyaan: ${promptText} | Suhu di ${target.label}: ${tempC}°C (${cond}, kelembapan ${hum}%)` }),
+                }).then(() => refreshKnowledgeStats()).catch(() => {});
+              }
 
               if (!wantsDetail) {
                 return (
@@ -1895,20 +2043,24 @@ document.addEventListener('DOMContentLoaded', () => {
     if (cmd === '/crawl') {
       const q = arg || 'Gajah Mada';
       try {
-        const res = await fetch(`${API_URL}/knowledge/crawl`, {
+        const res = await fetch(`${API_URL}/api/v2/awi/search`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: q, assimilate: true }),
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ query: q, max_results: 4 }),
         });
         const data = await res.json();
-        if (res.ok && data.formatted_response) {
-          appendChatMessage('ai', data.formatted_response, 0.04, null);
-          refreshKnowledgeStats();
+        const hits = data.results || [];
+        if (res.ok && hits.length) {
+          const summary = hits.map((h, i) => `${i + 1}. ${h.title} — ${h.snippet}`).join('\n');
+          appendChatMessage('ai', `[AWI Web Search: "${q}"]\n${summary}`, (data.latency_ms || 40) / 1000, null, {
+            intelligence_mode: 'WEB_SINGLE_SOURCE',
+            sources: hits.map((h) => ({ title: h.title, url: h.url, domain: h.domain, source_type: h.is_official ? 'Official' : 'Web' })),
+          });
         } else {
-          appendChatMessage('ai', `[Internet Crawler] Tidak ditemukan hasil untuk "${q}".`, 0.01, null);
+          appendChatMessage('ai', `[AWI Web Search] Tidak ditemukan hasil terverifikasi untuk "${q}".`, 0.01, null);
         }
       } catch {
-        appendChatMessage('ai', `[Internet Crawler] Tidak dapat menjangkau sumber eksternal untuk "${q}".`, 0.01, null);
+        appendChatMessage('ai', `[AWI Web Search] Tidak dapat menjangkau sumber eksternal untuk "${q}".`, 0.01, null);
       }
       return true;
     }
