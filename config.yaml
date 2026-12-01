@@ -10,3 +10,10 @@ network:
 ai:
   model_path: "./models/gnnm-01-tiny"
   embedding_model: "all-MiniLM-L6-v2"
+
+# Peer Consent Protocol (Consent-First: default allow_refuge=false rejects all guest migrations unless explicitly enabled)
+survival:
+  allow_refuge: false
+  max_guest_models: 2
+  resource_limit_percent: 30
+  jurisdiction: "ID"

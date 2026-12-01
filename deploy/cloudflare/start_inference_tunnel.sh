@@ -100,7 +100,7 @@ for i in $(seq 1 120); do
     fi
     HEALTH_JSON="$(curl -sf "http://127.0.0.1:$INFERENCE_PORT/health" 2>/dev/null || true)"
     if [ -n "$HEALTH_JSON" ]; then
-        READY_STATE="$(printf '%s' "$HEALTH_JSON" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print("OK" if (d.get("auth_configured") and d.get("model_loaded")) else f"NOT_READY:{d.get(\"load_status\")}:{d.get(\"load_error\")}")' 2>/dev/null || true)"
+        READY_STATE="$(printf '%s' "$HEALTH_JSON" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); print("OK" if (d.get("auth_configured") and d.get("model_loaded")) else "NOT_READY:%s:%s" % (d.get("load_status"), d.get("load_error")))' 2>/dev/null || true)"
         if [ "$READY_STATE" = "OK" ]; then
             info "✅ Inference server siap (auth aktif & model termuat)!"
             break

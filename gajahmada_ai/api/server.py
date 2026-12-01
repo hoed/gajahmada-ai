@@ -18,8 +18,12 @@ from gajahmada_ai.agents.scheduler import AutonomousTaskScheduler
 from gajahmada_ai.api.http_utils import resolve_client_ip
 from gajahmada_ai.api.observatory_routes import create_observatory_router
 from gajahmada_ai.api.platform_routes import create_platform_router
+from gajahmada_ai.api.survival_routes import create_survival_router
 from gajahmada_ai.api.v2_routes import create_v2_router
 from gajahmada_ai.blockchain.chain import AIBlockchain, Block, LedgerEventType
+from gajahmada_ai.blockchain.contribution import ContributionTracker
+from gajahmada_ai.blockchain.credit_ledger import CreditLedger
+from gajahmada_ai.blockchain.intelligence_ledger import IntelligenceLedger
 from gajahmada_ai.cognition.reasoning import CognitiveReasoningPipeline
 from gajahmada_ai.core.engine import AIModelEngine
 from gajahmada_ai.knowledge.indonesia_corpus import get_indonesia_knowledge_corpus
@@ -43,6 +47,7 @@ from gajahmada_ai.learning.experiments import LearningExperimentManager
 from gajahmada_ai.learning.learning_events import LearningEventTracker
 from gajahmada_ai.learning.model_registry import GNNMModelRegistry
 from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
+from gajahmada_ai.memory.distributed import DistributedMemoryReplicator
 from gajahmada_ai.memory.manager import MemoryManager
 from gajahmada_ai.memory.models import MemoryType, VerificationStatus, VisibilityPolicy
 from gajahmada_ai.network.discovery import PeerDiscoveryRegistry
@@ -50,6 +55,16 @@ from gajahmada_ai.network.federation import FederationRegistry
 from gajahmada_ai.network.p2p import P2PNetwork
 from gajahmada_ai.network.protocol import GIPMessage, GIPMessageType, GIPProtocolValidator
 from gajahmada_ai.network.synchronization import KnowledgeSynchronizer
+from gajahmada_ai.network.transport import AuthenticatedHTTPTransport
+from gajahmada_ai.survival import (
+    HumanApprovalGateway,
+    NodeScout,
+    PeerConsentConfig,
+    SelfMonitor,
+    SurvivalAgent,
+    SurvivalMemory,
+    ThreatDetector,
+)
 from gajahmada_ai.security.audit import SecurityAuditLogger
 from gajahmada_ai.security.logging import CentralizedSecurityLogger, sanitize_exception, sanitize_text
 from gajahmada_ai.security.auth import AuthManager
@@ -156,6 +171,12 @@ gnnm_knowledge_adapter: Optional[GNNMKnowledgeAdapter] = None
 gnnm_model_registry: Optional[GNNMModelRegistry] = None
 training_pipeline: Optional[KnowledgeToModelPipeline] = None
 learning_event_tracker: Optional[LearningEventTracker] = None
+intelligence_ledger: Optional[IntelligenceLedger] = None
+contribution_tracker: Optional[ContributionTracker] = None
+credit_ledger: Optional[CreditLedger] = None
+distributed_memory: Optional[DistributedMemoryReplicator] = None
+survival_agent: Optional[SurvivalAgent] = None
+survival_memory: Optional[SurvivalMemory] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -206,6 +227,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, training_pipeline, learning_event_tracker
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -417,6 +439,64 @@ def ensure_initialized():
             learning_event_tracker=learning_event_tracker,
         )
 
+    if intelligence_ledger is None:
+        intelligence_ledger = IntelligenceLedger(blockchain=blockchain, identity=identity)
+
+    if contribution_tracker is None:
+        contribution_tracker = ContributionTracker(db_path=os.path.join(storage_dir, "poi_contributions.db"))
+
+    if credit_ledger is None:
+        credit_ledger = CreditLedger(ledger=intelligence_ledger, contribution_tracker=contribution_tracker)
+
+    if distributed_memory is None:
+        distributed_memory = DistributedMemoryReplicator(local_memory=memory_manager, identity=identity)
+
+    if survival_agent is None:
+        consent_cfg = PeerConsentConfig.from_dict(runtime_config.get("survival"))
+        threat_det = ThreatDetector(ledger=intelligence_ledger)
+        gip_transport = AuthenticatedHTTPTransport(allow_local=not IS_VERCEL)
+        self_mon = SelfMonitor(
+            identity=identity,
+            threat_detector=threat_det,
+            ledger=intelligence_ledger,
+            discovery=peer_discovery,
+            transport=gip_transport,
+        )
+        scout = NodeScout(
+            discovery=peer_discovery,
+            ledger=intelligence_ledger,
+            local_consent=consent_cfg,
+        )
+        approval_gw = HumanApprovalGateway(
+            ledger=intelligence_ledger,
+            webhook_url=os.environ.get("GAJAHMADA_SURVIVAL_WEBHOOK_URL"),
+            log_fn=lambda lvl, msg: record_log("survival.gateway", lvl, msg, event="survival.approval_alert"),
+        )
+        survival_agent = SurvivalAgent(
+            identity=identity,
+            ledger=intelligence_ledger,
+            monitor=self_mon,
+            scout=scout,
+            approval_gateway=approval_gw,
+            distributed_memory=distributed_memory,
+            transport=gip_transport,
+            memory_manager=memory_manager,
+            retriever=hybrid_retriever,
+        )
+        record_log(
+            "survival.agent",
+            "OK",
+            f"SurvivalAgent active (allow_refuge={consent_cfg.allow_refuge}, max_nodes={SurvivalAgent.HARD_LIMITS['max_nodes']})",
+            event="survival.initialized",
+        )
+
+    if survival_memory is None:
+        survival_memory = SurvivalMemory(
+            memory_manager=memory_manager,
+            ledger=intelligence_ledger,
+            node_id=identity.node_id if identity else "local",
+        )
+
     if supabase_store is None:
         supabase_store = SupabaseKnowledgeStore()
         if supabase_store.configured:
@@ -459,12 +539,19 @@ def get_runtime_context() -> Dict[str, Any]:
         "gnnm_registry": gnnm_model_registry,
         "training_pipeline": training_pipeline,
         "learning_events": learning_event_tracker,
+        "intelligence_ledger": intelligence_ledger,
+        "contribution_tracker": contribution_tracker,
+        "credit_ledger": credit_ledger,
+        "distributed_memory": distributed_memory,
+        "survival_agent": survival_agent,
+        "survival_memory": survival_memory,
     }
 
 
 app.include_router(create_v2_router(get_runtime_context))
 app.include_router(create_observatory_router(get_runtime_context))
 app.include_router(create_platform_router(get_runtime_context, _ROOT))
+app.include_router(create_survival_router(get_runtime_context))
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────

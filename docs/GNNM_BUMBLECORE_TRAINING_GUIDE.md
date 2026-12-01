@@ -60,7 +60,7 @@ bash scripts/train_bumblecore_300m_gpu.sh
 ```
 
 ### 4C. Google Colab GPU Notebook (Google Drive Persistence + Incremental `--resume auto`)
-Open [notebooks/train_bumblecore_300m_colab.ipynb](file:///home/hoed/gajahmada/notebooks/train_bumblecore_300m_colab.ipynb) in Google Colab (`Runtime → Change runtime type → GPU`). The notebook curates Wikipedia ID+EN (`CC-BY-SA-4.0`) on local `/content` SSD, persists checkpoints to Google Drive every 5 steps (`--save-every 5`), resumes seamlessly across sessions (`EXACT_STATE_RESTORED`), verifies Safetensors parity, and publishes to `Hoedhud/GNNM_bumblecore_300m`.
+Open [notebooks/train_bumblecore_300m_colab.ipynb](../notebooks/train_bumblecore_300m_colab.ipynb) in Google Colab (`Runtime → Change runtime type → GPU`). The notebook curates Wikipedia ID+EN (`CC-BY-SA-4.0`) on local `/content` SSD, persists checkpoints to Google Drive every 5 steps (`--save-every 5`), resumes seamlessly across sessions (`EXACT_STATE_RESTORED`), verifies Safetensors parity, and publishes to `Hoedhud/GNNM_bumblecore_300m`.
 
 ## 5. Fail-Closed Hugging Face Verification & Release CLI
 ```bash

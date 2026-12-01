@@ -1,29 +1,32 @@
 # GajahMada AI — Engineering Roadmap (`docs/ROADMAP.md`)
 
-This document tracks **implemented capabilities** versus **ongoing and future work** so contributors and reviewers have an accurate picture of project maturity.
+This document tracks **implemented capabilities** versus **gated and future milestones** across the GajahMada AI codebase. For the dedicated Survival Intelligence & Proof-of-Intelligence (PoI) specification, see [docs/SURVIVAL_ROADMAP.md](SURVIVAL_ROADMAP.md).
 
 ---
 
-## 1. Implemented & Tested Today (`v2.6.0`)
+## 1. Implemented & Tested Today (`v2.6.0` — 265 Automated Tests Passing)
 
 | Area | Implemented Scope | Current Maturity |
 | :--- | :--- | :---: |
-| **Core Control Plane & Security** | FastAPI v1/v2 + Observatory routes, `AuthManager` RBAC, 9-scope `AccessContext` memory isolation, DNS/IPv6-aware SSRF & redirect protection, sliding-window rate limiter, Ed25519 `NodeIdentity`, & local signed event ledger. | **Operational** |
-| **Hybrid Retrieval & Memory** | SQLite WAL document chunk ingestion, `SourceRegistry` SHA-256 lineage, BM25 + optional local `faiss-cpu` (`FaissLocalProvider`) / pure-Python fallback, 252 offline reference facts, & 5-tier SQLite memory. | **Operational** |
-| **GNNM Transformer & Small CPU Checkpoints** | Custom PyTorch Decoder-Only Transformer (`RMSNorm + RoPE + GQA + SwiGLU`), heap-indexed Byte-Level BPE (`GNNMBPETokenizer`), & local CPU reference runs (`GNNM-01-Tiny` 918K, `GNNM-01-12M` 11.24M). | **Operational (Research Scale)** |
-| **HF Dataset Governance & Mixer** | 13-module `gajahmada_ai/gnnm/data/huggingface/` pipeline: Hub inspection, HTTP `Range` streaming, 6-tier license validation, 9-state SQLite WAL registry, quality/SimHash dedup, BPE token counter, & weighted mixer (`configs/bumblecore_dataset_mix.yaml`). | **Operational** |
-| **BumbleCore 300M Training & Export Pipeline** | `303,350,784`-parameter config, bounded-memory streaming pretraining + 4-format SFT (`--init-from`), periodic checkpointing, 7-dim exact resume, Safetensors parity export, & Colab GPU workflow. Initial 60-step (`3.93M`-token, `val_loss = 8.79296`) checkpoint published at [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m). | **Experimental (Early Training)** |
-| **GIP/2.0 Peer Messaging** | Ed25519-signed point-to-point HTTPS envelopes with SQLite WAL nonce replay protection, explicit peer trust states (`PENDING` → `TRUSTED` / `REVOKED`), and multi-attestation knowledge promotion. | **Prototype (HTTPS Transport)** |
+| **Core Control Plane & Security** | FastAPI v1/v2 + Observatory/Platform/Survival routes, `AuthManager` RBAC, 9-scope `AccessContext` isolation, centralized log redaction (`security/logging.py`) with Operator & Admin Secure Debug views, DNS/IPv6/`OSError`-resilient SSRF guard, sliding-window rate limiter, Ed25519 `NodeIdentity`, & signed `AIBlockchain` event ledger. | **Operational** |
+| **Conversational Intelligence** | 10-intent response-strategy router (`conversation/intents.py`), actor/session-isolated dialogue memory with follow-up pronoun/`-nya` resolution, heuristic native output quality gate (`quality.py`), natural-prose `ResponseComposer` with collapsible sources, `fka/prompts.chat` instruction pool (`sft_ready: false`), & curated bilingual SFT seed (`curated_sft_seed.jsonl`). | **Operational** |
+| **Hybrid Retrieval & Quorum Memory** | SQLite WAL chunk ingestion, `SourceRegistry` SHA-256 lineage, BM25 + optional local `faiss-cpu` / pure-Python fallback, 252 offline reference facts, 5-tier SQLite `MemoryManager`, quorum `DistributedMemoryReplicator` (`min_quorum = 3`, signed LWW), & optional `COLLECTIVE`-scoped Supabase pgvector. | **Operational** |
+| **Survival Intelligence & PoI Economy (Phases 1–4)** | Deterministic `SelfMonitor` & `ThreatDetector`, `AES-256-GCM + Ed25519` `StateSerializer` (`< 50 MB`), opt-in `NodeScout` (`allow_refuge`), `SurvivalAgent` with immutable `HARD_LIMITS` & `hard`/`soft` owner kill switch, `HumanApprovalGateway` (`300s` safe-stay timeout), `IntelligenceLedger`, & deterministic PoI `ContributionTracker` + `CreditLedger`. | **Operational (Deterministic)** |
+| **GNNM Transformer, Native Inference & Gateway** | Custom PyTorch Decoder-Only Transformer (`RMSNorm + RoPE + GQA + SwiGLU`), 32K Byte-Level BPE (`GNNMBPETokenizer`), local CPU reference checkpoints (`GNNM-01-Tiny` 918K, `GNNM-01-12M` 11.24M), standalone authenticated Inference Server (`Dockerfile.inference`), & Vercel `RemoteBumbleCoreGatewayBackend` with auto-fallback/auto-reconnect. | **Operational (Runtime & Small Scale)** |
+| **HF Dataset Governance & BumbleCore 300M Pipeline** | 13-module `gnnm/data/huggingface/` governance/dedup/mixer stack, streaming pretraining + 4-format SFT (`--init-from`), 7-dim resume, & Safetensors parity export. Initial 60-step (`3,932,160`-token, `val_loss = 8.79296`) experimental checkpoint published at [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m). | **Experimental (Early Training)** |
+| **GIP/2.0 Peer Messaging** | Ed25519-signed point-to-point HTTPS envelopes with SQLite WAL nonce replay protection, explicit peer trust states (`PENDING` → `TRUSTED` / `REVOKED`), and multi-organization knowledge promotion. | **Prototype (HTTPS Transport)** |
 
 ---
 
-## 2. In Progress & Future Milestones (Not Yet Completed)
+## 2. Gated & Future Milestones (Not Yet Completed)
 
 1. **Full-Budget `GNNM-BumbleCore-300M` Convergence (External GPU Compute):**
-   - Scale curated 5-domain Hugging Face corpora (`Indonesian`, `Multilingual`, `Reasoning`, `Knowledge`, `Programming`) and run multi-GPU (`A100` / `H100`) pretraining from the initial 50-step checkpoint toward the `3,276,800,000`-token budget, followed by full SFT and held-out benchmark evaluation.
-2. **Quantized Local CPU Serving (`ONNX` / `GGUF`):**
-   - Add turnkey quantized export and automatic single-command download of converged `BumbleCore` weights so local installations have out-of-the-box neural generation without manual checkpoint staging.
-3. **Larger Model Families (`OPTICORE` / `TITANFORGE`):**
-   - Currently implemented **solely as analytical parameter and VRAM/FLOPs estimators** (`gajahmada_ai/gnnm/resource_estimator.py`). Actual multi-billion-parameter training requires dedicated multi-node GPU clusters and is not scheduled until `BumbleCore 300M` reaches full convergence.
-4. **WAN Peer Transport & Replicated Consensus:**
-   - Replace point-to-point HTTPS peer calls with NAT-traversing `libp2p` transport and established BFT state replication if multi-operator federation moves beyond single-cluster deployments.
+   - Scale curated 5-domain Hugging Face corpora (`Indonesian`, `Multilingual`, `Reasoning`, `Knowledge`, `Programming`) and run external GPU (`A100` / `H100` / Colab) pretraining from the 60-step checkpoint toward the `3,280,000,000`-token budget, followed by full bilingual SFT and held-out benchmark evaluation.
+2. **Phase 5 Learned Survival & Neural Threat Forecasting (`gajahmada_ai/survival/memory.py`):**
+   - `AGENT`-scoped episode storage, deterministic recurring-pattern detection, and whitelist-bounded (`<= 24h`) owner-validated goal proposals are active today, while **neural threat prediction remains explicitly locked (`PREREQUISITE_NOT_MET_3_28B_TOKENS`)** until Milestone 1 (`3.28B` tokens) is completed.
+3. **Quantized Local CPU Serving (`ONNX` / `GGUF`):**
+   - Add turnkey quantized export of converged `BumbleCore` checkpoints so low-RAM CPU hosts can run fast local neural generation without multi-GB fp32 overhead.
+4. **Larger Model Families (`OPTICORE` / `TITANFORGE`):**
+   - Currently implemented **solely as analytical parameter and VRAM/FLOPs estimators** (`gajahmada_ai/gnnm/resource_estimator.py`); zero trained weights exist and no training is scheduled prior to `BumbleCore 300M` convergence.
+5. **WAN Peer Transport & BFT Replicated Consensus:**
+   - Upgrade point-to-point HTTPS GIP/2.0 transport to NAT-traversing `libp2p` (QUIC/Noise) and BFT state consensus when multi-organization deployments move beyond trusted HTTPS peer topologies.

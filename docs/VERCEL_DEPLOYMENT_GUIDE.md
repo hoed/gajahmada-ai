@@ -1,42 +1,46 @@
 # GajahMada AI — Vercel Free Deployment Guide
 
 > **Architectural Separation Principle:**
-> **Vercel Free** deploys the lightweight GajahMada AI web application, Brain Observatory, Hybrid Knowledge UI, Model Registry, Model Factory metadata, and Nexus Prime control plane.
-> **Large-scale GNNM model training (including TITANFORGE 70B) and FAISS CPU native binaries** are intentionally separated for local or external GPU infrastructure and are **never** executed inside Vercel Functions.
+> **Vercel Free** deploys the lightweight GajahMada AI Control Plane, Conversational UI, Brain Observatory (desktop & mobile responsive), Hybrid Knowledge & Scoped Memory API, Survival & PoI status endpoints, and Model Factory analytical estimators (`< 50 MB` Python bundle).
+> **PyTorch neural execution (`GNNM-BumbleCore-300M`), GPU training, and FAISS CPU native binaries** run on dedicated local/GPU/Docker infrastructure (`Dockerfile.inference`) and connect optionally over authenticated HTTPS via `RemoteBumbleCoreGatewayBackend`.
 
 ---
 
-## 1. Vercel Plan & Limitation Notice
-- **Vercel Hobby (Free)** is intended strictly for **personal and non-commercial use**. If GajahMada AI is operated as a commercial service, upgrade to a compliant Vercel plan or deploy on dedicated infrastructure.
+## 1. Vercel Plan & Serverless Constraints
+- **Vercel Hobby (Free)** is intended for personal and non-commercial deployments; upgrade or self-host for commercial workloads.
 - **Serverless Constraints Respected:**
-  - Lambda size kept under 50 MB (`requirements.txt` contains only lightweight pure-Python/FastAPI packages — no `torch`, `faiss-cpu`, or `llama-cpp-python`; `vercel.json` bundles `configs/bumblecore_300m.yaml` for live Gate A & Gate B validation).
-  - No permanent background workers, no persistent TCP/P2P daemons, no persistent WebSocket servers.
-  - Filesystem writes inside `/tmp` are **ephemeral** and do not persist across serverless cold starts.
+  - Lambda size kept well under `50 MB` (`requirements.txt` and `requirements-vercel.txt` exclude `torch`, `faiss-cpu`, and `llama-cpp-python`).
+  - Fast cold-start initialization (`skip_contradiction_scan=True` during trusted bootstrap seeding and DNS `OSError`-resilient gateway probing complete cold starts in `~1.4–2.5s`, well below the 10-second serverless timeout).
+  - Filesystem writes inside `/tmp` are **ephemeral** unless optional external Supabase (`pgvector`) is configured.
 
 ---
 
-## 2. Zero-Dependency Deployment Steps
+## 2. Deployment Steps
 
 1. **Connect Repository:** Import `https://github.com/hoed/gajahmada-ai` in the Vercel Dashboard.
 2. **Framework Preset:** `Other` (configured automatically via `vercel.json`).
-3. **Build Command:** None required (zero-build HTML5/CSS3/ES2022 frontend + `@vercel/python` `main.py` entry point + `@vercel/static` for `sitemap.xml` and `robots.txt`).
-4. **Required Paid Infrastructure:** **None** (no Docker, no VPS, no GPU cluster, no commercial AI API keys).
+3. **Build Command:** None required (`@vercel/python` `main.py` entry point + `@vercel/static` for `sitemap.xml` and `robots.txt`).
+4. **Required Paid Infrastructure:** **None** — runs standalone with Symbolic Reasoning, Conversational Routing, and Offline Reference Facts even when no external database or inference node is attached.
 
 ---
 
-## 3. Optional Environment Variables
+## 3. Environment Variables (Server-Side Only)
 
 | Variable | Required? | Purpose |
 | :--- | :---: | :--- |
-| `VERCEL` | Auto (`1`) | Enables serverless mode, disables FAISS/PyTorch execution, activates storage persistence banner. |
-| `GAJAHMADA_ADMIN_KEY` | Recommended | Protects operator/admin mutating endpoints & full reasoning trace inspection. |
-| `GAJAHMADA_ALLOWED_ORIGINS` | Optional | Comma-separated CORS allowlist (defaults to `localhost:8000` + `https://gajahmada.vercel.app`). |
-| `SUPABASE_URL` / `SUPABASE_KEY` | Optional | Enables optional persistent pgvector storage (otherwise app runs with browser `localStorage`/`IndexedDB` + clear ephemeral warning). |
+| `VERCEL` | Auto (`1`) | Enables serverless `/tmp` storage paths, disables local PyTorch/FAISS loading, and enforces strict external-only SSRF checks. |
+| `GAJAHMADA_ADMIN_API_KEY` | Recommended | Protects admin/operator endpoints (`/node/logs/debug`, `/api/v2/survival/{approve,abort,shutdown}`, `/ai/ingest`, `/node/config`). |
+| `GAJAHMADA_INFERENCE_URL` | Optional | HTTPS URL of your remote `BumbleCore` Inference Node (e.g., Cloudflare Tunnel or Docker GPU server). |
+| `GAJAHMADA_INFERENCE_KEY` | Optional | Shared secret (`>= 24` chars) authenticating Vercel to the remote `BumbleCore` Inference Node (never exposed to browsers or logs). |
+| `GAJAHMADA_INFERENCE_MODE` | Optional | `NATIVE_WITH_KNOWLEDGE` (default hybrid + auto-fallback), `NATIVE_ONLY`, or `EXTERNAL_PROVIDER_DISABLED`. |
+| `SUPABASE_URL` | Optional | Project URL for persistent PostgreSQL + `pgvector` collective knowledge & ledger sync (automatically redacted from public logs and `/health`). |
+| `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` | Optional | Server-side Supabase API key (`SUPABASE_SERVICE_ROLE_KEY` also supported; never exposed to client code). |
+| `GAJAHMADA_ALLOWED_ORIGINS` | Optional | Comma-separated CORS allowlist (defaults to `localhost:8000`, `127.0.0.1:8000`, `https://gajahmada.vercel.app`). |
 | `GAJAHMADA_SSE_PER_IP` / `GAJAHMADA_SSE_MAX` | Optional | Caps concurrent Observatory SSE connections (default: `3` per IP, `50` global). |
 
 ---
 
-## 4. Runtime Behavior on Vercel Free
-- **Native Model Inference:** Displays `NATIVE MODEL INFERENCE: UNAVAILABLE IN CURRENT RUNTIME` unless a compatible local/external runtime loads verified weights. Symbolic reasoning, Hybrid Knowledge, and curated offline facts remain 100% active.
-- **FAISS CPU:** Gracefully reports `INCOMPATIBLE_RUNTIME` on Vercel Free while remaining preserved (`ACTIVE` / `AVAILABLE_LOCALLY`) for local development and server environments via `requirements-local.txt`.
-- **Model Factory, BumbleCore 300M (Release 2.6) & TITANFORGE 70B:** Architecture editor, analytical parameter calculator, theoretical GPU/VRAM resource estimator, and `/api/v2/platform/bumblecore` evidence-based Release Gates A–G + `actual_telemetry` run live on Vercel Free with zero GPUs (honestly reporting `PRETRAINING_STATUS = NOT_STARTED`); training execution remains explicitly `DISABLED_ON_VERCEL_FREE`.
+## 4. Runtime Behavior & Auto-Fallback on Vercel
+- **Remote BumbleCore Gateway & Circuit Breaker:** When `GAJAHMADA_INFERENCE_URL` and `GAJAHMADA_INFERENCE_KEY` are configured and reachable, Vercel forwards generation to `BumbleCore` and gates output quality via `assess_generation_quality()`. If the local PC/tunnel goes offline or DNS fails, `RemoteBumbleCoreGatewayBackend` trips a 30-second circuit breaker (`_mark_offline()`), automatically falling back to Knowledge/RAG without throwing `500` errors, and lazily reconnects (`maybe_reconnect()`) once the node returns.
+- **Centralized Log Redaction:** Operator logs (`GET /node/logs`) strip `SUPABASE_URL`, tokens, headers, and filesystem paths; Admin Secure Debug logs (`GET /node/logs/debug`) require `GAJAHMADA_ADMIN_API_KEY` and record an audit trail.
+- **Model Factory & Analytical Presets:** `BumbleCore 300M` release gates and `OPTICORE` / `TITANFORGE` parameter/VRAM calculators run analytically on Vercel Free; PyTorch training remains explicitly disabled in serverless mode.

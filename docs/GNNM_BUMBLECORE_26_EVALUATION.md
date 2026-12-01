@@ -1,6 +1,6 @@
 # GajahMada GNNM BumbleCore 300M — Evaluation Framework (Release 2.6)
 
-Implemented in [evaluation.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bumblecore/evaluation.py) (`bumblecore-eval-v2.6`).
+Implemented in [evaluation.py](../gajahmada_ai/gnnm/bumblecore/evaluation.py) (`bumblecore-eval-v2.6`).
 
 ## 1. Three Strictly Separated Evaluation Levels
 1. **Level A — Functional & Unit Checks (`functional`):** Structural & deterministic execution checks.
@@ -17,4 +17,4 @@ Implemented in [evaluation.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bum
 - Empty held-out benchmarks immediately return `status: "EMPTY_BENCHMARK_FAILED"` (never fake `0.0` or `1.0`).
 - Every evaluation report records `model_identity`, `actual_parameters`, `checkpoint_sha256`, `tokenizer_sha256`, `benchmark_dataset_sha256`, `training_leakage_check`, `dataset_identity`, `dataset_version`, `benchmark_version`, `seed`, `actual_sample_count`, `metric_definitions`, `levels`, and `failure_cases`.
 - Unexecuted dimensions are explicitly labeled `NOT_EXECUTED`.
-- `verify_evaluation_evidence()` in [gate_evidence.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bumblecore/gate_evidence.py) requires `status == "COMPLETED"`, `training_leakage_check.clean == True`, valid `benchmark_dataset_sha256`, minimum overall & safety scores, and a `checkpoint_sha256` matching a verified non-smoke 300M checkpoint.
+- `verify_evaluation_evidence()` in [gate_evidence.py](../gajahmada_ai/gnnm/bumblecore/gate_evidence.py) requires `status == "COMPLETED"`, `training_leakage_check.clean == True`, valid `benchmark_dataset_sha256`, minimum overall & safety scores, and a `checkpoint_sha256` matching a verified non-smoke 300M checkpoint.

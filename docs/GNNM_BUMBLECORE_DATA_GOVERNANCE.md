@@ -1,6 +1,6 @@
 # GajahMada GNNM BumbleCore 300M — Data Governance Specification (Release 2.6)
 
-Implemented in [dataset_governance.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bumblecore/dataset_governance.py) and [streaming_loader.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bumblecore/streaming_loader.py).
+Implemented in [dataset_governance.py](../gajahmada_ai/gnnm/bumblecore/dataset_governance.py) and [streaming_loader.py](../gajahmada_ai/gnnm/bumblecore/streaming_loader.py).
 
 ## 1. Strict Dataset Separation
 - **Smoke-Test Data:** Built-in seed corpus is permitted **strictly** for unit tests, architecture tests, `--smoke` runs, and pipeline validation. Full pretraining and full SFT **refuse** to execute without an approved external dataset + verified manifest (`DATASET_GOVERNANCE_FAILED`).

@@ -449,9 +449,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function loadOverviewAndBrain() {
     try {
-      const [ov, br] = await Promise.all([
+      const [ov, br, sv] = await Promise.all([
         fetchJson('/api/v2/observatory/overview'),
         fetchJson('/api/v2/observatory/brain'),
+        fetchJson('/api/v2/survival/status').catch(() => null),
       ]);
       setOnlineState(true);
       document.getElementById('obs-node-subtitle').textContent = `NODE ${ov.node_id.slice(0, 14)}... · ROLE: ${ov.actor_role.toUpperCase()}`;
@@ -459,6 +460,45 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('txt-active-model').textContent = m.neural_inference_active
         ? `${m.model_id} (${m.backend})`
         : `INACTIVE (${m.registry_active_version || 'NO WEIGHTS'})`;
+
+      if (sv) {
+        const svTxt = document.getElementById('txt-survival-state');
+        const svPill = document.getElementById('pill-survival');
+        const svBanner = document.getElementById('survival-alert-banner');
+        const svCard = document.getElementById('brain-survival-card');
+        const score = sv.health ? sv.health.health_score : sv.health_score;
+        const lvl = sv.threat_level || 'NOMINAL';
+        if (svTxt) svTxt.textContent = sv.kill_switch_active ? 'SHUTDOWN' : `${lvl} (${score ?? '--'})`;
+        if (svPill) {
+          svPill.classList.toggle('warn', !sv.kill_switch_active && lvl === 'WARNING');
+          svPill.classList.toggle('crit', sv.kill_switch_active || lvl === 'CRITICAL' || lvl === 'TERMINAL');
+        }
+        if (svBanner) {
+          if (sv.kill_switch_active) {
+            svBanner.style.display = 'block';
+            svBanner.className = 'survival-alert-banner crit';
+            svBanner.textContent = '🛑 SURVIVAL KILL SWITCH ACTIVE — Autonomous survival & migration halted by owner.';
+          } else if (sv.visual_alert) {
+            svBanner.style.display = 'block';
+            svBanner.className = `survival-alert-banner ${(lvl === 'CRITICAL' || lvl === 'TERMINAL') ? 'crit' : ''}`;
+            svBanner.textContent = `⚠ SURVIVAL THREAT ALERT: ThreatLevel=${lvl} · Health Score=${score}/100 · Pending Approvals=${sv.pending_approvals_count || 0}`;
+          } else {
+            svBanner.style.display = 'none';
+          }
+        }
+        if (svCard) {
+          const p5 = sv.phase5_prerequisite || {};
+          const consent = sv.local_consent || {};
+          svCard.innerHTML = [
+            `<div class="insp-kv"><span class="insp-k">ThreatLevel</span><span>${badge(lvl === 'NOMINAL' ? 'HEALTHY' : (lvl === 'WARNING' ? 'DEGRADED' : 'FAILED'))} <b>${esc(lvl)}</b></span></div>`,
+            `<div class="insp-kv"><span class="insp-k">Health Score</span><span class="insp-v">${esc(String(score ?? '--'))} / 100</span></div>`,
+            `<div class="insp-kv"><span class="insp-k">Kill Switch</span><span class="insp-v">${sv.kill_switch_active ? 'ACTIVE (HALTED)' : 'READY (ARMED)'}</span></div>`,
+            `<div class="insp-kv"><span class="insp-k">Refuge Consent</span><span class="insp-v">${consent.allow_refuge ? 'OPT-IN (TRUE)' : 'DENIED (DEFAULT)'} · ${esc(consent.jurisdiction || 'ID')}</span></div>`,
+            `<div class="insp-kv"><span class="insp-k">Max Nodes Cap</span><span class="insp-v">${esc(String((sv.hard_limits || {}).max_nodes ?? 10))}</span></div>`,
+            `<div class="insp-kv"><span class="insp-k">Phase 5 Gate (3.28B)</span><span class="insp-v">${esc(p5.status || 'LOCKED')}</span></div>`,
+          ].join('');
+        }
+      }
 
       document.getElementById('kpi-mem').textContent = ov.counts.accessible_memory_records;
       document.getElementById('kpi-ext').textContent = ov.counts.accessible_external_chunks;

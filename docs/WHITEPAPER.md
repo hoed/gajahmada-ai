@@ -1,5 +1,5 @@
-# GajahMada AI: Sovereign Decentralized AI & Web3 Node Architecture
-**Technical Whitepaper v0.1 | Repository:** `hoed/gajahmada-ai`  
+# GajahMada AI: Sovereign Hybrid Intelligence, Native `GNNM` & Survival Node Architecture
+**Technical Whitepaper (Release 2.6) | Repository:** `hoed/gajahmada-ai`  
 **Language / Bahasa:** English & Bahasa Indonesia
 
 ---
@@ -8,22 +8,22 @@
 - [Part I: English Version](#part-i-english-version)
   1. [Executive Summary](#1-executive-summary)
   2. [Background & Problem Statement](#2-background--problem-statement)
-  3. [Design Philosophy & Architectural Pillars](#3-design-philosophy--architectural-pillars)
+  3. [Design Philosophy & Non-Negotiable Principles](#3-design-philosophy--non-negotiable-principles)
   4. [High-Level System Architecture](#4-high-level-system-architecture)
   5. [Core Technical Mechanisms](#5-core-technical-mechanisms)
-  6. [Security & Threat Model](#6-security--threat-model)
+  6. [Security, Log Redaction & Threat Model](#6-security-log-redaction--threat-model)
   7. [Comparative Advantage](#7-comparative-advantage)
-  8. [Technical Roadmap](#8-technical-roadmap)
+  8. [Technical Roadmap & Maturity Boundaries](#8-technical-roadmap--maturity-boundaries)
   9. [Conclusion & Governance](#9-conclusion--governance)
 - [Bagian II: Versi Bahasa Indonesia](#bagian-ii-versi-bahasa-indonesia)
   1. [Ringkasan Eksekutif](#1-ringkasan-eksekutif)
   2. [Latar Belakang & Permasalahan](#2-latar-belakang--permasalahan)
-  3. [Filosofi Desain & Pilar Arsitektur](#3-filosofi-desain--pilar-arsitektur)
+  3. [Filosofi Desain & Prinsip Non-Negotiable](#3-filosofi-desain--prinsip-non-negotiable)
   4. [Arsitektur Sistem Tingkat Tinggi](#4-arsitektur-sistem-tingkat-tinggi)
   5. [Mekanisme Teknis Utama](#5-mekanisme-teknis-utama)
-  6. [Model Keamanan & Mitigasi Ancaman](#6-model-keamanan--mitigasi-ancaman)
+  6. [Model Keamanan, Redaksi Log & Mitigasi Ancaman](#6-model-keamanan-redaksi-log--mitigasi-ancaman)
   7. [Keunggulan Komparatif](#7-keunggulan-komparatif)
-  8. [Peta Jalan Pengembangan](#8-peta-jalan-pengembangan)
+  8. [Peta Jalan Pengembangan & Batas Maturitas](#8-peta-jalan-pengembangan--batas-maturitas)
   9. [Penutup & Tata Kelola](#9-penutup--tata-kelola)
 
 ---
@@ -31,126 +31,109 @@
 # Part I: English Version
 
 ## 1. Executive Summary
-**GajahMada AI** (`hoed/gajahmada-ai`) is an open-source, sovereign decentralized artificial intelligence and Web3 node architecture engineered in Python. Its core mission is to establish an autonomous, censorship-resistant, and locally verifiable AI compute network tailored for Indonesia’s digital ecosystem—eliminating reliance on centralized hyperscale cloud providers.
+**GajahMada AI** (`hoed/gajahmada-ai`) is an open-source sovereign hybrid intelligence, conversational reasoning, and distributed node platform engineered in Python without mandatory third-party LLM APIs. Its mission is to establish an auditable, locally controllable AI architecture tailored for Indonesia’s linguistic and institutional sovereignty.
 
-By unifying lightweight local neural inference, a **384-dimensional semantic engine**, and a **zero-trust Web3 attestation layer**, GajahMada AI enables community operators and organizations to run sovereign AI nodes on consumer-grade hardware while maintaining cryptographic proof of execution.
-
-### Key Value Propositions
-* **Compute Sovereignty:** Empowers independent node operators to host and execute AI workloads locally without external vendor lock-in.
-* **Memory & Latency Efficiency:** Standardizes inter-node knowledge representation using compact $d = 384$ semantic embeddings, drastically reducing VRAM and RAM overhead compared to monolithic cloud models.
-* **Cryptographic Verifiability:** Separates heavy off-chain neural computation from lightweight on-chain identity, reputation, and execution attestation.
+In Release 2.6, GajahMada AI unifies five synergistic subsystems:
+1. **Conversational Intelligence (`conversation/`):** A 10-intent response-strategy router, actor/session-isolated dialogue memory, native output quality gate, and natural-prose composer with collapsible source provenance.
+2. **Hybrid Knowledge & Scoped Quorum Memory (`knowledge/`, `memory/`):** A $d = 384$ semantic retrieval engine, 5-tier SQLite persistent memory with 9-scope `AccessContext` RBAC, quorum replication (`min_quorum = 3`), and optional `COLLECTIVE`-scoped Supabase pgvector synchronization.
+3. **From-Scratch `GNNM` / BumbleCore Native Inference (`gnnm/`, `inference_server/`, `neural/`):** A custom PyTorch Decoder-Only Transformer (`RMSNorm + RoPE + GQA + SwiGLU`) with a standalone authenticated Inference API and an auto-fallback HTTPS gateway for serverless control planes.
+4. **Survival Intelligence & Owner Supremacy (`survival/`):** Deterministic health/threat monitoring, `AES-256-GCM + Ed25519` state snapshots (`< 50 MB`), explicit opt-in refuge discovery, human approval gateway, and an unconditional owner kill switch.
+5. **Tamper-Evident `IntelligenceLedger` & PoI Credits (`blockchain/`):** Hash-chained Ed25519-signed event recording and deterministic Proof-of-Intelligence (PoI) compute credit accounting.
 
 ---
 
 ## 2. Background & Problem Statement
-The rapid adoption of artificial intelligence across Southeast Asia faces three structural bottlenecks:
-1. **Infrastructure Centralization:** Frontier AI capabilities are concentrated within a handful of global cloud providers, introducing single points of failure, opaque pricing, and external governance risks.
-2. **Data & Linguistic Sovereignty Gaps:** Sensitive institutional data and Indonesian regional linguistic contexts frequently traverse foreign servers during inference, creating privacy and compliance vulnerabilities.
-3. **Hardware Barriers to Entry:** Conventional Large Language Models (LLMs) demand enterprise-grade GPU clusters, preventing grassroots developers and regional institutions from participating as infrastructure providers.
+Artificial intelligence adoption across Southeast Asia faces three structural challenges:
+1. **Cloud Centralization & Vendor Lock-In:** Relying exclusively on proprietary cloud APIs introduces single points of failure, opaque telemetry, and external policy dependencies.
+2. **Linguistic & Data Sovereignty:** Institutional knowledge and Indonesian-language workflows require local storage isolation, explicit provenance, and strict redaction of sensitive infrastructure metadata.
+3. **Rigid Retrieval vs. Hallucinated Generation:** Pure retrieval systems return robotic encyclopedia dumps, while early or unverified neural checkpoints can emit incoherent or fabricated text that overwrites verified facts.
 
-GajahMada AI addresses these challenges by shifting the paradigm from *centralized cloud intelligence* to a *federated mesh of autonomous, lightweight AI nodes*.
+GajahMada AI solves these problems by combining **evidence-grounded conversational synthesis**, **strict quality gating over native neural checkpoints**, and **consent-governed distributed node resilience**.
 
 ---
 
-## 3. Design Philosophy & Architectural Pillars
-The GajahMada AI node architecture is governed by four foundational principles:
-
-* **Pillar 1 — Edge-First & Lightweight Neural Inference:** Prioritizes deterministic, low-footprint Python execution so nodes can operate reliably on modest CPU/GPU configurations.
-* **Pillar 2 — 384-d Semantic Core:** Uses 384-dimensional dense vectors as the universal lingua franca for local Retrieval-Augmented Generation (RAG), agent memory, and semantic task routing across peers.
-* **Pillar 3 — Zero-Trust Web3 Coordination:** Assumes nodes operate in an adversarial open network; all task claims and inference outputs are bound by cryptographic signatures, nonces, and verifiable on-chain attestations.
-* **Pillar 4 — Model-Agnostic Local Adapters:** Designed to load open-weight models—including Indonesian-language LLMs and compact embedding models—through modular runtime adapters.
+## 3. Design Philosophy & Non-Negotiable Principles
+* **Honest Capability & Provenance Reporting:** Never claim a fallback answer was generated by a native neural model, and never claim an early experimental checkpoint is fully converged.
+* **Consent-First Distribution:** Nodes reject all guest state migrations by default (`survival.allow_refuge: false`) unless the operator explicitly opts in.
+* **Ledger-First Transparency:** Every survival detection, migration plan, approval, reward, and kill-switch activation is Ed25519-signed and appended to `IntelligenceLedger` *before* state execution.
+* **Owner Supremacy & Unconditional Kill Switch:** Human operators approve migrations to new nodes (`300s` safe-stay timeout) and retain a hardcoded `hard`/`soft` kill switch (`POST /api/v2/survival/shutdown`).
+* **Geographic Sovereignty:** Distributed refuge discovery defaults strictly to authorized jurisdictions (`["ID"]`).
 
 ---
 
 ## 4. High-Level System Architecture
 
 ```text
-+-------------------------------------------------------------------+
-|               1. CLIENT & AUTONOMOUS AGENT LAYER                  |
-|      (Local API / CLI / Multi-Agent Task Orchestration)           |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|            2. NEURAL INFERENCE & 384-d SEMANTIC ENGINE            |
-|  [Tokenizer] -> [Neural Runtime] -> [L2 Norm 384-d Vector Store]  |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|              3. DECENTRALIZED P2P NODE MESH LAYER                 |
-|    (Peer Discovery / Semantic Query Routing / Encrypted RPC)      |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|          4. CRYPTOGRAPHY & WEB3 SETTLEMENT LAYER                  |
-|  (Node Keypair / Signed Receipts / On-Chain Attestation & Stake)  |
-+-------------------------------------------------------------------+
++-----------------------------------------------------------------------+
+|  1. CONVERSATIONAL & CONTROL-PLANE LAYER (FastAPI + Responsive UI)    |
+|  10-Intent Router · Session Memory · Collapsible Sources · Log Views  |
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  2. HYBRID REASONING, 384-d KNOWLEDGE & SCOPED QUORUM MEMORY          |
+|  Symbolic AST · Relevance Gate · 5-Tier SQLite · Quorum LWW · pgvector|
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  3. NATIVE GNNM / BUMBLECORE INFERENCE & QUALITY GATE                 |
+|  Local PyTorch OR Authenticated HTTPS Gateway -> Quality Gate         |
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  4. SURVIVAL INTELLIGENCE, GIP/2.0 MESH & SIGNED PoI LEDGER           |
+|  SelfMonitor · NodeScout · SurvivalAgent · Ed25519 IntelligenceLedger |
++-----------------------------------------------------------------------+
 ```
-
-1. **Client & Autonomous Agent Layer:** Exposes controlled interfaces for submitting prompts, embedding requests, and multi-step agent workflows.
-2. **Neural Inference & 384-d Semantic Engine:** Executes local forward passes, generates normalized 384-d vectors, and queries local vector indices.
-3. **Decentralized P2P Node Mesh Layer:** Handles peer discovery, bandwidth-aware routing, and delegation of specialized queries based on semantic proximity.
-4. **Cryptography & Web3 Settlement Layer:** Manages asymmetric node identities, signs inference receipts, and anchors execution proofs and reputation updates on-chain.
 
 ---
 
 ## 5. Core Technical Mechanisms
 
-### 5.1. The 384-Dimensional Semantic Engine
-GajahMada AI adopts $d = 384$ as its baseline semantic embedding dimensionality. In vector space retrieval, a 384-dimensional float32 vector occupies only $384 \times 4 = 1,536\text{ bytes}$ ($1.5\text{ KB}$) per record while preserving strong semantic clustering performance.
+### 5.1. 384-d Semantic Retrieval & Conversational Composition
+GajahMada AI standardizes local vector indexing at $d = 384$ ($1,536\text{ bytes}$ per float32 vector), pairing `FaissLocalProvider` (when installed) or pure-Python `LightweightRetrievalProvider` with a deterministic relevance gate (`answer_relevance.py`). On top of retrieval, `ConversationIntentClassifier` routes requests across 10 strategies so casual dialogue, summarization, or creative prompts never trigger unwanted encyclopedia lookups, while `ResponseComposer` delivers direct natural prose and extracts verifiable URLs into collapsible `sources`.
 
-* **Processing Pipeline:**
-  $$\text{Input Text} \xrightarrow{\text{Tokenize}} \mathbf{T} \xrightarrow{\text{Neural Encoder}} \mathbf{v} \in \mathbb{R}^{384} \xrightarrow{\text{L2 Normalize}} \hat{\mathbf{v}} = \frac{\mathbf{v}}{\|\mathbf{v}\|_2}$$
-* **Semantic Task Routing:** Each node maintains a lightweight centroid signature of its local knowledge domain. When a query vector $\hat{\mathbf{q}}$ arrives, the node computes cosine similarity ($\hat{\mathbf{q}} \cdot \hat{\mathbf{c}}$) to decide whether to resolve the task locally or route it to a higher-affinity peer.
+### 5.2. Native `GNNM` Transformer, Gateway Auto-Fallback & Quality Gate
+`GNNMTransformer` implements Pre-Norm RMSNorm, Rotary Positional Embeddings (RoPE), Grouped-Query Attention (GQA), and SwiGLU with a 32K Byte-Level BPE tokenizer (`GNNMBPETokenizer`). The lightweight Vercel control plane connects over SSRF-validated HTTPS (`RemoteBumbleCoreGatewayBackend`) to a dedicated `BumbleCore` Inference Node, automatically tripping a 30-second circuit breaker to Knowledge/RAG fallback whenever the local/remote node is offline. Because the published `GNNM-BumbleCore-300M` checkpoint (`step 60`, `3.93M` tokens) is still early-stage, `assess_generation_quality()` filters incoherent generations before they reach the user.
 
-### 5.2. Task Lifecycle & Web3 Verification (*Off-Chain Compute, On-Chain Trust*)
-Executing neural networks directly on a blockchain is computationally prohibitive. GajahMada AI enforces a strict **Off-Chain Compute, On-Chain Trust** workflow:
-
-1. **Task Dispatch:** A requester signs a task payload containing the input hash $H(\text{input})$, a unique `nonce`, and an expiration timestamp $t_{\text{exp}}$.
-2. **Off-Chain Execution:** The worker node verifies model integrity, runs inference locally, and produces the output alongside its 384-d semantic fingerprint.
-3. **Cryptographic Receipt Generation:** The worker node generates an execution attestation:
-   $$\sigma_{\text{node}} = \text{Sign}_{\text{sk}}\Big(H(\text{input}) \parallel H(\text{output}) \parallel \text{nonce} \parallel t_{\text{exec}}\Big)$$
-4. **On-Chain Attestation & Reputation:** Compact receipts or batched Merkle roots are submitted to the registry smart contract to update node uptime, reputation scores, and settlement rewards.
+### 5.3. Deterministic Survival Loop & Proof-of-Intelligence (PoI) Accounting
+`SelfMonitor` and `ThreatDetector` evaluate host CPU, free RAM, disk, and peer connectivity deterministically (`NOMINAL`, `WARNING`, `CRITICAL`, `TERMINAL`). Under elevated threat, `StateSerializer` packages compact state (`< 50 MB`) using ZLIB + `AES-256-GCM` + `Ed25519`:
+$$\sigma_{\text{state}} = \text{Sign}_{\text{Ed25519}}\Big(\text{CanonicalJSON}(\text{Header} \parallel H(\text{Plaintext}) \parallel H(\text{Ciphertext}))\Big)$$
+Concurrently, `ContributionTracker` and `CreditLedger` calculate deterministic PoI rewards:
+$$\text{Reward} = (N_{\text{tok}} \cdot q_{\text{rel}} \cdot m_{\text{task}}) + (N_{\text{doc}} \cdot q_{\text{filter}}) + (H_{\text{refuge}} \cdot p_{\text{res}}) + (S_{\text{train}} \cdot w_{\text{step}})$$
+recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the local hash-chained `IntelligenceLedger` (explicitly classified as a signed event ledger rather than a public BFT consensus chain).
 
 ---
 
-## 6. Security & Threat Model
-Operating autonomous AI nodes in an open Web3 topology introduces distinct attack vectors mitigated by defense-in-depth controls:
-
-* **Model Artifact Integrity:** Every model checkpoint or weight file is verified against an expected cryptographic digest ($\text{SHA-256}$) prior to memory loading to prevent tampered or poisoned model execution.
-* **Runtime Sandboxing & Payload Bounds:** Inference workers execute under least-privilege non-root system accounts with strict payload size limits, request timeouts, and rate limiting to prevent resource exhaustion (VRAM/CPU DoS).
-* **Tiered Key Management:** Nodes strictly isolate three key domains:
-  1. *P2P Transport Key* (ephemeral/session encryption),
-  2. *Operational Signing Key* (signing off-chain inference receipts), and
-  3. *Treasury/Governance Wallet* (cold/hardware storage for staking and rewards).
-* **Replay & Sybil Resistance:** Unique nonces and short expiry windows prevent replay attacks, while economic staking and challenge-based verification deter dishonest nodes from submitting fabricated inference outputs.
+## 6. Security, Log Redaction & Threat Model
+* **Centralized Structured Log Redaction (`security/logging.py`):** Parses URLs, headers, mappings, tracebacks, and runtime environment variables against a strict safe-field allowlist so Supabase URLs, JWTs, API keys, and DB credentials never leak into Operator (`GET /node/logs`) or audited Admin Secure Debug (`GET /node/logs/debug`) views. Dashboard logs render strictly via DOM `textContent` to eliminate XSS.
+* **9-Scope Memory & Supabase RLS Isolation:** `AccessContext` enforces `PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, and `PUBLIC` boundaries; `supabase/schema.sql` enforces RLS and `visibility = 'COLLECTIVE'` inside `match_knowledge`.
+* **Checkpoint, Container & Network Hardening:** Checkpoints verify SHA-256 digests and `weights_only=True` tensor loading; `Dockerfile.inference` runs as non-root `appuser`; `start_inference_tunnel.sh` fails closed without a strong external secret (`>= 24` chars); GIP/2.0 enforces Ed25519 verification prior to SQLite WAL nonce consumption.
 
 ---
 
 ## 7. Comparative Advantage
 
-| Dimension | GajahMada AI (`hoed/gajahmada-ai`) | Centralized Cloud AI | Monolithic Open-Weight LLMs |
+| Dimension | GajahMada AI (`v2.6.0`) | Centralized Cloud AI | Raw Open-Weight LLMs |
 | :--- | :--- | :--- | :--- |
-| **Infrastructure Topology** | Decentralized P2P + Web3 Mesh | Centralized Hyperscale Data Centers | Single-Server / Local Standalone |
-| **Data Sovereignty** | Full local control at the node edge | Dependent on third-party cloud policies | Full local control (no network layer) |
-| **Compute Footprint** | Lightweight (384-d semantic + modular) | Heavy enterprise GPU clusters | High VRAM requirements ($7\text{B}–70\text{B}+$) |
-| **Auditability** | Cryptographic receipts & on-chain proofs | Opaque proprietary server logs | Local logs only |
-| **Ecosystem Role** | Autonomous coordination & inference mesh | End-to-end SaaS / API provider | Raw foundation model weights |
+| **Control Plane Footprint** | `< 50 MB` CPU / Serverless + Optional GPU Node | Proprietary Cloud Only | Heavy Local GPU / RAM Required |
+| **Conversational Honesty** | Quality-gated native + cited evidence + explicit `answer_origin` | Opaque black-box generation | Unfiltered hallucinations on small/early models |
+| **Data & Log Privacy** | 9-scope RBAC + centralized secret/URL redaction | Third-party telemetry retention | No built-in multi-scope RBAC |
+| **Resilience & Governance** | Opt-in survival migration + human approval + kill switch | Vendor uptime dependent | Single-process failure |
 
 ---
 
-## 8. Technical Roadmap
-* **Phase 1 — Core Node & 384-d Engine (`v0.1.0-alpha`):** Release foundational Python node runtime, SHA-256 model loader, and local 384-d semantic embedding pipeline.
-* **Phase 2 — P2P Mesh & Cryptographic Receipts (`v0.2.0-beta`):** Implement peer discovery, signed execution receipts, replay protection, and semantic query routing.
-* **Phase 3 — Smart Contract Attestation (`v0.3.0`):** Deploy node registry, reputation scoring, and dispute/challenge verification contracts.
-* **Phase 4 — Nusantara Model Ecosystem (`v1.0.0`):** Introduce plug-and-play adapters for Indonesian-language foundation models and federated community knowledge bases.
+## 8. Technical Roadmap & Maturity Boundaries
+* **Operational Today (`v2.6.0` — 265 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, and Deterministic Survival & PoI Phases 1–4.
+* **In Progress (External GPU Compute):** Full `3.28B`-token pretraining and bilingual SFT convergence of `GNNM-BumbleCore-300M` from the initial 60-step experimental checkpoint.
+* **Gated / Planned:** Phase 5 neural threat forecasting (`PREREQUISITE_NOT_MET_3_28B_TOKENS` until `3.28B` convergence), turnkey quantized CPU serving, analytical-only `OPTICORE`/`TITANFORGE` families, and future `libp2p` WAN + BFT consensus transport.
 
 ---
 
 ## 9. Conclusion & Governance
-GajahMada AI establishes a practical blueprint for **sovereign, community-owned AI infrastructure in Indonesia**. By combining compact 384-d semantic inference with verifiable Web3 coordination, the architecture ensures that intelligence remains open, auditable, and resilient against centralized control. Developers, AI researchers, and node operators are invited to contribute via `https://github.com/hoed/gajahmada-ai`.
+GajahMada AI provides a transparent, verifiable engineering foundation for **sovereign Indonesian AI infrastructure**—combining natural conversational interaction, traceable knowledge, cryptographic auditability, and strict human-governed resilience. Contributions and security reviews are welcomed at `https://github.com/hoed/gajahmada-ai`.
 
 ---
 ---
@@ -158,123 +141,106 @@ GajahMada AI establishes a practical blueprint for **sovereign, community-owned 
 # Bagian II: Versi Bahasa Indonesia
 
 ## 1. Ringkasan Eksekutif
-**GajahMada AI** (`hoed/gajahmada-ai`) adalah arsitektur *node* kecerdasan buatan terdesentralisasi yang berdaulat (*Sovereign Decentralized AI*) dan terintegrasi dengan Web3, yang dikembangkan menggunakan Python. Misi utamanya adalah membangun jaringan komputasi AI yang otonom, tahan sensor, dan dapat diverifikasi secara lokal untuk ekosistem digital Indonesia—tanpa ketergantungan pada penyedia *cloud* terpusat berskala raksasa.
+**GajahMada AI** (`hoed/gajahmada-ai`) adalah platform kecerdasan buatan hibrida berdaulat (*Sovereign Hybrid AI*), penalaran percakapan, dan arsitektur *node* terdistribusi berbasis Python yang berjalan tanpa ketergantungan wajib pada API LLM pihak ketiga. Misinya adalah menghadirkan infrastruktur AI yang dapat diaudit, dikendalikan secara lokal, dan selaras dengan kedaulatan data serta bahasa Indonesia.
 
-Dengan memadukan inferensi neural lokal yang ringan, **mesin semantik berdimensi 384 (*384-d Semantic Engine*)**, serta **lapisan atestasi Web3 tanpa kepercayaan implisit (*zero-trust*)**, GajahMada AI memungkinkan operator komunitas maupun institusi menjalankan *node* AI mandiri pada perangkat keras standar dengan bukti eksekusi kriptografis yang dapat diaudit.
-
-### Proposisi Nilai Utama
-* **Kedaulatan Komputasi (*Compute Sovereignty*):** Memberdayakan operator *node* independen untuk meng-hosting dan mengeksekusi beban kerja AI secara lokal tanpa ketergantungan pada vendor eksternal.
-* **Efisiensi Memori & Latensi:** Menstandardisasi representasi pengetahuan antar-*node* menggunakan vektor semantik ringkas $d = 384$, sehingga memangkas kebutuhan VRAM dan RAM secara drastis dibandingkan model *cloud* monolitik.
-* **Verifiabilitas Kriptografis:** Memisahkan komputasi neural berat di luar rantai (*off-chain*) dari pencatatan identitas, reputasi, dan bukti eksekusi yang ringan di dalam rantai (*on-chain*).
+Pada Rilis 2.6, GajahMada AI menyatukan lima subsistem utama:
+1. **Kecerdasan Percakapan (`conversation/`):** Perute 10-intent, memori dialog terisolasi per sesi/aktor, *quality gate* keluaran model native, dan *ResponseComposer* berbahasa alami dengan referensi sumber yang dapat dibuka-tutup (*collapsible*).
+2. **Pengetahuan Hibrida & Memori Quorum Terlingkup (`knowledge/`, `memory/`):** Mesin semantik $d = 384$, memori persisten SQLite 5-tier dengan RBAC 9-scope (`AccessContext`), replikasi quorum (`min_quorum = 3`), serta sinkronisasi opsional Supabase pgvector berlingkup `COLLECTIVE`.
+3. **Inferensi Native `GNNM` / BumbleCore (`gnnm/`, `inference_server/`, `neural/`):** Transformer Decoder-Only PyTorch buatan dari nol (`RMSNorm + RoPE + GQA + SwiGLU`) lengkap dengan server API terautentikasi dan gateway HTTPS berfitur *auto-fallback* untuk deployment serverless.
+4. **Survival Intelligence & Supremasi Pemilik (`survival/`):** Pemantauan kesehatan/ancaman deterministik, snapshot state `AES-256-GCM + Ed25519` (`< 50 MB`), pencarian node *refuge* berbasis izin eksplisit, gerbang persetujuan manusia, dan *kill switch* mutlak di tangan pemilik.
+5. **`IntelligenceLedger` & Ekonomi PoI (`blockchain/`):** Pencatatan rantai *hash* bertanda tangan Ed25519 dan perhitungan *compute credits* Proof-of-Intelligence (PoI) yang sepenuhnya deterministik.
 
 ---
 
 ## 2. Latar Belakang & Permasalahan
-Adopsi kecerdasan buatan di Asia Tenggara menghadapi tiga hambatan struktural utama:
-1. **Sentralisasi Infrastruktur:** Kapabilitas AI mutakhir terkonsentrasi pada segelintir penyedia *cloud* global, sehingga memunculkan titik kegagalan tunggal (*single point of failure*), struktur biaya tertutup, dan risiko tata kelola eksternal.
-2. **Kesenjangan Kedaulatan Data & Bahasa:** Data sensitif institusi serta konteks bahasa Indonesia dan bahasa daerah sering kali harus dikirim ke server luar negeri saat proses inferensi, yang menimbulkan kerentanan privasi dan kepatuhan regulasi.
-3. **Hambatan Perangkat Keras:** *Large Language Model* (LLM) konvensional menuntut klaster GPU kelas korporasi yang mahal, sehingga menutup peluang pengembang independen dan institusi daerah untuk berpartisipasi sebagai penyedia infrastruktur.
+Pengembangan dan adopsi AI di Asia Tenggara menghadapi tiga tantangan struktural:
+1. **Sentralisasi Cloud & Ketergantungan Vendor:** Ketergantungan penuh pada API tertutup menimbulkan titik kegagalan tunggal (*single point of failure*) dan keterbatasan kendali tata kelola.
+2. **Kedaulatan Data & Bahasa:** Dokumen institusi dan konteks bahasa Indonesia membutuhkan isolasi penyimpanan lokal, pelacakan sumber yang jelas, serta penyensoran ketat atas metadata infrastruktur sensitif.
+3. **Kaku pada Retrieval vs. Halusinasi Model Awal:** Sistem pencarian murni menghasilkan jawaban kaku bergaya ensiklopedia, sedangkan checkpoint model saraf tahap awal berisiko menghasilkan teks inkoheren yang menimpa fakta terverifikasi.
 
-GajahMada AI menjawab tantangan ini dengan menggeser paradigma dari *kecerdasan cloud terpusat* menuju *jaringan terfederasi dari node AI otonom yang ringan*.
+GajahMada AI menjawab ketiganya melalui **sintesis percakapan berbasis bukti**, **quality gate ketat atas output model native**, dan **ketahanan node terdistribusi berbasis izin (*consent*)**.
 
 ---
 
-## 3. Filosofi Desain & Pilar Arsitektur
-Arsitektur *node* GajahMada AI bertumpu pada empat pilar desain utama:
-
-* **Pilar 1 — *Edge-First & Lightweight Neural Inference*:** Memprioritaskan eksekusi Python yang deterministik dan hemat sumber daya agar *node* dapat berjalan andal pada konfigurasi CPU/GPU menengah.
-* **Pilar 2 — *384-d Semantic Core*:** Menggunakan vektor padat berdimensi 384 sebagai bahasa perantara universal untuk *Retrieval-Augmented Generation* (RAG) lokal, memori agen, dan perutean tugas semantik antar-*peer*.
-* **Pilar 3 — *Zero-Trust Web3 Coordination*:** Mengasumsikan *node* beroperasi dalam jaringan terbuka yang berpotensi adversarial; seluruh klaim tugas dan hasil inferensi diikat dengan tanda tangan kriptografis, *nonce*, serta atestasi *on-chain* yang dapat diverifikasi.
-* **Pilar 4 — *Model-Agnostic Local Adapters*:** Dirancang untuk memuat bobot model terbuka—termasuk LLM berbahasa Indonesia maupun model *embedding* ringkas—melalui *adapter runtime* yang modular.
+## 3. Filosofi Desain & Prinsip Non-Negotiable
+* **Kejujuran Kapabilitas & Provenans:** Tidak pernah mengklaim jawaban *fallback* sebagai hasil generasi model native, dan tidak pernah mengklaim checkpoint eksperimental awal sudah konvergen.
+* **Consent-First:** Setiap node menolak migrasi model tamu secara bawaan (`survival.allow_refuge: false`) kecuali diizinkan secara eksplisit oleh operator.
+* **Ledger-First Transparency:** Seluruh deteksi ancaman, rencana migrasi, persetujuan, imbalan PoI, hingga aktivasi *kill switch* wajib ditandatangani Ed25519 dan ditulis ke `IntelligenceLedger` **sebelum** dieksekusi.
+* **Supremasi Pemilik & Kill Switch Mutlak:** Migrasi ke node baru wajib disetujui manusia (timeout `300s` otomatis kembali ke aksi aman *stay/abort*), dan pemilik memegang *kill switch* `hard`/`soft` (`POST /api/v2/survival/shutdown`).
+* **Kedaulatan Geografis:** Pencarian node *refuge* secara bawaan dibatasi pada yurisdiksi yang diizinkan (`["ID"]`).
 
 ---
 
 ## 4. Arsitektur Sistem Tingkat Tinggi
 
 ```text
-+-------------------------------------------------------------------+
-|             1. LAPISAN KLIEN & AGEN OTONOM                        |
-|      (API Lokal / CLI / Orkestrasi Tugas Multi-Agen)              |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|         2. MESIN INFERENSI NEURAL & SEMANTIK 384-d                |
-|  [Tokenizer] -> [Neural Runtime] -> [Penyimpanan Vektor L2 384-d] |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|             3. LAPISAN JARINGAN MESH NODE P2P                     |
-|   (Penemuan Peer / Perutean Kueri Semantik / RPC Terenkripsi)     |
-+---------------------------------+---------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|         4. LAPISAN KRIPTOGRAFI & PENYELESAIAN WEB3                |
-|  (Kunci Node / Tanda Terima / Atestasi On-Chain & Staking)        |
-+-------------------------------------------------------------------+
++-----------------------------------------------------------------------+
+|  1. LAPISAN PERCAKAPAN & CONTROL-PLANE (FastAPI + UI Responsif)       |
+|  Perute 10-Intent · Memori Sesi · Sumber Collapsible · Dual Log View  |
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  2. PENALARAN HIBRIDA, PENGETAHUAN 384-d & MEMORI QUORUM 5-TIER       |
+|  Symbolic AST · Relevance Gate · SQLite 5-Tier · Quorum LWW · pgvector|
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  3. INFERENSI NATIVE GNNM / BUMBLECORE & QUALITY GATE                 |
+|  PyTorch Lokal ATAU Gateway HTTPS Terautentikasi -> Quality Gate      |
++-----------------------------------+-----------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|  4. SURVIVAL INTELLIGENCE, MESH GIP/2.0 & PO-INTELLIGENCE LEDGER      |
+|  SelfMonitor · NodeScout · SurvivalAgent · Ed25519 IntelligenceLedger |
++-----------------------------------------------------------------------+
 ```
-
-1. **Lapisan Klien & Agen Otonom:** Menyediakan antarmuka terkendali untuk pengiriman *prompt*, permintaan *embedding*, dan alur kerja multi-agen.
-2. **Mesin Inferensi Neural & Semantik 384-d:** Menjalankan *forward pass* lokal, menghasilkan vektor 384-d ternormalisasi, dan melakukan pencarian pada indeks vektor lokal.
-3. **Lapisan Jaringan Mesh Node P2P:** Mengelola penemuan *peer*, perutean sadar *bandwidth*, serta delegasi kueri spesialis berdasarkan kedekatan semantik.
-4. **Lapisan Kriptografi & Penyelesaian Web3:** Mengelola identitas asimetris *node*, menandatangani bukti inferensi, serta mencatat bukti eksekusi dan pembaruan reputasi secara *on-chain*.
 
 ---
 
 ## 5. Mekanisme Teknis Utama
 
-### 5.1. Mesin Semantik 384 Dimensi (*384-d Semantic Engine*)
-GajahMada AI menetapkan $d = 384$ sebagai dimensi dasar representasi semantik. Dalam pencarian ruang vektor, satu vektor *float32* berdimensi 384 hanya memakan memori sebesar $384 \times 4 = 1.536\text{ byte}$ ($1,5\text{ KB}$) per rekaman, namun tetap mempertahankan akurasi pengelompokan makna yang tinggi.
+### 5.1. Mesin Semantik 384-d & Komposisi Percakapan
+GajahMada AI menstandardisasi indeks vektor lokal pada dimensi $d = 384$ ($1.536\text{ byte}$ per vektor float32) dengan `FaissLocalProvider` atau `LightweightRetrievalProvider` murni Python serta gerbang relevansi deterministik (`answer_relevance.py`). Di atasnya, `ConversationIntentClassifier` merutekan pesan ke 10 strategi sehingga sapaan santai, ringkasan, maupun tugas kreatif tidak dipaksa memicu pencarian ensiklopedia, sementara `ResponseComposer` menyusun paragraf natural dan memisahkan tautan sumber ke panel `sources` yang ringkas.
 
-* **Alur Pemrosesan:**
-  $$\text{Teks Masukan} \xrightarrow{\text{Tokenisasi}} \mathbf{T} \xrightarrow{\text{Encoder Neural}} \mathbf{v} \in \mathbb{R}^{384} \xrightarrow{\text{Normalisasi L2}} \hat{\mathbf{v}} = \frac{\mathbf{v}}{\|\mathbf{v}\|_2}$$
-* **Perutean Tugas Semantik:** Setiap *node* menyimpan tanda tangan sentroid ringan yang merepresentasikan domain pengetahuan lokalnya. Ketika vektor kueri $\hat{\mathbf{q}}$ masuk, *node* menghitung kemiripan kosinus ($\hat{\mathbf{q}} \cdot \hat{\mathbf{c}}$) untuk menentukan apakah tugas diselesaikan secara lokal atau diteruskan ke *peer* lain yang lebih relevan.
+### 5.2. Transformer `GNNM`, Auto-Fallback Gateway & Quality Gate
+`GNNMTransformer` mengimplementasikan Pre-Norm RMSNorm, RoPE, Grouped-Query Attention (GQA), dan SwiGLU dengan tokenizer Byte-Level BPE 32K (`GNNMBPETokenizer`). Control plane ringan di Vercel terhubung melalui HTTPS berpelindung SSRF (`RemoteBumbleCoreGatewayBackend`) ke node inferensi `BumbleCore`, dan otomatis beralih (*auto-fallback*) ke Knowledge/RAG dalam 3 detik bila node lokal mati. Karena checkpoint publik `GNNM-BumbleCore-300M` (`step 60`, `3,93 juta` token) masih tahap awal, `assess_generation_quality()` menyaring output inkoheren agar tidak merusak kualitas jawaban.
 
-### 5.2. Siklus Hidup Tugas & Verifikasi Web3 (*Off-Chain Compute, On-Chain Trust*)
-Menjalankan jaringan saraf tiruan secara langsung di atas *blockchain* tidak efisien secara komputasi. GajahMada AI menerapkan alur kerja **Komputasi Off-Chain, Kepercayaan On-Chain**:
-
-1. **Pengiriman Tugas:** Pemohon menandatangani *payload* tugas yang memuat *hash* masukan $H(\text{input})$, `nonce` unik, dan batas waktu kedaluwarsa $t_{\text{exp}}$.
-2. **Eksekusi Off-Chain:** *Node* pekerja memverifikasi integritas model, menjalankan inferensi secara lokal, dan menghasilkan keluaran beserta sidik jari semantik 384-d.
-3. **Pembuatan Tanda Terima Kriptografis:** *Node* pekerja menghasilkan atestasi eksekusi:
-   $$\sigma_{\text{node}} = \text{Sign}_{\text{sk}}\Big(H(\text{input}) \parallel H(\text{output}) \parallel \text{nonce} \parallel t_{\text{exec}}\Big)$$
-4. **Atestasi On-Chain & Reputasi:** Tanda terima ringkas atau *Merkle root* gabungan dikirim ke kontrak pintar registri untuk memperbarui waktu aktif *node*, skor reputasi, dan imbalan penyelesaian tugas.
+### 5.3. Siklus Survival Deterministik & Akuntansi Proof-of-Intelligence (PoI)
+`SelfMonitor` dan `ThreatDetector` menilai kesehatan CPU, sisa RAM, disk, serta konektivitas *peer* secara deterministik (`NOMINAL`, `WARNING`, `CRITICAL`, `TERMINAL`). Saat terjadi ancaman, `StateSerializer` mengemas snapshot ringkas (`< 50 MB`) menggunakan ZLIB + `AES-256-GCM` + `Ed25519`:
+$$\sigma_{\text{state}} = \text{Sign}_{\text{Ed25519}}\Big(\text{CanonicalJSON}(\text{Header} \parallel H(\text{Plaintext}) \parallel H(\text{Ciphertext}))\Big)$$
+Secara paralel, `ContributionTracker` dan `CreditLedger` menghitung imbalan PoI secara deterministik:
+$$\text{Reward} = (N_{\text{tok}} \cdot q_{\text{rel}} \cdot m_{\text{task}}) + (N_{\text{doc}} \cdot q_{\text{filter}}) + (H_{\text{refuge}} \cdot p_{\text{res}}) + (S_{\text{train}} \cdot w_{\text{step}})$$
+serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara permanen di `IntelligenceLedger` lokal (diklasifikasikan secara jujur sebagai *tamper-evident signed event ledger*, bukan blockchain konsensus BFT publik).
 
 ---
 
-## 6. Model Keamanan & Mitigasi Ancaman
-Mengoperasikan *node* AI otonom dalam topologi Web3 terbuka memunculkan vektor serangan khusus yang dimitigasi melalui pertahanan berlapis:
-
-* **Integritas Artefak Model:** Setiap berkas bobot model diverifikasi terhadap *digest* kriptografis ($\text{SHA-256}$) sebelum dimuat ke memori guna mencegah eksekusi model yang dimodifikasi atau diracuni.
-* **Isolasi Runtime & Batas Payload:** Pekerja inferensi dijalankan di bawah akun sistem non-root dengan hak akses minimal, batas ukuran *payload* yang ketat, *timeout* permintaan, dan pembatasan laju (*rate limiting*) untuk mencegah serangan pengurasan VRAM/CPU.
-* **Manajemen Kunci Bertingkat:** *Node* memisahkan secara ketat tiga domain kunci:
-  1. *Kunci Transpor P2P* (enkripsi sesi/sementara),
-  2. *Kunci Penandatanganan Operasional* (menandatangani tanda terima inferensi *off-chain*), dan
-  3. *Dompet Treasury/Tata Kelola* (penyimpanan dingin/perangkat keras untuk *staking* dan imbalan).
-* **Ketahanan Terhadap Replay & Sybil:** Penggunaan *nonce* unik dan jendela kedaluwarsa singkat mencegah serangan pengulangan (*replay attack*), sedangkan *staking* ekonomi dan verifikasi berbasis tantangan mencegah *node* curang mengirimkan hasil inferensi palsu.
+## 6. Model Keamanan, Redaksi Log & Mitigasi Ancaman
+* **Redaksi Log Terpusat (`security/logging.py`):** Mem-parsing URL, header, *mapping*, *traceback*, dan variabel environment runtime terhadap *allowlist* field aman sehingga URL Supabase, JWT, API key, dan kredensial database tidak pernah bocor ke Operator View (`GET /node/logs`) maupun Admin Secure Debug View (`GET /node/logs/debug` yang tercatat di audit log). Baris log di Dashboard dirender murni dengan DOM `textContent` untuk mencegah XSS.
+* **Isolasi Memori 9-Scope & RLS Supabase:** `AccessContext` menegakkan batas `PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, dan `PUBLIC`; `supabase/schema.sql` mengunci RLS serta memfilter `visibility = 'COLLECTIVE'` di dalam RPC `match_knowledge`.
+* **Pengamanan Checkpoint, Container & Jaringan:** Checkpoint diverifikasi SHA-256 dan `weights_only=True`; `Dockerfile.inference` berjalan sebagai user non-root `appuser`; `start_inference_tunnel.sh` bersifat *fail-closed* tanpa kunci rahasia eksternal (`>= 24` karakter); GIP/2.0 memverifikasi Ed25519 sebelum mencatat *nonce* anti-replay di SQLite WAL.
 
 ---
 
 ## 7. Keunggulan Komparatif
 
-| Dimensi | GajahMada AI (`hoed/gajahmada-ai`) | AI Cloud Terpusat | LLM Open-Weight Monolitik |
+| Dimensi | GajahMada AI (`v2.6.0`) | AI Cloud Terpusat | LLM Open-Weight Mentah |
 | :--- | :--- | :--- | :--- |
-| **Topologi Infrastruktur** | Mesh P2P Terdesentralisasi + Web3 | Pusat Data Hyperscale Terpusat | Server Tunggal / Lokal Mandiri |
-| **Kedaulatan Data** | Kendali penuh di sisi *node* lokal | Bergantung pada kebijakan *cloud* pihak ketiga | Kendali lokal penuh (tanpa lapisan jaringan) |
-| **Jejak Komputasi** | Ringan (semantik 384-d + modular) | Klaster GPU kelas korporasi yang berat | Kebutuhan VRAM tinggi ($7\text{B}–70\text{B}+$) |
-| **Auditabilitas** | Tanda terima kriptografis & bukti *on-chain* | Log server internal yang tertutup | Hanya log lokal |
-| **Peran Ekosistem** | Jaringan koordinasi & inferensi otonom | Penyedia SaaS / API ujung-ke-ujung | Bobot model fondasi mentah |
+| **Jejak Control Plane** | `< 50 MB` CPU / Serverless + Node GPU Opsional | Hanya Cloud Tertutup | Wajib GPU / RAM Lokal Besar |
+| **Kejujuran Percakapan** | Native ber-quality gate + bukti bersumber + `answer_origin` | Generasi kotak hitam | Rentan halusinasi pada model kecil/awal |
+| **Privasi Data & Log** | RBAC 9-scope + redaksi rahasia/URL terpusat | Retensi telemetri pihak ketiga | Tanpa RBAC multi-scope bawaan |
+| **Ketahanan & Kendali** | Migrasi survival opt-in + approval manusia + kill switch | Bergantung uptime vendor | Gagal saat satu proses mati |
 
 ---
 
-## 8. Peta Jalan Pengembangan
-* **Fase 1 — Inti Node & Mesin 384-d (`v0.1.0-alpha`):** Rilis *runtime* dasar *node* Python, pemuat model terverifikasi SHA-256, dan *pipeline* *embedding* semantik 384-d lokal.
-* **Fase 2 — Jaringan P2P & Tanda Terima Kriptografis (`v0.2.0-beta`):** Implementasi penemuan *peer*, tanda terima eksekusi bertanda tangan, perlindungan *replay*, dan perutean kueri semantik.
-* **Fase 3 — Atestasi Kontrak Pintar (`v0.3.0`):** Penerapan kontrak pintar registri *node*, penilaian reputasi, dan mekanisme verifikasi tantangan/sengketa.
-* **Fase 4 — Ekosistem Model Nusantara (`v1.0.0`):** Peluncuran *adapter* siap pakai untuk model fondasi berbahasa Indonesia dan basis pengetahuan komunitas terfederasi.
+## 8. Peta Jalan Pengembangan & Batas Maturitas
+* **Beroperasi Hari Ini (`v2.6.0` — 265 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, serta Survival & PoI Fase 1–4.
+* **Sedang Berjalan (Komputasi GPU Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` dari checkpoint awal 60-step.
+* **Terkunci Prasyarat / Direncanakan:** Prediksi ancaman neural Fase 5 (`PREREQUISITE_NOT_MET_3_28B_TOKENS` hingga target `3.28B` token tercapai), ekspor kuantisasi CPU siap pakai, keluarga `OPTICORE`/`TITANFORGE` (saat ini murni kalkulator analitik), serta transpor WAN `libp2p` + konsensus BFT.
 
 ---
 
 ## 9. Penutup & Tata Kelola
-GajahMada AI menghadirkan cetak biru praktis bagi **infrastruktur AI berdaulat yang dimiliki komunitas di Indonesia**. Dengan memadukan inferensi semantik 384-d yang ringkas dan koordinasi Web3 yang dapat diverifikasi, arsitektur ini memastikan kecerdasan buatan tetap terbuka, dapat diaudit, dan tangguh terhadap kendali terpusat. Pengembang, peneliti AI, dan operator *node* diundang untuk berkontribusi melalui `https://github.com/hoed/gajahmada-ai`.
+GajahMada AI meletakkan fondasi rekayasa yang jujur, terukur, dan dapat diverifikasi untuk **infrastruktur AI berdaulat di Indonesia**—memadukan percakapan alami, pengetahuan terlacak, audit kriptografis, dan ketahanan terdistribusi di bawah kendali manusia sepenuhnya. Kontribusi terbuka melalui `https://github.com/hoed/gajahmada-ai`.

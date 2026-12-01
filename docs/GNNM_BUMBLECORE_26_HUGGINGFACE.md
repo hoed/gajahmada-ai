@@ -1,6 +1,6 @@
 # GajahMada GNNM BumbleCore 300M — Checkpoint & Hugging Face Distribution Specification (Release 2.6)
 
-Implemented in [export.py](file:///home/hoed/gajahmada/gajahmada_ai/gnnm/bumblecore/export.py) and automated via [release_bumblecore_300m_hf.py](file:///home/hoed/gajahmada/scripts/release_bumblecore_300m_hf.py).  
+Implemented in [export.py](../gajahmada_ai/gnnm/bumblecore/export.py) and automated via [release_bumblecore_300m_hf.py](../scripts/release_bumblecore_300m_hf.py).  
 **Live Published Repository:** **[Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)**
 
 ## 1. Honest Training Status & Untrained Guard

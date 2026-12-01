@@ -5,9 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [2.6.0] - 2026-11-30
+## [2.6.0] - 2026-12-01
 
 ### Added
+- **Survival Intelligence & Proof-of-Intelligence (PoI) Economy (`gajahmada_ai/survival/`, `gajahmada_ai/blockchain/`, `gajahmada_ai/memory/distributed.py`, `gajahmada_ai/api/survival_routes.py`):**
+  - Deterministic `SelfMonitor` (`0–100` health score, GIP/2.0 heartbeat broadcast) & rule-based `ThreatDetector` (`NOMINAL`, `WARNING`, `CRITICAL`, `TERMINAL`) coupled with `/brain` Observatory visual alert banners (`docs/SURVIVAL_ROADMAP.md`).
+  - `AES-256-GCM + ZLIB + Ed25519` `StateSerializer` (`< 50 MB` ceiling), explicit operator opt-in `PeerConsentConfig` (`config.yaml` `survival.allow_refuge: false` default) & `NodeScout` (`["ID"]` jurisdiction bound), and quorum `DistributedMemoryReplicator` (`min_quorum = 3`, signed Last-Write-Wins conflict resolution).
+  - `SurvivalAgent` with immutable `HARD_LIMITS` (`max_nodes = 10`, `owner_can_kill = True`), `MigrationPlanner` (`SHADOW`, `FAILOVER`, `SPLIT`), `HumanApprovalGateway` (`300s` safe-stay timeout), and non-negotiable `hard`/`soft` owner kill switch (`POST /api/v2/survival/shutdown`).
+  - Hash-chained `IntelligenceLedger`, SQLite WAL `ContributionTracker`, deterministic PoI `CreditLedger` (`/api/v2/blockchain/{contributions,ledger}`), and `AGENT`-scoped `SurvivalMemory` with an explicit `3.28B`-token convergence gate (`PREREQUISITE_NOT_MET_3_28B_TOKENS`) for Phase 5 neural threat forecasting.
 - **BumbleCore Native Inference Engine & Vercel Gateway (`gajahmada_ai/gnnm/inference.py`, `gajahmada_ai/inference_server/`, `gajahmada_ai/neural/gateway_backend.py`):**
   - Native PyTorch/Safetensors inference runtime (`BumbleCoreInferenceRuntime`) with checkpoint SHA-256 verification and standalone authenticated FastAPI Inference Server (`GET /health`, `GET /v1/models`, `POST /v1/generate`, `POST /v1/chat/completions`, JSON & SSE streaming).
   - Server-side `RemoteBumbleCoreGatewayBackend` for lightweight Vercel deployments with SSRF validation, circuit-breaker auto-fallback when the local/remote node is offline, and lazy 30-second auto-reconnect.
@@ -32,7 +37,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Enforced strictly read-only execution on unauthenticated `POST /ai/chat` (matching `/api/v2/intelligence/ask`), preventing unauthenticated memory, working-buffer, or ledger writes, while adding backward-compatible `session_id`, `history`, `response_style`, `sources`, and `diagnostic` support.
 - Removed raw Supabase project URLs and unredacted error strings from system telemetry logs (`server.py`), `/health`, and `SupabaseKnowledgeStore.health()`, and hardened `public.match_knowledge` in `supabase/schema.sql` with `visibility = 'COLLECTIVE'` and pinned `search_path = public, extensions`.
 - Hardened `deploy/cloudflare/start_inference_tunnel.sh` (removed hardcoded default key, fail-closed external secret validation ≥ 24 chars, never prints secret, verifies `/health` auth + model readiness before opening tunnel), switched `Dockerfile.inference` to non-root `appuser`, redacted anonymous `/node/dependencies` exact versions, and added `realpath` + `weights_only=True` guards to `trainer.py` checkpoint resume.
-- Extended SSRF validation (`ssrf.py`, `p2p.py`) with DNS A/AAAA inspection, IPv4-mapped IPv6 unpacking, CGNAT/IMDSv6 blocks, and `follow_redirects=False` on P2P HTTP clients.
+- Extended SSRF validation (`ssrf.py`, `p2p.py`) with DNS A/AAAA inspection, `OSError` resolver fault resilience on serverless runtimes, IPv4-mapped IPv6 unpacking, CGNAT/IMDSv6 blocks, and `follow_redirects=False` on P2P HTTP clients, plus fast `skip_contradiction_scan` bootstrap seeding on Vercel cold starts (`memory/manager.py`, `api/server.py`) and responsive mobile `/brain` layout (`interface/html/brain.css`).
 - Restricted `POST /api/v2/knowledge/promote/{record_id}` to block `SESSION`/`AGENT` promotion and require distinct organizations across federated `node_attestations`.
 - Redacted internal peer endpoint URLs on unauthenticated network status routes and aligned public documentation (`README.md`, `SECURITY.md`, `docs/CONVERSATIONAL_INTELLIGENCE.md`) with active runtime capabilities.
 
