@@ -5,6 +5,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.7.0] - 2026-12-01 — Distributed Intelligence Hardening
+
+### Added
+- **Real Two-Phase GIP/2.0 Distributed Survival Migration (`gajahmada_ai/survival/agent.py`, `state.py`, `migration.py`, `gateway.py`, `security/crypto.py`):**
+  - Implemented birational Ed25519 → X25519 recipient-specific key wrapping (`X25519-HKDF-SHA256-AES256GCM`) in `crypto.py` and `StateSerializer.serialize_state_for_recipient()` / `deserialize_state_for_recipient()`, ensuring ephemeral `AES-256-GCM` DEKs are decryptable solely by the intended target peer.
+  - Added two-phase authenticated GIP/2.0 migration protocol (`survival_state_transfer` → `MIGRATION_TRANSFER_ACK`/`NACK` → `survival_migration_commit` → `MIGRATION_COMMIT_ACK`) with deterministic per-target `migration_tx_id`, bounded timeout/retries, automatic `SPLIT` partial-failure rollback (`survival_migration_rollback`), encrypted-at-rest `RefugeGuestVault`, and cross-node replica recovery (`POST /api/v2/survival/recover`).
+  - Added `POST /api/v2/survival/{assess,peers/profile,recover}` routes and async `/api/v2/survival/approve` execution (`survival_routes.py`), strictly forbidding simulated transfers from marking `MIGRATION_COMMITTED` or recording `NODE_JOINED`.
+- **Authenticated GIP/2.0 Distributed Memory Transport (`gajahmada_ai/memory/distributed.py`, `api/v2_routes.py`):**
+  - Replaced local boolean callback assumptions with real authenticated GIP/2.0 replication envelopes (`mem_replicate_write`, `mem_replicate_read`, `mem_guest_purge`) requiring Ed25519-signed `MEM_REPLICATE_ACK` receipts from distinct non-revoked `TRUSTED` peers.
+  - Added SQLite WAL persistence (`distributed_memory.db`), replay-protected `replication_tx_id` / `envelope_nonce` transaction logs, read-after-write consistent quorum reads (`R + W > N`), total deterministic LWW tie-breaking, dynamic revocation checks, and `POST /api/v2/memory/replicate` + `GET /api/v2/memory/replicated/{record_id}` endpoints.
+- **PoI Economy Integrity & Concurrency Safety (`gajahmada_ai/blockchain/contribution.py`, `credit_ledger.py`, `chain.py`, `intelligence_ledger.py`):**
+  - Enforced persistent SQLite WAL storage, Ed25519 contributor signatures, `contribution_id` and `(node_id, contribution_type, evidence_hash)` uniqueness, ledger-backed evidence validation, idempotent reward issuance, `RLock`-serialized atomic `spend_credits()` (preventing concurrent double-spends), and auditable `REWARD_REVERSED` / `CREDIT_ADJUSTED` events (`INTERNAL_POI_COMPUTE_CREDIT` internal accounting unit).
+  - Added authenticated `POST /api/v2/blockchain/contributions/submit` and `POST /api/v2/blockchain/credits/{spend,reverse,adjust}` routes.
+- **Production Observability & Isolated 3-Node Multi-Process E2E Suite (`discovery.py`, `monitor.py`, `observability.py`, `tests/survival/test_p5_three_node_multiprocess_e2e.py`, `test_p6_production_observability.py`):**
+  - Tracked real remote peer liveliness via `PeerDiscoveryRegistry.mark_verified_contact()`, preventing local peer registration from falsely inferring remote `HEALTHY` status.
+  - Exposed all 9 truthful survival/replication runtime states (`LOCAL_ONLY`, `REPLICATION_PENDING`, `QUORUM_COMMITTED`, `MIGRATION_PREPARING`, `MIGRATION_TRANSFERRING`, `MIGRATION_VERIFIED`, `MIGRATION_COMMITTED`, `MIGRATION_FAILED`, `KILL_SWITCH_ACTIVE`) across `/api/v2/survival/status`, `/api/v2/observatory/overview`, and subsystem health telemetry.
+  - Verified all 11 end-to-end distributed scenarios across three live Uvicorn OS processes (`Node A`, `Node B`, `Node C`) communicating over real TCP HTTP + GIP/2.0 sockets, alongside multi-threaded PoI concurrency barriers and adversarial survival security tests.
+
+### Changed
+- Enforced single-use approval consumption (`consume_approval`), dual-side sender & recipient re-validation of `PeerConsentConfig`, `["ID"]` geographic sovereignty, and live host/budget resource limits prior to transfer and staging, plus immediate `_in_flight_kill_event` cancellation + rollback during owner shutdown.
+- Hardened `CentralizedSecurityLogger` (`security/logging.py`) to scrub `encryption_key`, `wrapped_dek_b64`, `ephemeral_pub_b64`, `wrap_nonce_b64`, and `vault_key` in both structured mappings and inline JSON/text logs, and enforced strict pure-JSON anti-code-execution schema validation on decrypted state snapshots.
+- Added optional `GAJAHMADA_DATA_DIR`, `GAJAHMADA_NODE_KEY_PATH`, and `GAJAHMADA_CONFIG_PATH` environment overrides (`api/server.py`) and direct loopback proxy bypass (`trust_env=False` in `network/transport.py`) for multi-node deployments.
+
+---
+
 ## [2.6.0] - 2026-12-01
 
 ### Added

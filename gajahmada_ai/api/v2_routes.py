@@ -87,6 +87,15 @@ class V2PeerTrustRequest(BaseModel):
     trust_state: str = Field(..., description="PENDING | AUTHENTICATED | TRUSTED | REVOKED")
 
 
+class V2MemoryReplicateRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=65536)
+    record_id: Optional[str] = Field(default=None, max_length=128)
+    memory_type: str = Field(default="semantic", max_length=32)
+    visibility_policy: str = Field(default="COLLECTIVE", max_length=32)
+    updated_at: Optional[float] = None
+    replication_tx_id: Optional[str] = Field(default=None, max_length=128)
+
+
 class V2HybridIngestRequest(BaseModel):
     content: str = Field(..., min_length=4, max_length=200000)
     source_type: str = Field(default="txt", max_length=32)
@@ -327,6 +336,39 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         memory = rt["memory"]
         auth.authenticate_request(request, required_capability="memory:backup")
         return memory.export_backup()
+
+    @router.post("/memory/replicate")
+    async def replicate_distributed_memory(req: V2MemoryReplicateRequest, request: Request):
+        """Authenticated GIP/2.0 quorum memory write across distinct TRUSTED peers."""
+        rt = get_runtime()
+        rt["auth"].authenticate_request(request, required_capability="memory:write")
+        dist_mem = rt["distributed_memory"]
+        try:
+            mtype = MemoryType(req.memory_type.strip().lower())
+            vis = VisibilityPolicy(req.visibility_policy.strip().upper())
+            return await dist_mem.replicate_write_async(
+                content=req.content,
+                record_id=req.record_id,
+                memory_type=mtype,
+                visibility_policy=vis,
+                updated_at=req.updated_at,
+                replication_tx_id=req.replication_tx_id,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/memory/replicated/{record_id}")
+    async def read_replicated_memory(record_id: str, request: Request):
+        """Read-after-write consistent verified quorum read across GIP/2.0 peers."""
+        rt = get_runtime()
+        rt["auth"].authenticate_request(request, required_capability="memory:read")
+        dist_mem = rt["distributed_memory"]
+        env = await dist_mem.read_nearest_async(record_id)
+        if env is None:
+            raise HTTPException(status_code=404, detail=f"Replicated record '{record_id}' not found.")
+        return {"found": True, "runtime_state": dist_mem.runtime_state, "envelope": env}
 
     @router.get("/knowledge")
     def get_knowledge_graph(request: Request, entity: Optional[str] = None, query: Optional[str] = None):
@@ -859,6 +901,33 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                 )
 
         # Step 3: Full 8-namespace GIP/2.0 operational dispatch
+        if msg.message_type == GIPMessageType.GIP_CAPABILITY and str(msg.payload.get("kind", "")).startswith("survival_"):
+            if msg.sender_node_id != identity.node_id and sender_trust != PeerTrustState.TRUSTED:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Survival capability message requires TRUSTED peer (current='{sender_trust.value}').",
+                )
+            surv_agent = rt.get("survival_agent")
+            if surv_agent is not None and msg.payload.get("kind") == "survival_refuge_profile":
+                surv_agent.scout.register_peer_refuge_profile(
+                    msg.sender_node_id,
+                    allow_refuge=bool(msg.payload.get("allow_refuge", False)),
+                    ram_gb=float(msg.payload.get("ram_gb", 0.0)),
+                    cpu_cores=int(msg.payload.get("cpu_cores", 0)),
+                    jurisdiction=str(msg.payload.get("jurisdiction", "ID")),
+                    max_guest_models=int(msg.payload.get("max_guest_models", 2)),
+                    current_guests=int(msg.payload.get("current_guests", 0)),
+                    resource_limit_percent=int(msg.payload.get("resource_limit_percent", 30)),
+                    latency_ms=float(msg.payload.get("latency_ms", 25.0)),
+                )
+            ack = GIPMessage(
+                message_type=GIPMessageType.GIP_CAPABILITY,
+                sender_node_id=identity.node_id,
+                recipient_node_id=msg.sender_node_id,
+                payload={"status": "accepted", "in_reply_to": msg.message_id},
+            ).sign(identity)
+            return {"accepted": True, "status": "accepted", "ack": ack.model_dump()}
+
         if msg.message_type in (GIPMessageType.GIP_IDENTITY, GIPMessageType.GIP_DISCOVERY, GIPMessageType.GIP_CAPABILITY):
             raw_ep = str(msg.payload.get("endpoint", "")).strip()
             if not raw_ep:
@@ -997,6 +1066,16 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
             return {"accepted": True, "consensus": eval_res}
 
         if msg.message_type == GIPMessageType.GIP_SYNC:
+            surv_agent = rt.get("survival_agent")
+            if surv_agent is not None:
+                surv_out = surv_agent.handle_incoming_gip(msg)
+                if surv_out is not None:
+                    return surv_out
+            dist_mem = rt.get("distributed_memory")
+            if dist_mem is not None:
+                dm_out = dist_mem.handle_incoming_gip(msg)
+                if dm_out is not None:
+                    return dm_out
             sync_report = synchronizer.ingest_sync_message(msg)
             return {"accepted": True, "sync_report": sync_report}
 

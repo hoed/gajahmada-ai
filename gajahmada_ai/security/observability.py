@@ -79,6 +79,9 @@ def build_subsystem_health_report(rt: Dict[str, Any]) -> Dict[str, Any]:
     reg = rt.get("gnnm_registry")
     supabase = rt.get("supabase")
     p2p = rt.get("p2p")
+    discovery = rt.get("discovery")
+    surv_agent = rt.get("survival_agent")
+    dist_mem = rt.get("distributed_memory")
 
     from gajahmada_ai.gnnm.model import HAS_TORCH
 
@@ -94,8 +97,30 @@ def build_subsystem_health_report(rt: Dict[str, Any]) -> Dict[str, Any]:
     )
     learning_status = "HEALTHY" if HAS_TORCH else "UNAVAILABLE"
     registry_status = "HEALTHY" if reg is not None else "NOT_CONFIGURED"
-    distributed_status = "HEALTHY" if (p2p is not None and len(getattr(p2p, "peers", [])) > 0) else "NOT_CONFIGURED"
+
+    registered_peers_count = (
+        len(discovery.list_active_peers())
+        if discovery is not None
+        else len(getattr(p2p, "peers", []))
+    )
+    bootstrap_urls_count = len(getattr(p2p, "peers", [])) if p2p is not None else 0
+    verified_live_peers_count = discovery.verified_live_peers_count() if discovery is not None else 0
+
+    # Never infer remote node availability from locally registered peer URLs/descriptors!
+    if verified_live_peers_count > 0:
+        distributed_status = "HEALTHY"
+    elif registered_peers_count > 0 or bootstrap_urls_count > 0:
+        distributed_status = "DEGRADED"
+    else:
+        distributed_status = "NOT_CONFIGURED"
+
     supabase_status = "HEALTHY" if (supabase and getattr(supabase, "configured", False)) else "NOT_CONFIGURED"
+    surv_runtime_state = surv_agent.runtime_state if surv_agent is not None else "LOCAL_ONLY"
+    surv_sub_status = (
+        "UNAVAILABLE"
+        if surv_runtime_state == "KILL_SWITCH_ACTIVE"
+        else ("DEGRADED" if surv_runtime_state == "MIGRATION_FAILED" else "HEALTHY")
+    )
 
     return {
         "api": {"status": "HEALTHY", "version": "2.0.0"},
@@ -130,7 +155,18 @@ def build_subsystem_health_report(rt: Dict[str, Any]) -> Dict[str, Any]:
         },
         "distributed_network": {
             "status": distributed_status,
-            "peers_count": len(getattr(p2p, "peers", [])) if p2p else 0,
+            "peers_count": verified_live_peers_count,
+            "verified_live_peers_count": verified_live_peers_count,
+            "registered_peers_count": registered_peers_count,
+            "bootstrap_urls_count": bootstrap_urls_count,
+            "remote_availability_verified": verified_live_peers_count > 0,
+        },
+        "survival_runtime": {
+            "status": surv_sub_status,
+            "runtime_state": surv_runtime_state,
+            "kill_switch_active": bool(getattr(surv_agent, "kill_switch_active", False)),
+            "origin_available": bool(getattr(surv_agent, "origin_available", True)),
+            "replication_state": dist_mem.runtime_state if dist_mem is not None else "LOCAL_ONLY",
         },
         "supabase_remote_store": {
             "status": supabase_status,

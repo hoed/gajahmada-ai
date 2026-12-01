@@ -92,6 +92,8 @@ SENSITIVE_ENV_VARS = frozenset({
     "GAJAHMADA_OPERATOR_API_KEY",
     "GAJAHMADA_JWT_SECRET",
     "GAJAHMADA_NODE_PRIVATE_KEY",
+    "GAJAHMADA_NODE_SEED",
+    "GAJAHMADA_SURVIVAL_WEBHOOK_URL",
     "CLOUDFLARE_TUNNEL_TOKEN",
     "CF_TUNNEL_TOKEN",
     "TUNNEL_TOKEN",
@@ -109,6 +111,14 @@ SENSITIVE_KEY_TOKENS = (
     "cookie",
     "credential",
     "private_key",
+    "encryption_key",
+    "snapshot_key",
+    "state_key",
+    "wrapped_dek",
+    "ephemeral_pub",
+    "wrap_nonce",
+    "vault_key",
+    "node_seed",
     "service_role",
     "jwt",
     "bearer",
@@ -175,6 +185,9 @@ _KNOWN_TOKEN_RE = re.compile(
 _PEM_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
     re.IGNORECASE,
+)
+_SNAPSHOT_KEY_INLINE_RE = re.compile(
+    r"(?i)(['\"]?)\b(encryption_key|snapshot_key|state_key|wrapped_dek(?:_b64)?|ephemeral_pub(?:_b64)?|wrap_nonce(?:_b64)?|dek|kek|vault_key|node_seed)\b\1\s*[:=]\s*(['\"]?)[^\s,'\";\r\n}\]]+(\3)"
 )
 _ABS_PATH_RE = re.compile(r"(?:/(?:home|Users|root|var|etc|tmp|app|opt)/[^\s:'\",)\]]+)")
 
@@ -270,8 +283,9 @@ def sanitize_text(
     # 3. Structurally sanitize URLs (DB strings, embedded creds, query params, Supabase hosts)
     s = _URL_RE.sub(lambda m: sanitize_url(m.group(0)), s)
 
-    # 4. Redact explicit env assignments (e.g., SUPABASE_SERVICE_ROLE_KEY=..., SUPABASE_URL=...)
+    # 4. Redact explicit env assignments and inline survival snapshot key material
     s = _ENV_ASSIGN_RE.sub(lambda m: f"{m.group(1)}=[REDACTED]", s)
+    s = _SNAPSHOT_KEY_INLINE_RE.sub(lambda m: f"{m.group(2)}=[REDACTED_KEY]", s)
 
     # 5. Redact sensitive HTTP header lines
     s = _HEADER_SECRET_RE.sub(lambda m: f"{m.group(1)}: [REDACTED]", s)

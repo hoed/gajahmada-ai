@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Optional
+from urllib.parse import urlsplit
 import httpx
 
 from gajahmada_ai.network.protocol import GIPMessage
@@ -36,14 +37,19 @@ class AuthenticatedHTTPTransport(TransportBackend):
         self._direct_handlers[clean] = handler
 
     async def send_message(self, peer_endpoint: str, message: GIPMessage) -> Dict[str, Any]:
+        import inspect
+
         ok, clean = validate_peer_url(peer_endpoint, allow_local=self.allow_local)
         if not ok:
             raise ValueError(f"Transport SSRF guard blocked peer '{peer_endpoint}': {clean}")
 
         if clean in self._direct_handlers:
-            return self._direct_handlers[clean](message)
+            out = self._direct_handlers[clean](message)
+            return await out if inspect.isawaitable(out) else out
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        host = (urlsplit(clean).hostname or "").lower()
+        use_trust_env = host not in ("127.0.0.1", "localhost", "::1")
+        async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=False, trust_env=use_trust_env) as client:
             res = await client.post(
                 f"{clean}/api/v2/network/gip",
                 json=message.model_dump(),

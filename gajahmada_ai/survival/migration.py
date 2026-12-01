@@ -1,35 +1,24 @@
 """
-GajahMada AI — MigrationPlanner & StateSerializer (`gajahmada_ai/survival/migration.py`).
+GajahMada AI — MigrationPlanner & State Lifecycle (`gajahmada_ai/survival/migration.py`).
 
 Purpose:
     Formulates deterministic, human-auditable survival migration plans (`SHADOW`,
-    `FAILOVER`, `SPLIT`) from a `ThreatLevel` and ranked `RefugeCandidate` list while
-    enforcing consent, `max_nodes`, and geographic bounds. Also re-exports `StateSerializer`
-    for cohesive access to state packaging during migration.
-
-Inputs:
-    - `threat_level`: Current `ThreatLevel` from `SelfMonitor` / `ThreatDetector`.
-    - `candidates`: Ranked eligible `RefugeCandidate` list from `NodeScout`.
-    - `known_approved_nodes`: Set of `node_id`s previously approved by the human owner.
-
-Outputs:
-    - `MigrationStrategy` enum and `MigrationPlan` dataclass with human-readable
-      justification, resource bounds, and approval requirements.
-
-Side Effects:
-    - Pure planning logic; ledger persistence is performed by `SurvivalAgent` / `IntelligenceLedger`
-      prior to execution. Respects `kill_switch_active`.
+    `FAILOVER`, `SPLIT`) with deterministic idempotent per-target `migration_tx_ids`,
+    single-use approval state tracking, and truthful runtime status transitions:
+      `PENDING_APPROVAL` / `APPROVED` -> `MIGRATION_PREPARING` -> `MIGRATION_TRANSFERRING`
+      -> `MIGRATION_VERIFIED` -> `MIGRATION_COMMITTED` (or `MIGRATION_FAILED` / `ABORTED`).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import hashlib
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Set
 
 from gajahmada_ai.survival.scout import RefugeCandidate
-from gajahmada_ai.survival.state import MAX_SNAPSHOT_BYTES, StateSerializer
+from gajahmada_ai.survival.state import MAX_SNAPSHOT_BYTES, RefugeGuestVault, StateSerializer
 from gajahmada_ai.survival.threat import ThreatLevel
 
 __all__ = [
@@ -37,6 +26,7 @@ __all__ = [
     "MigrationPlan",
     "MigrationPlanner",
     "MigrationStrategy",
+    "RefugeGuestVault",
     "StateSerializer",
 ]
 
@@ -45,13 +35,21 @@ class MigrationStrategy(str, Enum):
     """Canonical survival migration strategies (Roadmap Phase 3.2)."""
 
     SHADOW = "SHADOW"      # Replicate state to refuge node while staying active on primary
-    FAILOVER = "FAILOVER"  # Full cutover to refuge node when primary is TERMINAL
+    FAILOVER = "FAILOVER"  # Full cutover to refuge node when primary is TERMINAL (only after verified commit)
     SPLIT = "SPLIT"        # Distribute survival load across multiple consenting nodes
+
+
+def derive_migration_tx_id(origin_node_id: str, plan_id: str, target_node_id: str) -> str:
+    """Deterministic idempotent transaction ID per `(origin_node_id, plan_id, target_node_id)`."""
+    digest = hashlib.sha256(
+        f"migtx-v27|{origin_node_id}|{plan_id}|{target_node_id}".encode("utf-8")
+    ).hexdigest()[:24]
+    return f"mtx-{digest}"
 
 
 @dataclass
 class MigrationPlan:
-    """Auditable migration plan with human-readable justification."""
+    """Auditable migration plan with idempotent transaction IDs and cryptographic receipts."""
 
     plan_id: str
     strategy: MigrationStrategy
@@ -61,11 +59,20 @@ class MigrationPlan:
     requires_human_approval: bool
     new_unapproved_node_ids: List[str]
     justification: str
-    status: str = "PLANNED"  # PLANNED | PENDING_APPROVAL | APPROVED | EXECUTED | ABORTED | ABORTED_TIMEOUT
+    status: str = "PLANNED"
     created_at: float = field(default_factory=time.time)
     expires_at: float = 0.0
+    approval_consumed: bool = False
+    migration_tx_ids: Dict[str, str] = field(default_factory=dict)
+    verified_acks: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    commit_acks: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    failure_reason: Optional[str] = None
     ledger_block_index: Optional[int] = None
     execution_receipt: Optional[Dict[str, Any]] = None
+
+    @property
+    def is_committed(self) -> bool:
+        return self.status == "MIGRATION_COMMITTED"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -78,6 +85,12 @@ class MigrationPlan:
             "new_unapproved_node_ids": list(self.new_unapproved_node_ids),
             "justification": self.justification,
             "status": self.status,
+            "committed": self.is_committed,
+            "approval_consumed": self.approval_consumed,
+            "migration_tx_ids": dict(self.migration_tx_ids),
+            "verified_acks": dict(self.verified_acks),
+            "commit_acks": dict(self.commit_acks),
+            "failure_reason": self.failure_reason,
             "created_at": round(self.created_at, 4),
             "expires_at": round(self.expires_at, 4),
             "ledger_block_index": self.ledger_block_index,
@@ -129,7 +142,6 @@ class MigrationPlanner:
         if not eligible:
             return None
 
-        # Choose strategy deterministically unless explicitly overridden
         if preferred_strategy is not None:
             strategy = preferred_strategy
         elif threat_level == ThreatLevel.TERMINAL:
@@ -158,8 +170,13 @@ class MigrationPlanner:
             f"{'Menunggu persetujuan eksplisit pemilik sebelum migrasi ke node baru.' if needs_approval else 'Seluruh node tujuan sudah disetujui sebelumnya.'}"
         )
 
+        plan_id = f"mig-{uuid.uuid4().hex[:12]}"
+        tx_ids = {
+            c.node_id: derive_migration_tx_id(self.origin_node_id, plan_id, c.node_id)
+            for c in chosen
+        }
         return MigrationPlan(
-            plan_id=f"mig-{uuid.uuid4().hex[:12]}",
+            plan_id=plan_id,
             strategy=strategy,
             threat_level=threat_level,
             origin_node_id=self.origin_node_id,
@@ -170,4 +187,5 @@ class MigrationPlanner:
             status="PENDING_APPROVAL" if needs_approval else "APPROVED",
             created_at=ts,
             expires_at=ts + float(approval_timeout_seconds),
+            migration_tx_ids=tx_ids,
         )

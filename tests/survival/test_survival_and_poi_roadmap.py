@@ -186,38 +186,68 @@ def test_phase2_node_scout_consent_protocol_and_geographic_sovereignty(tmp_path)
 
 
 def test_phase2_distributed_memory_quorum_and_signed_lww(tmp_path):
+    from gajahmada_ai.network.protocol import GIPProtocolValidator
+
     ident = NodeIdentity(key_path=str(tmp_path / "n0.pem"))
     peer_b = NodeIdentity(key_path=str(tmp_path / "nb.pem"))
-    mem = MemoryManager(embed_fn=_dummy_embed, sqlite_path=str(tmp_path / "m.db"), backup_dir=str(tmp_path / "o"))
-    rep = DistributedMemoryReplicator(local_memory=mem, identity=ident, min_quorum=3)
+    peer_c = NodeIdentity(key_path=str(tmp_path / "nc.pem"))
 
-    store_1, store_2 = {}, {}
-    # With only 1 remote replica (local + r1 = 2 < 3), quorum_committed must be False
-    rep.register_replica(
-        ReplicaNodeHandle(
-            node_id="rep-1",
-            latency_ms=15.0,
-            write_fn=lambda env: (store_1.__setitem__(env["record_id"], env) or True),
-            read_fn=lambda rid: store_1.get(rid),
-            purge_fn=lambda origin: len(store_1),
-        )
+    transport = AuthenticatedHTTPTransport(allow_local=False)
+    disc_a = PeerDiscoveryRegistry()
+    mem_a = MemoryManager(embed_fn=_dummy_embed, sqlite_path=str(tmp_path / "ma.db"), backup_dir=str(tmp_path / "oa"))
+    rep = DistributedMemoryReplicator(
+        local_memory=mem_a,
+        identity=ident,
+        min_quorum=3,
+        discovery=disc_a,
+        transport=transport,
+        storage_path=str(tmp_path / "dm_a.db"),
     )
+
+    # Build two real GIP/2.0 peer memory replicators (Node B & Node C)
+    def _make_peer_rep(peer_ident, label, ep):
+        disc_p = PeerDiscoveryRegistry()
+        disc_p.register_peer(ident.node_id, "https://93.184.216.34:8500", trust_state=PeerTrustState.TRUSTED)
+        mem_p = MemoryManager(
+            embed_fn=_dummy_embed,
+            sqlite_path=str(tmp_path / f"m_{label}.db"),
+            backup_dir=str(tmp_path / f"o_{label}"),
+        )
+        rep_p = DistributedMemoryReplicator(
+            local_memory=mem_p,
+            identity=peer_ident,
+            min_quorum=1,
+            discovery=disc_p,
+            storage_path=str(tmp_path / f"dm_{label}.db"),
+        )
+        val_p = GIPProtocolValidator(local_identity=peer_ident)
+
+        def _handler(msg):
+            ok, reason = val_p.validate(msg)
+            assert ok, reason
+            return rep_p.handle_incoming_gip(msg)
+
+        transport.register_direct_peer(ep, _handler)
+        return rep_p
+
+    ep_b = "https://93.184.216.34:8501"
+    ep_c = "https://93.184.216.34:8502"
+    _make_peer_rep(peer_b, "b", ep_b)
+    _make_peer_rep(peer_c, "c", ep_c)
+
+    # With only 1 trusted remote peer (local + peer_b = 2 < 3), quorum_committed must be False
+    disc_a.register_peer(peer_b.node_id, ep_b, trust_state=PeerTrustState.TRUSTED)
     w_partial = rep.replicate_write("Pengetahuan Nusantara 1")
     assert w_partial["confirmations"] == 2 and w_partial["quorum_committed"] is False
+    assert w_partial["runtime_state"] == "REPLICATION_PENDING"
 
-    # Add 2nd remote replica -> local + r1 + r2 = 3 >= 3 -> quorum_committed True!
-    rep.register_replica(
-        ReplicaNodeHandle(
-            node_id="rep-2",
-            latency_ms=8.0,
-            write_fn=lambda env: (store_2.__setitem__(env["record_id"], env) or True),
-            read_fn=lambda rid: store_2.get(rid),
-        )
-    )
+    # Add 2nd distinct trusted peer -> local + peer_b + peer_c = 3 >= 3 -> quorum_committed True!
+    disc_a.register_peer(peer_c.node_id, ep_c, trust_state=PeerTrustState.TRUSTED)
     w_quorum = rep.replicate_write("Pengetahuan Nusantara Quorum")
     assert w_quorum["confirmations"] == 3 and w_quorum["quorum_committed"] is True
+    assert w_quorum["runtime_state"] == "QUORUM_COMMITTED"
 
-    # Nearest read verifies signature & checksum
+    # Read-after-write consistent read verifies signature & checksum
     fetched = rep.read_nearest(w_quorum["record_id"])
     assert fetched is not None and fetched["content"] == "Pengetahuan Nusantara Quorum"
 
@@ -235,13 +265,41 @@ def test_phase2_distributed_memory_quorum_and_signed_lww(tmp_path):
 
 
 def test_phase3_survival_agent_approval_loop_hard_limits_and_kill_switch(tmp_path):
+    from gajahmada_ai.network.protocol import GIPProtocolValidator
+
     ident = NodeIdentity(key_path=str(tmp_path / "primary.pem"))
     refuge_peer = NodeIdentity(key_path=str(tmp_path / "refuge1.pem"))
     ledger = IntelligenceLedger(identity=ident)
     disc = PeerDiscoveryRegistry()
-    disc.register_peer(refuge_peer.node_id, "https://refuge1.id.example", node_name="jakarta-node-1", trust_state=PeerTrustState.TRUSTED)
+    peer_url = "https://93.184.216.34:8443"
+    disc.register_peer(refuge_peer.node_id, peer_url, node_name="jakarta-node-1", trust_state=PeerTrustState.TRUSTED)
 
-    mon = SelfMonitor(identity=ident, ledger=ledger, discovery=disc)
+    # Set up real consenting recipient refuge node with GIPProtocolValidator
+    refuge_ledger = IntelligenceLedger(identity=refuge_peer)
+    refuge_disc = PeerDiscoveryRegistry()
+    refuge_disc.register_peer(ident.node_id, "https://93.184.216.34:8444", trust_state=PeerTrustState.TRUSTED)
+    refuge_consent = PeerConsentConfig(allow_refuge=True, max_guest_models=2, resource_limit_percent=30, jurisdiction="ID")
+    refuge_mon = SelfMonitor(identity=refuge_peer, ledger=refuge_ledger, discovery=refuge_disc)
+    refuge_scout = NodeScout(discovery=refuge_disc, ledger=refuge_ledger, local_consent=refuge_consent)
+    refuge_agent = SurvivalAgent(
+        identity=refuge_peer,
+        ledger=refuge_ledger,
+        monitor=refuge_mon,
+        scout=refuge_scout,
+        vault_storage_dir=str(tmp_path / "refuge_vault"),
+    )
+    refuge_validator = GIPProtocolValidator(local_identity=refuge_peer)
+
+    def _recipient_gip_handler(msg):
+        ok, reason = refuge_validator.validate(msg)
+        assert ok, f"GIP validation failed: {reason}"
+        out = refuge_agent.handle_incoming_gip(msg)
+        return out if out is not None else {"accepted": True}
+
+    transport = AuthenticatedHTTPTransport(allow_local=False)
+    transport.register_direct_peer(peer_url, _recipient_gip_handler)
+
+    mon = SelfMonitor(identity=ident, ledger=ledger, discovery=disc, transport=transport)
     scout = NodeScout(discovery=disc, ledger=ledger)
     scout.register_peer_refuge_profile(refuge_peer.node_id, allow_refuge=True, ram_gb=8.0, cpu_cores=4, jurisdiction="ID")
 
@@ -253,6 +311,7 @@ def test_phase3_survival_agent_approval_loop_hard_limits_and_kill_switch(tmp_pat
         monitor=mon,
         scout=scout,
         distributed_memory=rep,
+        transport=transport,
         memory_manager=mem,
     )
 
@@ -266,14 +325,16 @@ def test_phase3_survival_agent_approval_loop_hard_limits_and_kill_switch(tmp_pat
     with pytest.raises(PermissionError):
         agent.execute_plan(plan_id)
 
-    # 3. Owner approves -> executes & records MIGRATION_APPROVED, MIGRATION_INITIATED, NODE_JOINED on ledger
+    # 3. Owner approves -> executes real GIP/2.0 transfer + verified ACK + commit
     executed = agent.approve_and_execute(plan_id, actor="hoed", note="Approved Jakarta refuge")
-    assert executed.status == "EXECUTED"
+    assert executed.status == "MIGRATION_COMMITTED"
+    assert executed.is_committed is True
     assert refuge_peer.node_id in agent._active_guest_nodes
+    assert refuge_agent.guest_vault.active_guest_count() == 1
 
     # 4. Timeout test: a new unapproved peer expires after 300s -> defaults to ABORTED_TIMEOUT (safe stay)
     refuge_peer_2 = NodeIdentity(key_path=str(tmp_path / "refuge2.pem"))
-    disc.register_peer(refuge_peer_2.node_id, "https://refuge2.id.example", trust_state=PeerTrustState.TRUSTED)
+    disc.register_peer(refuge_peer_2.node_id, "https://93.184.216.34:8445", trust_state=PeerTrustState.TRUSTED)
     scout.register_peer_refuge_profile(refuge_peer_2.node_id, allow_refuge=True, ram_gb=16.0, cpu_cores=8, jurisdiction="ID")
     out2 = agent.assess_and_plan(
         override_metrics={"admin_key_rotation_failed": True, "ram_free_mb": 2048.0, "cpu_percent": 10.0, "disk_percent": 20.0},
@@ -333,8 +394,8 @@ def test_phase4_poi_reward_determinism_and_credit_ledger(tmp_path):
     tracker = ContributionTracker(db_path=str(tmp_path / "poi.db"))
     credits = CreditLedger(ledger=ledger, contribution_tracker=tracker)
 
-    c_inf = tracker.record_inference(ident.node_id, 500, quality_score=1.0, task_multiplier=0.02)  # 10.0 credits
-    c_ref = tracker.record_refuge_provided(ident.node_id, refuge_hours=1.0, resource_percent_given=15.0)  # 15.0 credits
+    c_inf = tracker.record_inference(ident.node_id, 500, signer=ident, quality_score=1.0, task_multiplier=0.02)  # 10.0 credits
+    c_ref = tracker.record_refuge_provided(ident.node_id, refuge_hours=1.0, resource_percent_given=15.0, signer=ident)  # 15.0 credits
     credits.issue_reward_for_contribution(c_inf)
     credits.issue_reward_for_contribution(c_ref)
     assert credits.get_balance(ident.node_id) == 25.0
@@ -457,5 +518,6 @@ def test_survival_and_poi_api_endpoints_and_rbac():
         server.survival_agent.planner.reset_kill_switch()
         server.survival_agent.serializer.reset_kill_switch()
         server.survival_agent.approval_gateway.reset_kill_switch()
+        server.survival_agent.guest_vault.reset_kill_switch()
         server.distributed_memory.reset_kill_switch()
         server.survival_memory.reset_kill_switch()

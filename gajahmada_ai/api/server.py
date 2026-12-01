@@ -85,7 +85,7 @@ START_TIME = time.time()
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
 UI_PATH = os.path.join(_ROOT, "interface", "html")
-CONFIG_PATH = os.path.join(_ROOT, "config.yaml")
+CONFIG_PATH = os.environ.get("GAJAHMADA_CONFIG_PATH", "").strip() or os.path.join(_ROOT, "config.yaml")
 
 
 def get_system_time_info() -> Dict[str, Any]:
@@ -241,11 +241,16 @@ def ensure_initialized():
         except Exception:
             pass
 
-    storage_dir = "/tmp/knowledge_store" if IS_VERCEL else os.path.join(_ROOT, "knowledge_store")
+    data_root = os.environ.get("GAJAHMADA_DATA_DIR", "").strip() or _ROOT
+    storage_dir = "/tmp/knowledge_store" if IS_VERCEL else os.path.join(data_root, "knowledge_store")
     os.makedirs(storage_dir, exist_ok=True)
 
     if identity is None:
-        key_path = "/tmp/node_key.pem" if IS_VERCEL else os.path.join(_ROOT, "node_key.pem")
+        key_path = (
+            "/tmp/node_key.pem"
+            if IS_VERCEL
+            else (os.environ.get("GAJAHMADA_NODE_KEY_PATH", "").strip() or os.path.join(data_root, "node_key.pem"))
+        )
         identity = NodeIdentity(key_path=key_path)
         record_log("security.crypto", "OK", f"Ed25519 NodeIdentity loaded: {identity.node_id[:14]}...")
 
@@ -448,13 +453,27 @@ def ensure_initialized():
     if credit_ledger is None:
         credit_ledger = CreditLedger(ledger=intelligence_ledger, contribution_tracker=contribution_tracker)
 
+    gip_transport = AuthenticatedHTTPTransport(allow_local=not IS_VERCEL)
+
     if distributed_memory is None:
-        distributed_memory = DistributedMemoryReplicator(local_memory=memory_manager, identity=identity)
+        distributed_memory = DistributedMemoryReplicator(
+            local_memory=memory_manager,
+            identity=identity,
+            discovery=peer_discovery,
+            transport=gip_transport,
+            storage_path=os.path.join(storage_dir, "distributed_memory.db"),
+        )
+
+    if survival_memory is None:
+        survival_memory = SurvivalMemory(
+            memory_manager=memory_manager,
+            ledger=intelligence_ledger,
+            node_id=identity.node_id if identity else "local",
+        )
 
     if survival_agent is None:
         consent_cfg = PeerConsentConfig.from_dict(runtime_config.get("survival"))
         threat_det = ThreatDetector(ledger=intelligence_ledger)
-        gip_transport = AuthenticatedHTTPTransport(allow_local=not IS_VERCEL)
         self_mon = SelfMonitor(
             identity=identity,
             threat_detector=threat_det,
@@ -479,22 +498,17 @@ def ensure_initialized():
             scout=scout,
             approval_gateway=approval_gw,
             distributed_memory=distributed_memory,
+            survival_memory=survival_memory,
             transport=gip_transport,
             memory_manager=memory_manager,
             retriever=hybrid_retriever,
+            vault_storage_dir=os.path.join(storage_dir, "refuge_guests"),
         )
         record_log(
             "survival.agent",
             "OK",
             f"SurvivalAgent active (allow_refuge={consent_cfg.allow_refuge}, max_nodes={SurvivalAgent.HARD_LIMITS['max_nodes']})",
             event="survival.initialized",
-        )
-
-    if survival_memory is None:
-        survival_memory = SurvivalMemory(
-            memory_manager=memory_manager,
-            ledger=intelligence_ledger,
-            node_id=identity.node_id if identity else "local",
         )
 
     if supabase_store is None:

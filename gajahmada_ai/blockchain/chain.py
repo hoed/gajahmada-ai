@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -167,6 +168,7 @@ class AIBlockchain:
         self.status: str = "HEALTHY"
         self.corruption_error: Optional[str] = None
         self._verifier = NodeIdentity(key_path=None)
+        self._lock = threading.RLock()
 
         if self.storage_path and os.path.exists(self.storage_path):
             self.load()
@@ -186,25 +188,27 @@ class AIBlockchain:
         )
 
     def get_latest_block(self) -> Block:
-        if not self.chain:
-            raise LedgerCorruptedError(self.corruption_error or "Ledger is empty or corrupted.")
-        return self.chain[-1]
+        with self._lock:
+            if not self.chain:
+                raise LedgerCorruptedError(self.corruption_error or "Ledger is empty or corrupted.")
+            return self.chain[-1]
 
     def add_block(self, new_block: Block) -> Block:
-        if self.status == "LEDGER_CORRUPTED":
-            raise LedgerCorruptedError(
-                f"Cannot append block while ledger is in LEDGER_CORRUPTED state: {self.corruption_error}"
-            )
-        new_block.index = len(self.chain)
-        new_block.previous_hash = self.get_latest_block().hash
-        new_block.hash = new_block.calculate_hash()
-        target_prefix = "0" * self.difficulty
-        while not new_block.hash.startswith(target_prefix):
-            new_block.nonce += 1
+        with self._lock:
+            if self.status == "LEDGER_CORRUPTED":
+                raise LedgerCorruptedError(
+                    f"Cannot append block while ledger is in LEDGER_CORRUPTED state: {self.corruption_error}"
+                )
+            new_block.index = len(self.chain)
+            new_block.previous_hash = self.get_latest_block().hash
             new_block.hash = new_block.calculate_hash()
-        self.chain.append(new_block)
-        self.save()
-        return new_block
+            target_prefix = "0" * self.difficulty
+            while not new_block.hash.startswith(target_prefix):
+                new_block.nonce += 1
+                new_block.hash = new_block.calculate_hash()
+            self.chain.append(new_block)
+            self.save()
+            return new_block
 
     def record_event(
         self,
@@ -213,34 +217,35 @@ class AIBlockchain:
         identity: NodeIdentity,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Block:
-        """Record a typed, full-envelope Ed25519 signed audit event on the ledger."""
-        if self.status == "LEDGER_CORRUPTED":
-            raise LedgerCorruptedError(
-                f"Cannot record event while ledger is in LEDGER_CORRUPTED state: {self.corruption_error}"
-            )
-        t0 = time.time()
-        ev_name = event_type.value if isinstance(event_type, LedgerEventType) else str(event_type)
-        meta = metadata or {}
-        next_idx = len(self.chain)
-        prev_hash = self.get_latest_block().hash
-        task_hash = hashlib.sha256(
-            canonical_json_bytes({"event_type": ev_name, "ref": content_reference, "ts": t0, "metadata": meta})
-        ).hexdigest()
+        """Record a typed, full-envelope Ed25519 signed audit event on the ledger (concurrency-safe)."""
+        with self._lock:
+            if self.status == "LEDGER_CORRUPTED":
+                raise LedgerCorruptedError(
+                    f"Cannot record event while ledger is in LEDGER_CORRUPTED state: {self.corruption_error}"
+                )
+            t0 = time.time()
+            ev_name = event_type.value if isinstance(event_type, LedgerEventType) else str(event_type)
+            meta = metadata or {}
+            next_idx = len(self.chain)
+            prev_hash = self.get_latest_block().hash
+            task_hash = hashlib.sha256(
+                canonical_json_bytes({"event_type": ev_name, "ref": content_reference, "ts": t0, "metadata": meta})
+            ).hexdigest()
 
-        block = Block(
-            index=next_idx,
-            timestamp=t0,
-            task_hash=task_hash,
-            node_id=identity.node_id,
-            previous_hash=prev_hash,
-            signature="",
-            event_type=ev_name,
-            event_ref=content_reference[:128],
-            metadata=meta,
-            schema_version=2,
-        )
-        block.signature = identity.sign_message(block.signable_envelope_bytes())
-        return self.add_block(block)
+            block = Block(
+                index=next_idx,
+                timestamp=t0,
+                task_hash=task_hash,
+                node_id=identity.node_id,
+                previous_hash=prev_hash,
+                signature="",
+                event_type=ev_name,
+                event_ref=content_reference[:128],
+                metadata=meta,
+                schema_version=2,
+            )
+            block.signature = identity.sign_message(block.signable_envelope_bytes())
+            return self.add_block(block)
 
     def _is_valid_genesis_block(self, block: Block) -> bool:
         return (
@@ -267,69 +272,73 @@ class AIBlockchain:
         return self._verifier.verify_message(block.task_hash.encode("utf-8"), block.signature, block.node_id)
 
     def is_chain_valid(self, verify_signatures: bool = True) -> bool:
-        if self.status == "LEDGER_CORRUPTED" or not self.chain:
-            return False
-        if not self._is_valid_genesis_block(self.chain[0]):
-            return False
-        target_prefix = "0" * self.difficulty
-        for i in range(1, len(self.chain)):
-            current = self.chain[i]
-            previous = self.chain[i - 1]
-            if current.index != previous.index + 1:
+        with self._lock:
+            if self.status == "LEDGER_CORRUPTED" or not self.chain:
                 return False
-            if current.hash != current.calculate_hash():
+            if not self._is_valid_genesis_block(self.chain[0]):
                 return False
-            if current.previous_hash != previous.hash:
-                return False
-            if not current.hash.startswith(target_prefix):
-                return False
-            if verify_signatures and not self.verify_block_signature(current):
-                return False
-        return True
+            target_prefix = "0" * self.difficulty
+            for i in range(1, len(self.chain)):
+                current = self.chain[i]
+                previous = self.chain[i - 1]
+                if current.index != previous.index + 1:
+                    return False
+                if current.hash != current.calculate_hash():
+                    return False
+                if current.previous_hash != previous.hash:
+                    return False
+                if not current.hash.startswith(target_prefix):
+                    return False
+                if verify_signatures and not self.verify_block_signature(current):
+                    return False
+            return True
 
     def save(self):
-        if not self.storage_path:
-            return
-        os.makedirs(os.path.dirname(os.path.abspath(self.storage_path)), exist_ok=True)
-        tmp_path = f"{self.storage_path}.tmp"
-        bak_path = f"{self.storage_path}.bak"
-        if os.path.exists(self.storage_path) and self.status == "HEALTHY":
-            try:
-                shutil.copy2(self.storage_path, bak_path)
-            except Exception:
-                pass
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump([b.to_dict() for b in self.chain], f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, self.storage_path)
+        with self._lock:
+            if not self.storage_path:
+                return
+            os.makedirs(os.path.dirname(os.path.abspath(self.storage_path)), exist_ok=True)
+            tmp_path = f"{self.storage_path}.tmp"
+            bak_path = f"{self.storage_path}.bak"
+            if os.path.exists(self.storage_path) and self.status == "HEALTHY":
+                try:
+                    shutil.copy2(self.storage_path, bak_path)
+                except Exception:
+                    pass
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump([b.to_dict() for b in self.chain], f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self.storage_path)
 
     def load(self):
-        if not self.storage_path or not os.path.exists(self.storage_path):
-            return
-        try:
-            with open(self.storage_path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-            if not isinstance(raw, list) or not raw:
-                raise ValueError("Ledger JSON is empty or not a list of blocks.")
-            self.chain = [Block.from_dict(item) for item in raw]
-            if not self.is_chain_valid(verify_signatures=True):
+        with self._lock:
+            if not self.storage_path or not os.path.exists(self.storage_path):
+                return
+            try:
+                with open(self.storage_path, "r", encoding="utf-8") as f:
+                    raw = json.load(f)
+                if not isinstance(raw, list) or not raw:
+                    raise ValueError("Ledger JSON is empty or not a list of blocks.")
+                self.chain = [Block.from_dict(item) for item in raw]
+                if not self.is_chain_valid(verify_signatures=True):
+                    self.status = "LEDGER_CORRUPTED"
+                    self.corruption_error = "Loaded chain failed hash linkage, PoW, or Ed25519 signature verification."
+            except Exception as e:
                 self.status = "LEDGER_CORRUPTED"
-                self.corruption_error = "Loaded chain failed hash linkage, PoW, or Ed25519 signature verification."
-        except Exception as e:
-            self.status = "LEDGER_CORRUPTED"
-            self.corruption_error = f"Failed to load ledger: {e}"
-            self.chain = []
+                self.corruption_error = f"Failed to load ledger: {e}"
+                self.chain = []
 
     def recover_from_backup(self) -> bool:
         """Explicit operator recovery from `.bak` snapshot when in LEDGER_CORRUPTED state."""
-        if not self.storage_path:
-            return False
-        bak_path = f"{self.storage_path}.bak"
-        if not os.path.exists(bak_path):
-            return False
-        shutil.copy2(bak_path, self.storage_path)
-        self.status = "HEALTHY"
-        self.corruption_error = None
-        self.load()
-        return self.status == "HEALTHY"
+        with self._lock:
+            if not self.storage_path:
+                return False
+            bak_path = f"{self.storage_path}.bak"
+            if not os.path.exists(bak_path):
+                return False
+            shutil.copy2(bak_path, self.storage_path)
+            self.status = "HEALTHY"
+            self.corruption_error = None
+            self.load()
+            return self.status == "HEALTHY"

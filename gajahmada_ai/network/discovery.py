@@ -22,6 +22,9 @@ class PeerDescriptor:
     reputation_advisory: float = 0.75  # Advisory metadata only, never treated as truth guarantee
     trust_state: PeerTrustState = PeerTrustState.PENDING
     last_seen: float = field(default_factory=time.time)
+    remote_verified_alive: bool = False
+    last_verified_contact: Optional[float] = None
+    last_verification_error: Optional[str] = None
     revoked: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
@@ -33,6 +36,9 @@ class PeerDescriptor:
             "reputation_advisory": round(self.reputation_advisory, 3),
             "trust_state": self.trust_state.value if isinstance(self.trust_state, PeerTrustState) else str(self.trust_state),
             "last_seen": self.last_seen,
+            "remote_verified_alive": self.remote_verified_alive,
+            "last_verified_contact": self.last_verified_contact,
+            "last_verification_error": self.last_verification_error,
             "revoked": self.revoked,
         }
 
@@ -96,6 +102,38 @@ class PeerDiscoveryRegistry:
         if node_id in self._peers_by_id:
             self._peers_by_id[node_id].revoked = True
             self._peers_by_id[node_id].trust_state = PeerTrustState.REVOKED
+            self._peers_by_id[node_id].remote_verified_alive = False
+
+    def mark_verified_contact(self, node_id: str, *, alive: bool = True, error: Optional[str] = None) -> None:
+        """
+        Update remote availability strictly from observed GIP/2.0 network contact.
+        Never infer remote availability merely from local peer registration.
+        """
+        peer = self._peers_by_id.get(node_id)
+        if peer is None or peer.revoked:
+            return
+        now = round(time.time(), 4)
+        peer.remote_verified_alive = bool(alive)
+        if alive:
+            peer.last_verified_contact = now
+            peer.last_seen = now
+            peer.last_verification_error = None
+        else:
+            peer.last_verification_error = (error or "UNREACHABLE")[:160]
+
+    def verified_live_peers(self) -> List[Dict[str, Any]]:
+        return [
+            p.to_dict()
+            for p in self._peers_by_id.values()
+            if not p.revoked and p.trust_state == PeerTrustState.TRUSTED and p.remote_verified_alive
+        ]
+
+    def verified_live_peers_count(self) -> int:
+        return sum(
+            1
+            for p in self._peers_by_id.values()
+            if not p.revoked and p.trust_state == PeerTrustState.TRUSTED and p.remote_verified_alive
+        )
 
     def find_peers_with_capability(self, capability: str) -> List[PeerDescriptor]:
         return [

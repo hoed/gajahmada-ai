@@ -81,6 +81,9 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
         running_tasks = [t for t in scheduler.tasks.values() if t.state.value in ("RUNNING", "PLANNED")]
         active_peers = discovery.list_active_peers()
         trusted_peers = [p for p in active_peers if p.get("trust_state") == "TRUSTED"]
+        verified_live_peers = discovery.verified_live_peers_count()
+        surv_agent = rt.get("survival_agent")
+        dist_mem = rt.get("distributed_memory")
 
         recent_events = tracker.query_temporal(access_context=ctx, limit=5) if tracker else []
         cap = rt["engine"].capability_status() if rt.get("engine") else {}
@@ -90,6 +93,8 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
             "node_id": rt["identity"].node_id,
             "actor_role": ctx.actor_role,
             "system_status": "HEALTHY" if subsystems["api"]["status"] == "HEALTHY" else "DEGRADED",
+            "survival_runtime_state": surv_agent.runtime_state if surv_agent is not None else "LOCAL_ONLY",
+            "distributed_memory_state": dist_mem.runtime_state if dist_mem is not None else "LOCAL_ONLY",
             "active_runtime_model": {
                 "neural_inference_active": bool(cap.get("neural_inference_active", False)),
                 "backend": cap.get("active_neural_backend") or "NOT_CONFIGURED",
@@ -105,6 +110,7 @@ def create_observatory_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
                 "running_tasks": len(running_tasks),
                 "registered_peers": len(active_peers),
                 "trusted_peers": len(trusted_peers),
+                "verified_live_peers": verified_live_peers,
                 "bootstrap_peer_urls": len(getattr(p2p, "peers", [])),
                 "reasoning_traces_recorded": len(cognition.history),
                 "recent_learning_events": len(recent_events),

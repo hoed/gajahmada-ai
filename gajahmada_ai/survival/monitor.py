@@ -61,6 +61,8 @@ class HealthSnapshot:
     triggered_rules: List[str]
     reasons: List[str]
     timestamp: float
+    registered_peers_count: int = 0
+    verified_remote_peers_count: int = 0
     ledger_block_index: Optional[int] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -74,6 +76,8 @@ class HealthSnapshot:
             "disk_percent": round(self.disk_percent, 2),
             "network_latency_ms": round(self.network_latency_ms, 2),
             "active_peers_count": self.active_peers_count,
+            "registered_peers_count": self.registered_peers_count,
+            "verified_remote_peers_count": self.verified_remote_peers_count,
             "triggered_rules": list(self.triggered_rules),
             "reasons": list(self.reasons),
             "timestamp": round(self.timestamp, 4),
@@ -166,12 +170,16 @@ class SelfMonitor:
         if override_metrics:
             base.update(override_metrics)
 
+        registered_count = len(self.discovery.list_active_peers()) if self.discovery is not None else 0
+        verified_remote_count = self.discovery.verified_live_peers_count() if self.discovery is not None else 0
+
         if "active_peers_count" in (override_metrics or {}):
             peers_count = int(override_metrics["active_peers_count"])  # type: ignore[index]
         elif self.discovery is not None:
-            peers_count = len(self.discovery.list_active_peers())
+            # Never infer remote availability from local registration: count only remotely verified live peers
+            peers_count = verified_remote_count
         else:
-            peers_count = 1  # standalone local mode default unless discovery tracks peers
+            peers_count = 1  # standalone single-node mode default when discovery registry is unattached
 
         net_lat = float(base.get("network_latency_ms", 0.0))
         rot_failed = bool(base.get("admin_key_rotation_failed", self.admin_key_rotation_failed))
@@ -219,6 +227,8 @@ class SelfMonitor:
             disk_percent=float(base["disk_percent"]),
             network_latency_ms=net_lat,
             active_peers_count=peers_count,
+            registered_peers_count=registered_count,
+            verified_remote_peers_count=verified_remote_count,
             triggered_rules=assessment.triggered_rules,
             reasons=assessment.reasons,
             timestamp=ts,
@@ -252,9 +262,13 @@ class SelfMonitor:
             ).sign(self.identity)
             try:
                 res = await self.transport.send_message(peer["endpoint"], msg)
-                if res.get("delivered") or res.get("status") == "accepted":
+                if res.get("delivered") or res.get("status") == "accepted" or res.get("accepted") is True:
+                    self.discovery.mark_verified_contact(peer["node_id"], alive=True)
                     delivered += 1
-            except Exception:
+                else:
+                    self.discovery.mark_verified_contact(peer["node_id"], alive=False, error="UNVERIFIED_RESPONSE")
+            except Exception as exc:
+                self.discovery.mark_verified_contact(peer["node_id"], alive=False, error=type(exc).__name__)
                 continue
         return {"broadcast_sent": True, "peers_targeted": len(trusted), "delivered": delivered}
 

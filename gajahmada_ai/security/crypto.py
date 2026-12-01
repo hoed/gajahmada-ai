@@ -4,8 +4,12 @@ import json
 import os
 import time
 from typing import Any, Dict, List, Optional, Set
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, x25519
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+_CURVE25519_P = (1 << 255) - 19
 
 
 class KeyPersistenceError(RuntimeError):
@@ -298,3 +302,152 @@ class NodeIdentity:
 
     def is_revoked(self, peer_node_id: str) -> bool:
         return peer_node_id.strip() in self.revoked_node_ids
+
+    def derive_x25519_private_key(self) -> x25519.X25519PrivateKey:
+        """
+        Derive the birationally equivalent Curve25519 (X25519) private key from this
+        node's Ed25519 private seed (RFC 7748 / RFC 8032 §5.1.5).
+        """
+        if self._private_key is None:
+            raise RuntimeError("NodeIdentity private key is not initialized.")
+        seed = self._private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        digest = bytearray(hashlib.sha512(seed).digest()[:32])
+        digest[0] &= 248
+        digest[31] &= 127
+        digest[31] |= 64
+        return x25519.X25519PrivateKey.from_private_bytes(bytes(digest))
+
+
+def ed25519_node_id_to_x25519_public_key(node_id: str) -> x25519.X25519PublicKey:
+    """
+    Convert a GajahMada Ed25519 `node_id` (base64url 32-byte compressed Edwards point)
+    into its birationally equivalent Montgomery X25519 public key:
+      u = (1 + y) * (1 - y)^(-1) mod (2^255 - 19)
+    Validates key bytes with `Ed25519PublicKey.from_public_bytes` first.
+    """
+    raw_pub = _b64url_decode(node_id)
+    if len(raw_pub) != 32:
+        raise ValueError("Invalid recipient node_id: expected 32-byte Ed25519 public key.")
+    # Validate Edwards point encoding on Ed25519 curve
+    ed25519.Ed25519PublicKey.from_public_bytes(raw_pub)
+
+    y = int.from_bytes(raw_pub, "little") & ((1 << 255) - 1)
+    denom = (1 - y) % _CURVE25519_P
+    if denom == 0:
+        raise ValueError("Invalid Ed25519 public key for X25519 conversion (identity point).")
+    u = ((1 + y) * pow(denom, _CURVE25519_P - 2, _CURVE25519_P)) % _CURVE25519_P
+    return x25519.X25519PublicKey.from_public_bytes(u.to_bytes(32, "little"))
+
+
+def wrap_key_for_recipient(
+    dek: bytes,
+    recipient_node_id: str,
+    context_aad: bytes,
+    sender_identity: Optional[NodeIdentity] = None,
+) -> Dict[str, str]:
+    """
+    Wrap a 32-byte AES-256-GCM data encryption key (`dek`) specifically for `recipient_node_id`
+    using ephemeral X25519 ECDH + HKDF-SHA256 + AES-256-GCM key wrapping.
+    Optionally signs the key-wrap envelope with `sender_identity` Ed25519.
+    """
+    if not isinstance(dek, (bytes, bytearray)) or len(dek) != 32:
+        raise ValueError("DEK for recipient key wrapping must be exactly 32 bytes.")
+    clean_recipient = (recipient_node_id or "").strip()
+    if not clean_recipient:
+        raise ValueError("recipient_node_id is required for key wrapping.")
+
+    recipient_x_pub = ed25519_node_id_to_x25519_public_key(clean_recipient)
+    eph_priv = x25519.X25519PrivateKey.generate()
+    eph_pub_bytes = eph_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    shared_secret = eph_priv.exchange(recipient_x_pub)
+    if shared_secret == b"\x00" * 32:
+        raise ValueError("Rejected low-order X25519 shared secret.")
+
+    ctx_bytes = bytes(context_aad)
+    kek = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=eph_pub_bytes,
+        info=b"gajahmada-survival-keywrap-v27|" + ctx_bytes,
+    ).derive(shared_secret)
+
+    wrap_nonce = os.urandom(12)
+    wrapped_dek = AESGCM(kek).encrypt(wrap_nonce, bytes(dek), ctx_bytes)
+    bundle: Dict[str, str] = {
+        "scheme": "X25519-HKDF-SHA256-AES256GCM",
+        "recipient_node_id": clean_recipient,
+        "ephemeral_pub_b64": _b64url_encode(eph_pub_bytes),
+        "wrap_nonce_b64": _b64url_encode(wrap_nonce),
+        "wrapped_dek_b64": _b64url_encode(wrapped_dek),
+        "context_sha256": hashlib.sha256(ctx_bytes).hexdigest(),
+    }
+    if sender_identity is not None:
+        bundle["sender_node_id"] = sender_identity.node_id
+        bundle["wrap_signature"] = sender_identity.sign_dict(bundle)
+    return bundle
+
+
+def unwrap_key_for_recipient(
+    wrapped_bundle: Dict[str, Any],
+    recipient_identity: NodeIdentity,
+    context_aad: bytes,
+    expected_sender_node_id: Optional[str] = None,
+) -> bytes:
+    """
+    Unwrap a recipient-specific AES-256-GCM DEK using `recipient_identity`'s private key.
+    Fails closed if intended for another recipient, if sender is revoked, if sender Ed25519
+    signature is invalid, or if AES-GCM key-wrap authentication tag fails.
+    """
+    if not isinstance(wrapped_bundle, dict):
+        raise ValueError("Invalid key-wrap bundle.")
+    if wrapped_bundle.get("scheme") != "X25519-HKDF-SHA256-AES256GCM":
+        raise ValueError(f"Unsupported key-wrap scheme: {wrapped_bundle.get('scheme')}")
+    target_id = str(wrapped_bundle.get("recipient_node_id") or "").strip()
+    if target_id != recipient_identity.node_id:
+        raise PermissionError("Key-wrap recipient mismatch: snapshot DEK is not wrapped for this node.")
+
+    ctx_bytes = bytes(context_aad)
+    if hashlib.sha256(ctx_bytes).hexdigest() != wrapped_bundle.get("context_sha256"):
+        raise ValueError("Key-wrap context AAD SHA-256 mismatch.")
+
+    if expected_sender_node_id is not None:
+        if recipient_identity.is_revoked(expected_sender_node_id):
+            raise PermissionError("Refusing wrapped key from revoked origin node.")
+        sender_in_bundle = str(wrapped_bundle.get("sender_node_id") or "").strip()
+        wrap_sig = str(wrapped_bundle.get("wrap_signature") or "").strip()
+        if sender_in_bundle != expected_sender_node_id or not wrap_sig:
+            raise ValueError("Missing or mismatched sender signature on key-wrap bundle.")
+        signable = {k: v for k, v in wrapped_bundle.items() if k != "wrap_signature"}
+        if not recipient_identity.verify_dict(signable, wrap_sig, expected_sender_node_id):
+            raise ValueError("Ed25519 wrap_signature verification failed on recipient key bundle.")
+
+    eph_pub_raw = _b64url_decode(str(wrapped_bundle["ephemeral_pub_b64"]))
+    wrap_nonce = _b64url_decode(str(wrapped_bundle["wrap_nonce_b64"]))
+    wrapped_dek = _b64url_decode(str(wrapped_bundle["wrapped_dek_b64"]))
+    if len(eph_pub_raw) != 32 or len(wrap_nonce) != 12:
+        raise ValueError("Malformed ephemeral public key or wrap nonce length.")
+
+    eph_pub = x25519.X25519PublicKey.from_public_bytes(eph_pub_raw)
+    x_priv = recipient_identity.derive_x25519_private_key()
+    shared_secret = x_priv.exchange(eph_pub)
+    if shared_secret == b"\x00" * 32:
+        raise ValueError("Rejected low-order X25519 shared secret.")
+
+    kek = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=eph_pub_raw,
+        info=b"gajahmada-survival-keywrap-v27|" + ctx_bytes,
+    ).derive(shared_secret)
+
+    dek = AESGCM(kek).decrypt(wrap_nonce, wrapped_dek, ctx_bytes)
+    if len(dek) != 32:
+        raise ValueError("Unwrapped DEK length invalid.")
+    return dek

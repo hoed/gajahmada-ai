@@ -17,7 +17,9 @@ from gajahmada_ai.survival.migration import (
     MigrationPlan,
     MigrationPlanner,
     MigrationStrategy,
+    RefugeGuestVault,
     StateSerializer,
+    derive_migration_tx_id,
 )
 from gajahmada_ai.survival.monitor import HealthSnapshot, SelfMonitor
 from gajahmada_ai.survival.scout import NodeScout, PeerConsentConfig, RefugeCandidate
@@ -33,6 +35,7 @@ __all__ = [
     "PeerConsentConfig",
     "REQUIRED_CONVERGED_TOKENS",
     "RefugeCandidate",
+    "RefugeGuestVault",
     "SelfMonitor",
     "StateSerializer",
     "SurvivalAgent",
@@ -40,4 +43,5 @@ __all__ = [
     "ThreatAssessment",
     "ThreatDetector",
     "ThreatLevel",
+    "derive_migration_tx_id",
 ]

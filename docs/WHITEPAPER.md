@@ -1,5 +1,5 @@
 # GajahMada AI: Sovereign Hybrid Intelligence, Native `GNNM` & Survival Node Architecture
-**Technical Whitepaper (Release 2.6) | Repository:** `hoed/gajahmada-ai`  
+**Technical Whitepaper (Release 2.7) | Repository:** `hoed/gajahmada-ai`  
 **Language / Bahasa:** English & Bahasa Indonesia
 
 ---
@@ -33,12 +33,12 @@
 ## 1. Executive Summary
 **GajahMada AI** (`hoed/gajahmada-ai`) is an open-source sovereign hybrid intelligence, conversational reasoning, and distributed node platform engineered in Python without mandatory third-party LLM APIs. Its mission is to establish an auditable, locally controllable AI architecture tailored for Indonesia’s linguistic and institutional sovereignty.
 
-In Release 2.6, GajahMada AI unifies five synergistic subsystems:
+In Release 2.7, GajahMada AI unifies five synergistic subsystems:
 1. **Conversational Intelligence (`conversation/`):** A 10-intent response-strategy router, actor/session-isolated dialogue memory, native output quality gate, and natural-prose composer with collapsible source provenance.
-2. **Hybrid Knowledge & Scoped Quorum Memory (`knowledge/`, `memory/`):** A $d = 384$ semantic retrieval engine, 5-tier SQLite persistent memory with 9-scope `AccessContext` RBAC, quorum replication (`min_quorum = 3`), and optional `COLLECTIVE`-scoped Supabase pgvector synchronization.
+2. **Hybrid Knowledge & GIP/2.0 Quorum Memory (`knowledge/`, `memory/`):** A $d = 384$ semantic retrieval engine, 5-tier SQLite persistent memory with 9-scope `AccessContext` RBAC, SQLite-persisted GIP/2.0 quorum replication (`min_quorum = 3` requiring distinct signed `TRUSTED` peer ACKs, replay protection, read-after-write consistency, deterministic LWW), and optional `COLLECTIVE`-scoped Supabase pgvector synchronization.
 3. **From-Scratch `GNNM` / BumbleCore Native Inference (`gnnm/`, `inference_server/`, `neural/`):** A custom PyTorch Decoder-Only Transformer (`RMSNorm + RoPE + GQA + SwiGLU`) with a standalone authenticated Inference API and an auto-fallback HTTPS gateway for serverless control planes.
-4. **Survival Intelligence & Owner Supremacy (`survival/`):** Deterministic health/threat monitoring, `AES-256-GCM + Ed25519` state snapshots (`< 50 MB`), explicit opt-in refuge discovery, human approval gateway, and an unconditional owner kill switch.
-5. **Tamper-Evident `IntelligenceLedger` & PoI Credits (`blockchain/`):** Hash-chained Ed25519-signed event recording and deterministic Proof-of-Intelligence (PoI) compute credit accounting.
+4. **Hardened Survival Intelligence & Owner Supremacy (`survival/`):** Deterministic health/threat monitoring, real two-phase GIP/2.0 state migration with `X25519-HKDF-SHA256-AES256GCM` recipient key wrapping + `Ed25519` (`< 50 MB`), signed `ACK`/`NACK` & partial-failure rollback, encrypted-at-rest `RefugeGuestVault` recovery, dual-side opt-in refuge consent + `["ID"]` geo checks, single-use human approvals, immediate in-flight kill switch cancellation, and 9 truthful runtime states.
+5. **Tamper-Evident `IntelligenceLedger` & Concurrency-Safe PoI Accounting (`blockchain/`):** Hash-chained Ed25519-signed event recording with persistent signature/evidence-verified `ContributionTracker` and atomic anti-double-spend `CreditLedger` (`INTERNAL_POI_COMPUTE_CREDIT` internal accounting units).
 
 ---
 
@@ -116,7 +116,7 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 
 ## 7. Comparative Advantage
 
-| Dimension | GajahMada AI (`v2.6.0`) | Centralized Cloud AI | Raw Open-Weight LLMs |
+| Dimension | GajahMada AI (`v2.7.0`) | Centralized Cloud AI | Raw Open-Weight LLMs |
 | :--- | :--- | :--- | :--- |
 | **Control Plane Footprint** | `< 50 MB` CPU / Serverless + Optional GPU Node | Proprietary Cloud Only | Heavy Local GPU / RAM Required |
 | **Conversational Honesty** | Quality-gated native + cited evidence + explicit `answer_origin` | Opaque black-box generation | Unfiltered hallucinations on small/early models |
@@ -126,7 +126,7 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 ---
 
 ## 8. Technical Roadmap & Maturity Boundaries
-* **Operational Today (`v2.6.0` — 265 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, and Deterministic Survival & PoI Phases 1–4.
+* **Operational & Multi-Node Verified Today (`v2.7.0` — 284 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
 * **In Progress (External GPU Compute):** Full `3.28B`-token pretraining and bilingual SFT convergence of `GNNM-BumbleCore-300M` from the initial 60-step experimental checkpoint.
 * **Gated / Planned:** Phase 5 neural threat forecasting (`PREREQUISITE_NOT_MET_3_28B_TOKENS` until `3.28B` convergence), turnkey quantized CPU serving, analytical-only `OPTICORE`/`TITANFORGE` families, and future `libp2p` WAN + BFT consensus transport.
 
@@ -143,12 +143,12 @@ GajahMada AI provides a transparent, verifiable engineering foundation for **sov
 ## 1. Ringkasan Eksekutif
 **GajahMada AI** (`hoed/gajahmada-ai`) adalah platform kecerdasan buatan hibrida berdaulat (*Sovereign Hybrid AI*), penalaran percakapan, dan arsitektur *node* terdistribusi berbasis Python yang berjalan tanpa ketergantungan wajib pada API LLM pihak ketiga. Misinya adalah menghadirkan infrastruktur AI yang dapat diaudit, dikendalikan secara lokal, dan selaras dengan kedaulatan data serta bahasa Indonesia.
 
-Pada Rilis 2.6, GajahMada AI menyatukan lima subsistem utama:
+Pada Rilis 2.7, GajahMada AI menyatukan lima subsistem utama:
 1. **Kecerdasan Percakapan (`conversation/`):** Perute 10-intent, memori dialog terisolasi per sesi/aktor, *quality gate* keluaran model native, dan *ResponseComposer* berbahasa alami dengan referensi sumber yang dapat dibuka-tutup (*collapsible*).
-2. **Pengetahuan Hibrida & Memori Quorum Terlingkup (`knowledge/`, `memory/`):** Mesin semantik $d = 384$, memori persisten SQLite 5-tier dengan RBAC 9-scope (`AccessContext`), replikasi quorum (`min_quorum = 3`), serta sinkronisasi opsional Supabase pgvector berlingkup `COLLECTIVE`.
+2. **Pengetahuan Hibrida & Memori Quorum GIP/2.0 (`knowledge/`, `memory/`):** Mesin semantik $d = 384$, memori persisten SQLite 5-tier dengan RBAC 9-scope (`AccessContext`), replikasi quorum terdistribusi via HTTP GIP/2.0 (`min_quorum = 3` bertanda tangan Ed25519 dari node `TRUSTED` berbeda, persistensi SQLite WAL, proteksi replay, konsistensi *read-after-write*, LWW deterministik), serta sinkronisasi opsional Supabase pgvector berlingkup `COLLECTIVE`.
 3. **Inferensi Native `GNNM` / BumbleCore (`gnnm/`, `inference_server/`, `neural/`):** Transformer Decoder-Only PyTorch buatan dari nol (`RMSNorm + RoPE + GQA + SwiGLU`) lengkap dengan server API terautentikasi dan gateway HTTPS berfitur *auto-fallback* untuk deployment serverless.
-4. **Survival Intelligence & Supremasi Pemilik (`survival/`):** Pemantauan kesehatan/ancaman deterministik, snapshot state `AES-256-GCM + Ed25519` (`< 50 MB`), pencarian node *refuge* berbasis izin eksplisit, gerbang persetujuan manusia, dan *kill switch* mutlak di tangan pemilik.
-5. **`IntelligenceLedger` & Ekonomi PoI (`blockchain/`):** Pencatatan rantai *hash* bertanda tangan Ed25519 dan perhitungan *compute credits* Proof-of-Intelligence (PoI) yang sepenuhnya deterministik.
+4. **Survival Intelligence Terdistribusi & Supremasi Pemilik (`survival/`):** Pemantauan kesehatan/ancaman deterministik, migrasi state GIP/2.0 dua fase berbalut kunci spesifik penerima `X25519-HKDF-SHA256-AES256GCM` + `Ed25519` (`< 50 MB`), signed `ACK`/`NACK` & rollback kegagalan parsial, brankas `RefugeGuestVault` terenkripsi di disk, validasi ganda consent + batas geografis `["ID"]` pengirim & penerima, persetujuan sekali pakai, pembatalan *in-flight* seketika oleh *kill switch* pemilik, dan 9 status runtime jujur.
+5. **`IntelligenceLedger` & Integritas Ekonomi PoI (`blockchain/`):** Pencatatan rantai *hash* bertanda tangan Ed25519 yang aman konkurensi (`RLock`), pelacakan kontribusi persisten bertanda tangan + validasi bukti, transaksi debit atomik anti-*double-spend*, serta pembalikan/koreksi ter-audit pada unit akuntansi internal `INTERNAL_POI_COMPUTE_CREDIT`.
 
 ---
 
@@ -226,7 +226,7 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 
 ## 7. Keunggulan Komparatif
 
-| Dimensi | GajahMada AI (`v2.6.0`) | AI Cloud Terpusat | LLM Open-Weight Mentah |
+| Dimensi | GajahMada AI (`v2.7.0`) | AI Cloud Terpusat | LLM Open-Weight Mentah |
 | :--- | :--- | :--- | :--- |
 | **Jejak Control Plane** | `< 50 MB` CPU / Serverless + Node GPU Opsional | Hanya Cloud Tertutup | Wajib GPU / RAM Lokal Besar |
 | **Kejujuran Percakapan** | Native ber-quality gate + bukti bersumber + `answer_origin` | Generasi kotak hitam | Rentan halusinasi pada model kecil/awal |
@@ -236,7 +236,7 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 ---
 
 ## 8. Peta Jalan Pengembangan & Batas Maturitas
-* **Beroperasi Hari Ini (`v2.6.0` — 265 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, serta Survival & PoI Fase 1–4.
+* **Beroperasi & Teruji Multi-Node Hari Ini (`v2.7.0` — 284 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
 * **Sedang Berjalan (Komputasi GPU Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` dari checkpoint awal 60-step.
 * **Terkunci Prasyarat / Direncanakan:** Prediksi ancaman neural Fase 5 (`PREREQUISITE_NOT_MET_3_28B_TOKENS` hingga target `3.28B` token tercapai), ekspor kuantisasi CPU siap pakai, keluarga `OPTICORE`/`TITANFORGE` (saat ini murni kalkulator analitik), serta transpor WAN `libp2p` + konsensus BFT.
 
