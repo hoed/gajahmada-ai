@@ -4,7 +4,7 @@ This document tracks **implemented capabilities** versus **gated and future mile
 
 ---
 
-## 1. Implemented & Tested Today (`v2.7.0` — 284 Automated Tests Passing)
+## 1. Implemented & Tested Today (`v2.7.0` — 285 Automated Tests Passing)
 
 | Area | Implemented Scope | Current Maturity |
 | :--- | :--- | :---: |

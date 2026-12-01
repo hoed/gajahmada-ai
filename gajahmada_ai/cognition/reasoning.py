@@ -41,7 +41,7 @@ class CognitiveReasoningPipeline:
         model_router: Optional[ModelRouter] = None,
         symbolic_reasoner: Optional[SymbolicReasoner] = None,
         evidence_reasoner: Optional[EvidenceReasoner] = None,
-        fallback_synthesizer: Optional[Callable[[str, str], str]] = None,
+        fallback_synthesizer: Optional[Callable[..., str]] = None,
         knowledge_controller: Optional[Any] = None,
         learning_event_tracker: Optional[Any] = None,
         audit_logger: Optional[Any] = None,
@@ -267,11 +267,19 @@ class CognitiveReasoningPipeline:
             else (use_neural and not is_exact_math and not is_realtime_or_scripture)
         )
 
-        context_str = (
-            ""
-            if eff_mode == InferenceMode.NATIVE_ONLY
-            else (hybrid_context_block or "\n".join(e.content for e in evidence_res.evidence_items[:3]))
-        )
+        if eff_mode == InferenceMode.NATIVE_ONLY:
+            context_str = ""
+        else:
+            ev_lines = [e.content for e in evidence_res.evidence_items[:4] if getattr(e, "content", None)]
+            if hybrid_context_block and ev_lines:
+                extra_ev = [ln for ln in ev_lines if ln[:80] not in hybrid_context_block]
+                context_str = (
+                    f"{hybrid_context_block}\n\n" + "\n".join(extra_ev)
+                    if extra_ev
+                    else hybrid_context_block
+                )
+            else:
+                context_str = hybrid_context_block or "\n".join(ev_lines)
         if conversation_context:
             # Dialogue history is not external knowledge, so it is allowed in every inference mode.
             context_str = f"{conversation_context}\n\n{context_str}" if context_str else conversation_context
@@ -321,7 +329,7 @@ class CognitiveReasoningPipeline:
         )
 
         # 7. EVIDENCE FUSION
-        effective_fallback = None
+        effective_fallback: Optional[Callable[..., str]] = None
         if eff_mode != InferenceMode.NATIVE_ONLY and use_rule_fallback and self.fallback_synthesizer is not None:
             if use_knowledge:
                 effective_fallback = self.fallback_synthesizer
@@ -329,11 +337,13 @@ class CognitiveReasoningPipeline:
                 # Rule synthesizer without topic lookup/crawl: chit-chat must not trigger encyclopedia retrieval.
                 base_synth = self.fallback_synthesizer
 
-                def effective_fallback(obj: str, context: str = "") -> str:  # type: ignore[misc]
+                def _no_lookup_fallback(obj: str, context: str = "") -> str:
                     try:
                         return base_synth(obj, context=context, allow_lookup=False)
                     except TypeError:
                         return ""
+
+                effective_fallback = _no_lookup_fallback
         fused = self.combiner.fuse(
             objective=perceived.normalized_text,
             symbolic_res=symbolic_res if eff_mode != InferenceMode.NATIVE_ONLY else self.symbolic_reasoner.reason("", facts=[]),

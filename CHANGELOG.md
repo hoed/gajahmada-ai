@@ -26,6 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Enforced single-use approval consumption (`consume_approval`), dual-side sender & recipient re-validation of `PeerConsentConfig`, `["ID"]` geographic sovereignty, and live host/budget resource limits prior to transfer and staging, plus immediate `_in_flight_kill_event` cancellation + rollback during owner shutdown.
 - Hardened `CentralizedSecurityLogger` (`security/logging.py`) to scrub `encryption_key`, `wrapped_dek_b64`, `ephemeral_pub_b64`, `wrap_nonce_b64`, and `vault_key` in both structured mappings and inline JSON/text logs, and enforced strict pure-JSON anti-code-execution schema validation on decrypted state snapshots.
+- Fixed Dashboard Knowledge Extension (`interface/html/app.js`, `index.html`, `api/server.py`, `cognition/reasoning.py`) to wire `#modal-drop-zone` drag-and-drop, remove fake fallback upload success messages on unauthenticated errors, automatically chunk uploaded `.txt`/`.md`/`.csv`/`.xml`/`.json`/`.html`/`.docx` files into both `LocalKnowledge` RAG and `COLLECTIVE` SQLite WAL External Knowledge, and merge `hybrid_context_block` with `evidence_items` so uploaded files directly answer subsequent `/ai/chat` queries.
 - Added optional `GAJAHMADA_DATA_DIR`, `GAJAHMADA_NODE_KEY_PATH`, and `GAJAHMADA_CONFIG_PATH` environment overrides (`api/server.py`) and direct loopback proxy bypass (`trust_env=False` in `network/transport.py`) for multi-node deployments.
 
 ---

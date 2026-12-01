@@ -8,7 +8,7 @@
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
 [![Release: v2.7.0](https://img.shields.io/badge/Release-v2.7.0-cyan.svg)](CHANGELOG.md)
-[![Tests: 284 Passed](https://img.shields.io/badge/Tests-284%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Tests: 285 Passed](https://img.shields.io/badge/Tests-285%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
@@ -154,7 +154,7 @@ For `GNNM-BumbleCore-300M` (`303.35M` params) dataset curation, external GPU pre
 python3 -m pytest -q
 ```
 
-- **Standard CI Suite (`.github/workflows/ci.yml`):** **284 passed, 0 failed, 14 skipped** (covering core cognition/memory, 44 conversational intelligence tests, 53+ security hardening/redaction tests, Survival Migration + GIP/2.0 Quorum Memory + Concurrent PoI Economy + 9-State Observability tests, and a **3-node isolated multi-process Uvicorn E2E suite**, running alongside `node --check`, `pip-audit` OSV dependency scanning, and secret pattern checks).
+- **Standard CI Suite (`.github/workflows/ci.yml`):** **285 passed, 0 failed, 14 skipped** (covering core cognition/memory, Knowledge Extension upload/retrieval, 44 conversational intelligence tests, 53+ security hardening/redaction tests, Survival Migration + GIP/2.0 Quorum Memory + Concurrent PoI Economy + 9-State Observability tests, and a **3-node isolated multi-process Uvicorn E2E suite**, running alongside `node --check`, `pip-audit` OSV dependency scanning, and secret pattern checks).
 - **Local PyTorch Suite (`.venv312`):** Dedicated PyTorch suites verifying checkpoint tensor/SHA-256 validation, native inference server & gateway auto-fallback, exact token-budget stopping, streaming loaders, 7-dimension checkpoint resume, Safetensors export parity (`max_logit_diff = 0.0`), and pretraining → SFT `--init-from` integration.
 
 ---

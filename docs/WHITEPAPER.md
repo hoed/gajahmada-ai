@@ -126,7 +126,7 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 ---
 
 ## 8. Technical Roadmap & Maturity Boundaries
-* **Operational & Multi-Node Verified Today (`v2.7.0` — 284 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
+* **Operational & Multi-Node Verified Today (`v2.7.0` — 285 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
 * **In Progress (External GPU Compute):** Full `3.28B`-token pretraining and bilingual SFT convergence of `GNNM-BumbleCore-300M` from the initial 60-step experimental checkpoint.
 * **Gated / Planned:** Phase 5 neural threat forecasting (`PREREQUISITE_NOT_MET_3_28B_TOKENS` until `3.28B` convergence), turnkey quantized CPU serving, analytical-only `OPTICORE`/`TITANFORGE` families, and future `libp2p` WAN + BFT consensus transport.
 
@@ -236,7 +236,7 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 ---
 
 ## 8. Peta Jalan Pengembangan & Batas Maturitas
-* **Beroperasi & Teruji Multi-Node Hari Ini (`v2.7.0` — 284 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
+* **Beroperasi & Teruji Multi-Node Hari Ini (`v2.7.0` — 285 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
 * **Sedang Berjalan (Komputasi GPU Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` dari checkpoint awal 60-step.
 * **Terkunci Prasyarat / Direncanakan:** Prediksi ancaman neural Fase 5 (`PREREQUISITE_NOT_MET_3_28B_TOKENS` hingga target `3.28B` token tercapai), ekspor kuantisasi CPU siap pakai, keluarga `OPTICORE`/`TITANFORGE` (saat ini murni kalkulator analitik), serta transpor WAN `libp2p` + konsensus BFT.
 

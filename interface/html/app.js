@@ -2064,20 +2064,61 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch { /* ignore */ }
   }
 
+  const elDropZone = document.getElementById('modal-drop-zone');
+
+  function handleUploadedFile(file) {
+    if (!file) return;
+    const ext = (file.name.split('.').pop() || 'txt').toLowerCase();
+    if (ext === 'pdf') {
+      if (elRagLog) elRagLog.textContent = `✗ Format .pdf biner tidak diekstrak di browser; konversi ke .txt/.md/.docx atau tempel teks di bawah.`;
+      return;
+    }
+    const reader = new FileReader();
+    if (ext === 'docx') {
+      reader.onload = (ev) => {
+        const arr = new Uint8Array(ev.target.result);
+        let binary = '';
+        for (let i = 0; i < arr.length; i++) binary += String.fromCharCode(arr[i]);
+        ingestText('', file.name, { content_b64: btoa(binary), source_type: 'docx' });
+      };
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.onload = (ev) => ingestText(String(ev.target.result || ''), file.name, { source_type: ext });
+      reader.readAsText(file);
+    }
+  }
+
   document.getElementById('btn-browse-file')?.addEventListener('click', () => elFileInput?.click());
   elFileInput?.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => ingestText(ev.target.result, file.name);
-    reader.readAsText(file);
+    const files = Array.from(e.target.files || []);
+    files.forEach(handleUploadedFile);
+    e.target.value = '';
   });
+
+  if (elDropZone) {
+    elDropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      elDropZone.style.borderColor = 'var(--teal)';
+      elDropZone.style.background = 'rgba(20, 184, 166, 0.08)';
+    });
+    elDropZone.addEventListener('dragleave', () => {
+      elDropZone.style.borderColor = '';
+      elDropZone.style.background = '';
+    });
+    elDropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      elDropZone.style.borderColor = '';
+      elDropZone.style.background = '';
+      const files = Array.from(e.dataTransfer?.files || []);
+      files.forEach(handleUploadedFile);
+    });
+  }
 
   document.getElementById('btn-ingest-text')?.addEventListener('click', () => {
     const input = document.getElementById('modal-text-ingest');
     const txt = input?.value.trim();
     if (txt) {
-      ingestText(txt, 'Knowledge Chunk');
+      ingestText(txt, 'Knowledge Chunk', { source_type: 'txt' });
       input.value = '';
     }
   });
@@ -2101,27 +2142,42 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch { /* ignore */ }
   });
 
-  async function ingestText(text, source) {
-    localKnowledgeMemory.push(text);
-    if (elRagLog) elRagLog.textContent = `Encoding ${source} into 384-d vector...`;
+  async function ingestText(text, source, opts = {}) {
+    if (elRagLog) elRagLog.textContent = `Chunking & encoding ${source} into 384-d Knowledge Store...`;
     try {
+      const payload = {
+        title: source || 'Dashboard Upload',
+        source_type: opts.source_type || 'txt',
+        visibility_policy: 'COLLECTIVE',
+      };
+      if (opts.content_b64) {
+        payload.content_b64 = opts.content_b64;
+      } else {
+        payload.text = text;
+      }
       const res = await fetch(`${API_URL}/ai/ingest`, {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        if (elRagLog) elRagLog.textContent = `✓ Assimilated ${data.tokens} tokens from ${source} (Total: ${data.total_docs} docs).`;
+        localKnowledgeMemory.push(text || source);
+        const chunksInfo = data.chunks_indexed ? `, chunks=${data.chunks_indexed}` : '';
+        if (elRagLog) elRagLog.textContent = `✓ Assimilated ${data.tokens} tokens from ${source}${chunksInfo} (Total RAG: ${data.total_docs} docs).`;
         await refreshKnowledgeStats();
+        if (typeof refreshHybridSources === 'function') refreshHybridSources();
         syncServerLogs();
       } else {
-        const tokCount = text.split(/\s+/).length;
-        if (elRagLog) elRagLog.textContent = `✓ Assimilated ${tokCount} tokens into session vector memory.`;
+        const authHint = res.status === 401 || res.status === 403
+          ? ' Klik tombol 🔑 AUTH dan masukkan Admin/Operator API Key terlebih dahulu.'
+          : '';
+        if (elRagLog) elRagLog.textContent = `✗ Gagal mengunggah ${source} (HTTP ${res.status}): ${data.detail || res.statusText}.${authHint}`;
+        logWatch('warn', `Knowledge upload rejected (HTTP ${res.status}) for ${source}`);
       }
-    } catch {
-      const tokCount = text.split(/\s+/).length;
-      if (elRagLog) elRagLog.textContent = `✓ Assimilated ${tokCount} tokens into session vector memory.`;
+    } catch (err) {
+      if (elRagLog) elRagLog.textContent = `✗ Gagal menghubungi server saat mengunggah ${source}: ${err.message || err}`;
+      logWatch('err', `Knowledge upload failed for ${source}`);
     }
   }
 

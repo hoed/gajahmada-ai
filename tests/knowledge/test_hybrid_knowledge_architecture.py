@@ -329,3 +329,56 @@ def test_seo_sitemap_and_robots_valid_for_gsc():
     assert r_rob.status_code == 200
     assert "Sitemap: https://gajahmada.vercel.app/sitemap.xml" in r_rob.text
     assert "Disallow: /api/v2/reasoning" in r_rob.text
+
+
+def test_dashboard_knowledge_extension_upload_feeds_chat_and_has_no_fake_success():
+    """
+    Verify Dashboard Knowledge Extension (`POST /ai/ingest`):
+      1. Chunks multi-paragraph uploaded files into both LocalKnowledge (RAG) and SQLite WAL
+         External Knowledge (`HybridKnowledgeRetriever`) with COLLECTIVE visibility by default.
+      2. Subsequent `POST /ai/chat` retrieves and answers directly from the uploaded document.
+      3. Frontend `app.js` binds `#modal-drop-zone` drag-and-drop and never fakes upload success.
+    """
+    from gajahmada_ai.api import server
+
+    server.ensure_initialized()
+    client = TestClient(server.app)
+    hdr = {"X-API-Key": server.auth_manager.admin_api_key}
+
+    unique_fact = "Proyek Satelit Palapa Nusantara X99 diluncurkan dari Biak dengan frekuensi Ka-Band 28GHz."
+    long_doc = (
+        "# Bab 1 Sejarah\n"
+        + ("Paragraf pengantar mengenai sejarah telekomunikasi nasional Indonesia secara rinci. " * 40)
+        + "\n\n# Bab 2 Spesifikasi Teknis\n"
+        + unique_fact
+    )
+
+    r_up = client.post(
+        "/ai/ingest",
+        headers=hdr,
+        json={
+            "text": long_doc,
+            "title": "Satelit_Palapa_X99.md",
+            "source_type": "md",
+        },
+    )
+    assert r_up.status_code == 200, r_up.text
+    up_body = r_up.json()
+    assert up_body["status"] == "assimilated"
+    assert up_body["chunks_indexed"] >= 2
+    assert up_body["hybrid_source_id"] is not None
+
+    # Subsequent /ai/chat query MUST retrieve the uploaded fact (not bury it under default docs)
+    r_chat = client.post(
+        "/ai/chat",
+        json={"prompt": "Berapa frekuensi Satelit Palapa Nusantara X99 dan dari mana diluncurkan?"},
+    )
+    assert r_chat.status_code == 200, r_chat.text
+    chat_body = r_chat.json()
+    assert chat_body["rag_matches"] >= 1
+    assert "Ka-Band 28GHz" in chat_body["response"] or "Palapa Nusantara X99" in chat_body["response"]
+
+    # Frontend regression guard: drag-drop wired and fake fallback text removed
+    app_js = open("interface/html/app.js", encoding="utf-8").read()
+    assert "elDropZone.addEventListener('drop'" in app_js
+    assert "into session vector memory" not in app_js

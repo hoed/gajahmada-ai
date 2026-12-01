@@ -583,6 +583,14 @@ class EmbeddingRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=32768)
 
 
+class IngestRequest(BaseModel):
+    text: Optional[str] = Field(default=None, max_length=200000)
+    content_b64: Optional[str] = Field(default=None, max_length=2800000)
+    title: str = Field(default="Operator Uploaded Knowledge", max_length=256)
+    source_type: str = Field(default="txt", max_length=32)
+    visibility_policy: str = Field(default="COLLECTIVE", max_length=32)
+
+
 class SearchKnowledgeRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=4096)
     k: int = Field(default=3, ge=1, le=50)
@@ -1041,51 +1049,124 @@ async def ai_chat(req: ChatRequest, request: Request):
 
 
 @app.post("/ai/ingest")
-async def ai_ingest(req: EmbeddingRequest, request: Request):
+async def ai_ingest(req: IngestRequest, request: Request):
+    import base64
+
     ensure_initialized()
     actor = auth_manager.authenticate_request(request, required_capability="memory:write")
-    text = req.text.strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="Text cannot be empty.")
-    emb = engine.create_embedding(text)
-    if not emb:
-        raise HTTPException(status_code=500, detail="Failed to create 384-d embedding.")
-    rag.ingest(text, emb)
-    rag.flush()
 
-    # Also persist into Layer 4 Semantic Memory with provenance
+    clean_vis = (req.visibility_policy or "COLLECTIVE").strip().upper()
+    if clean_vis not in ("COLLECTIVE", "LOCAL", "SHARED", "PUBLIC"):
+        raise HTTPException(
+            status_code=400,
+            detail="visibility_policy for knowledge ingestion must be COLLECTIVE, LOCAL, SHARED, or PUBLIC.",
+        )
+
+    fmt = (req.source_type or "txt").strip().lower().lstrip(".")
+    raw_text = (req.text or "").strip()
+    if not raw_text and req.content_b64:
+        try:
+            raw_bytes = base64.b64decode(req.content_b64, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid base64 file content.") from exc
+        if fmt == "docx":
+            try:
+                raw_text = knowledge_ingestion._parse_docx_bytes(raw_bytes).strip()
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Failed to parse DOCX XML: {exc}") from exc
+        else:
+            raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
+
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Document text cannot be empty.")
+
+    # Chunk large documents cleanly before embedding so every section is directly searchable
+    chunks = (
+        knowledge_ingestion.chunker.chunk_document(
+            raw_text,
+            source_id=req.title or "uploaded",
+            base_metadata={"title": req.title, "source_type": fmt},
+        )
+        if knowledge_ingestion is not None
+        else []
+    )
+    chunk_texts = [c.text.strip() for c in chunks if c.text and c.text.strip()] or [raw_text]
+
+    ingested_rag_chunks = 0
+    first_emb = None
+    for ch_txt in chunk_texts:
+        labeled_txt = f"[{req.title}] {ch_txt}" if (req.title and req.title != "Knowledge Chunk") else ch_txt
+        emb = engine.create_embedding(labeled_txt)
+        if not emb:
+            continue
+        if first_emb is None:
+            first_emb = emb
+        if labeled_txt not in rag.doc_store:
+            rag.ingest(labeled_txt, emb)
+            ingested_rag_chunks += 1
+    if ingested_rag_chunks > 0:
+        rag.flush()
+    if first_emb is None:
+        raise HTTPException(status_code=500, detail="Failed to create 384-d embedding.")
+
+    # Index chunks into SQLite WAL External Knowledge + SourceRegistry for Hybrid Knowledge retrieval
+    hybrid_res = None
+    if knowledge_ingestion is not None:
+        hybrid_res = knowledge_ingestion.ingest_text(
+            content=raw_text,
+            source_type=fmt if fmt in ("txt", "md", "markdown", "html", "htm", "json", "csv", "xml", "py", "docx") else "txt",
+            title=req.title or "Operator Uploaded Knowledge",
+            location=f"dashboard://{req.title or 'upload'}",
+            author=actor.get("actor", "local_operator"),
+            visibility_policy=clean_vis,
+            verification_status=VerificationStatus.VERIFIED.value,
+            owner_node_id=identity.node_id if identity else "local",
+        )
+
+    # Also persist into Layer 4 Semantic Memory with explicit visibility & provenance
     mem_rec = memory_manager.store(
-        content=text,
+        content=raw_text[:16000],
         memory_type=MemoryType.SEMANTIC,
         origin_node_id=identity.node_id if identity else "local",
         source_type="operator_ingested",
-        author="local_operator",
-        confidence=0.80,
+        author=actor.get("actor", "local_operator"),
+        confidence=0.85,
         verification_status=VerificationStatus.VERIFIED,
-        visibility_policy=VisibilityPolicy.LOCAL,
+        visibility_policy=VisibilityPolicy(clean_vis),
+        skip_contradiction_scan=True,
     )
 
     supabase_hash = None
     if supabase_store and supabase_store.configured:
-        sig_sb = identity.sign_message(text.encode("utf-8")) if identity else ""
+        sig_sb = identity.sign_message(raw_text.encode("utf-8")) if identity else ""
         supabase_hash = supabase_store.upsert_knowledge(
-            content=text,
-            embedding=emb,
+            content=raw_text[:32768],
+            embedding=first_emb,
             source_type="operator_ingested",
             origin_node_id=identity.node_id if identity else "local",
             signature=sig_sb,
-            confidence=0.80,
+            confidence=0.85,
             verification_status="VERIFIED",
-            visibility="COLLECTIVE",
+            visibility="COLLECTIVE" if clean_vis in ("COLLECTIVE", "PUBLIC") else "LOCAL",
         )
 
-    tokens = len(text.split())
-    record_log("knowledge.rag", "OK", f"Assimilated document ({tokens} tokens, total_docs={len(rag.doc_store)})")
+    tokens = len(raw_text.split())
+    chunks_count = (hybrid_res or {}).get("chunks_indexed") or len(chunk_texts)
+    record_log(
+        "knowledge.rag",
+        "OK",
+        f"Assimilated document '{req.title[:32]}' ({tokens} tokens, chunks={chunks_count}, total_docs={len(rag.doc_store)})",
+    )
     return {
         "status": "assimilated",
+        "title": req.title,
+        "visibility_policy": clean_vis,
         "tokens": tokens,
+        "chunks_indexed": chunks_count,
         "total_docs": len(rag.doc_store),
         "dimension": rag.dimension,
+        "hybrid_source_id": (hybrid_res or {}).get("source_id"),
+        "hybrid_status": (hybrid_res or {}).get("status"),
         "record_id": mem_rec["record_id"],
         "integrity_hash": mem_rec["integrity_hash"],
         "supabase_content_hash": supabase_hash,
