@@ -1342,6 +1342,48 @@ document.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => highlightSkillCell(0), 100);
   setInterval(stepChoreography, 1300);
 
+  const elModelSelect = document.getElementById('command-model-select');
+  const elModalModelSelect = document.getElementById('modal-command-model-select');
+  let selectedModelId = (() => { try { return localStorage.getItem('gm_selected_model') || 'auto'; } catch { return 'auto'; } })();
+
+  function syncModelSelectElements(modelsList = null) {
+    [elModelSelect, elModalModelSelect].forEach((sel) => {
+      if (!sel) return;
+      if (Array.isArray(modelsList) && modelsList.length) {
+        sel.innerHTML = '';
+        modelsList.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = m.available ? m.label : `${m.label} [Offline/Unavailable]`;
+          opt.title = m.reason || m.description || m.label;
+          sel.appendChild(opt);
+        });
+      }
+      const hasVal = Array.from(sel.options).some((o) => o.value === selectedModelId);
+      if (!hasVal) selectedModelId = 'auto';
+      sel.value = selectedModelId;
+    });
+  }
+
+  async function fetchSelectableModels() {
+    try {
+      const res = await fetch(`${API_URL}/ai/models`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.models)) syncModelSelectElements(data.models);
+    } catch {}
+  }
+
+  [elModelSelect, elModalModelSelect].forEach((sel) => {
+    sel?.addEventListener('change', () => {
+      selectedModelId = sel.value || 'auto';
+      try { localStorage.setItem('gm_selected_model', selectedModelId); } catch {}
+      syncModelSelectElements();
+      const label = sel.options[sel.selectedIndex]?.textContent || selectedModelId;
+      if (typeof showHudToast === 'function') showHudToast(`🤖 Model aktif: ${label}`);
+    });
+  });
+
   // ═════════════════════════════════════════════════════════════════════════
   // 10. PANEL 03: COMMAND INTERFACE (LLM + SLASH COMMANDS + QUICK BUTTONS)
   // ═════════════════════════════════════════════════════════════════════════
@@ -1722,14 +1764,19 @@ document.addEventListener('DOMContentLoaded', () => {
     let sig = isUser ? `${nowStamp} · POST /ai/chat` : `${nowStamp} · ED25519 VERIFIED`;
     if (timeTaken !== null) sig += ` · ${parseFloat(timeTaken).toFixed(2)}s`;
     if (blockIndex !== null) sig += ` · BLOCK #${blockIndex}`;
+    if (!isUser && !isErr && meta && meta.selected_model) sig += ` · MODEL: ${String(meta.selected_model).toUpperCase()}`;
     if (!isUser && !isErr && meta && meta.answer_origin) sig += ` · ${ORIGIN_LABELS[meta.answer_origin] || String(meta.answer_origin).toUpperCase()}`;
+
+    const modelWarnHtml = (!isUser && !isErr && meta && meta.model_warning)
+      ? `<div style="margin-top:6px;font-size:10.5px;color:#fbbf24;opacity:0.9">⚠ ${escapeHTML(meta.model_warning)}</div>`
+      : '';
 
     item.innerHTML = `
       <div class="ci-meta" ${isDialog ? 'style="font-size:9.5px;margin-bottom:4px"' : ''}>
         <span class="ci-who">${who}</span>
         <span class="ci-sig">${escapeHTML(sig)}</span>
       </div>
-      <div class="ci-text">${isUser ? escapeHTML(text) : formatRichChatHTML(text)}</div>
+      <div class="ci-text">${isUser ? escapeHTML(text) : formatRichChatHTML(text)}${modelWarnHtml}</div>
       ${(!isUser && !isErr) ? buildAnswerExtras(meta) : ''}
     `;
     return item;
@@ -1886,6 +1933,7 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({
           prompt: text,
           max_tokens: currentMaxTokens,
+          model: selectedModelId,
           session_id: GM_SESSION_ID,
           history: gmChatHistory.slice(-12),
         }),
@@ -2911,6 +2959,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Initial Boot Sequence
   fetchNodeInfo();
+  fetchSelectableModels();
   fetchMetrics();
   fetchChain();
   refreshKnowledgeStats();

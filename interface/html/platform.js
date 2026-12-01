@@ -82,11 +82,25 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ── Route Renderers ───────────────────────────────────────────────────────
   if (path === '/chat') {
+    let pltModels = [{ id: 'auto', label: 'GajahMada Hybrid Auto', available: true }];
+    try {
+      const mData = await (await fetch('/ai/models')).json();
+      if (Array.isArray(mData.models) && mData.models.length) pltModels = mData.models;
+    } catch {}
+    let savedModel = 'auto';
+    try { savedModel = localStorage.getItem('gm_selected_model') || 'auto'; } catch {}
+    if (!pltModels.some((m) => m.id === savedModel)) savedModel = 'auto';
+
     root.innerHTML = `
       <div class="plt-card">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <h3>GAJAHMADA SOVEREIGN CHAT</h3>
-          <div>${capBadge('ACTIVE')} ${capBadge(status.native_model_inference?.active ? 'ACTIVE' : 'UNAVAILABLE ON VERCEL FREE')}</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <select id="plt-chat-model" class="obs-input" style="padding:4px 8px;font-size:11px;max-width:230px" aria-label="Pilih Model AI">
+              ${pltModels.map((m) => `<option value="${esc(m.id)}" ${m.id === savedModel ? 'selected' : ''}>${esc(m.available ? m.label : `${m.label} [Offline/Unavailable]`)}</option>`).join('')}
+            </select>
+            <div>${capBadge('ACTIVE')} ${capBadge(status.native_model_inference?.active ? 'ACTIVE' : 'UNAVAILABLE ON VERCEL FREE')}</div>
+          </div>
         </div>
         <div style="font-size:11.5px;color:var(--txt-dim)">
           Runtime Inference: <b>${esc(status.native_model_inference?.status_banner)}</b> · Symbolic Reasoning + Hybrid Knowledge + World Facts active.
@@ -99,6 +113,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       </div>`;
     const box = document.getElementById('plt-chat-box');
     const inp = document.getElementById('plt-chat-input');
+    const modelSel = document.getElementById('plt-chat-model');
+    modelSel?.addEventListener('change', () => {
+      try { localStorage.setItem('gm_selected_model', modelSel.value || 'auto'); } catch {}
+    });
     const pltSid = 'plt-' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
     const pltHistory = [];
     const send = async () => {
@@ -111,15 +129,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         const res = await fetch('/ai/chat', {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ prompt: q, session_id: pltSid, history: pltHistory.slice(-12) }),
+          body: JSON.stringify({ prompt: q, model: modelSel?.value || 'auto', session_id: pltSid, history: pltHistory.slice(-12) }),
         });
         const d = await res.json();
         const text = d.response || d.detail || 'No response';
         const srcs = Array.isArray(d.sources) && d.sources.length
           ? `<details style="margin-top:6px;font-size:11px;opacity:.85"><summary style="cursor:pointer">Sumber (${d.sources.length})</summary><ul style="margin:4px 0 0 16px">${d.sources.map(x => `<li>${/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a>` : esc(x.title || x.url || '')}</li>`).join('')}</ul></details>`
           : '';
-        const meta = d.answer_origin ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')} · ${esc(d.answer_origin)}</div>` : '';
-        box.innerHTML += `<div class="chat-msg ai">${esc(text)}${srcs}${meta}</div>`;
+        const warn = d.model_warning ? `<div style="font-size:10.5px;color:#fbbf24;margin-top:4px">⚠ ${esc(d.model_warning)}</div>` : '';
+        const meta = (d.answer_origin || d.selected_model) ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')}${d.selected_model ? ` · MODEL: ${esc(d.selected_model)}` : ''}${d.answer_origin ? ` · ${esc(d.answer_origin)}` : ''}</div>` : '';
+        box.innerHTML += `<div class="chat-msg ai">${esc(text)}${warn}${srcs}${meta}</div>`;
         pltHistory.push({ role: 'user', content: q }, { role: 'assistant', content: String(text).slice(0, 1500) });
         if (pltHistory.length > 24) pltHistory.splice(0, pltHistory.length - 24);
       } catch (err) {

@@ -1110,6 +1110,34 @@
       display: none !important;
     }
 
+    .cmd-model-select {
+      background: rgba(6, 18, 22, 0.88);
+      color: #5eead4;
+      border: 1px solid rgba(45, 212, 191, 0.45);
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      max-width: 170px;
+      height: 22px;
+      cursor: pointer;
+      outline: none;
+    }
+    .cmd-model-select:hover,
+    .cmd-model-select:focus {
+      border-color: #2dd4bf;
+      box-shadow: 0 0 8px rgba(45, 212, 191, 0.28);
+    }
+    .cmd-model-select option {
+      background: #071117;
+      color: #e2e8f0;
+    }
+    body.view-home .cmd-model-select {
+      max-width: 128px;
+      font-size: 9.5px;
+    }
+
     /* Bottom GitHub Bar on Homepage */
     body.view-home .github-bottom-bar {
       position: fixed !important;
@@ -1574,6 +1602,9 @@
             </div>
           </div>
           <div class="ph-right">
+            <select id="command-model-select" class="cmd-model-select" title="Pilih Model AI untuk Command Interface" aria-label="Pilih Model AI">
+              <option value="auto">Hybrid Auto</option>
+            </select>
             <button class="tiny-btn teal-btn" id="btn-inline-cmd-dialog"
               title="Buka Command Center sebagai Popup Dialog Box">🗗 DIALOG</button>
             <button class="tiny-btn purple-btn" id="btn-inline-rag" title="Buka modal Knowledge Expansion">+
@@ -2194,6 +2225,9 @@
           <span class="ph-badge purple-badge" style="margin-left:4px">● AI ONLINE</span>
         </div>
         <div style="display:flex;align-items:center;gap:6px">
+          <select id="modal-command-model-select" class="cmd-model-select" title="Pilih Model AI" aria-label="Pilih Model AI">
+            <option value="auto">Hybrid Auto</option>
+          </select>
           <button type="button" class="tiny-btn" id="btn-modal-clear-chat" title="Bersihkan riwayat chat">CLEAR</button>
           <button class="modal-close" data-close="modal-command-center">&times;</button>
         </div>

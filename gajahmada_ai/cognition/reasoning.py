@@ -77,6 +77,9 @@ class CognitiveReasoningPipeline:
         use_knowledge: bool = True,
         use_rule_fallback: bool = True,
         conversation_context: str = "",
+        preferred_backend: Optional[str] = None,
+        selected_model: Optional[str] = None,
+        model_warning: Optional[str] = None,
     ) -> ReasoningResult:
         t0 = time.time()
         eff_mode = resolve_inference_mode(inference_mode)
@@ -285,7 +288,14 @@ class CognitiveReasoningPipeline:
             context_str = f"{conversation_context}\n\n{context_str}" if context_str else conversation_context
         if eff_mode == InferenceMode.NATIVE_ONLY:
             # Strictly require native BumbleCore (local or gateway); never use GGUF or external providers
-            active_b = self.model_router.get_active_neural_backend()
+            try:
+                active_b = (
+                    self.model_router.get_active_neural_backend(preferred_backend=preferred_backend)
+                    if preferred_backend is not None
+                    else self.model_router.get_active_neural_backend()
+                )
+            except TypeError:
+                active_b = self.model_router.get_active_neural_backend()
             if active_b is not None and active_b.metadata.backend_type in ("gajahmada-native", "bumblecore-gateway"):
                 neural_res = active_b.generate(
                     prompt=perceived.normalized_text,
@@ -304,17 +314,27 @@ class CognitiveReasoningPipeline:
                     warning="Native BumbleCore model is not loaded or connected.",
                 )
         else:
-            neural_res = self.model_router.route_generation(
-                prompt=perceived.normalized_text,
-                context=context_str,
-                task_type=intent.primary_intent,
-                max_tokens=max_tokens,
-                temperature=temperature,
-            ) if run_neural else GenerationResult(
-                text="", backend_name="skipped", model_id="-", neural_used=False,
-                tokens_generated=0, latency_ms=0.0,
-                warning="Neural step skipped: handled by deterministic/live specialist resolver.",
-            )
+            if run_neural and use_neural:
+                route_kwargs: Dict[str, Any] = {
+                    "prompt": perceived.normalized_text,
+                    "context": context_str,
+                    "task_type": intent.primary_intent,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                }
+                if preferred_backend is not None:
+                    route_kwargs["preferred_backend"] = preferred_backend
+                neural_res = self.model_router.route_generation(**route_kwargs)
+            else:
+                neural_res = GenerationResult(
+                    text="", backend_name="skipped", model_id="-", neural_used=False,
+                    tokens_generated=0, latency_ms=0.0,
+                    warning=(
+                        "Neural step disabled by selected model mode."
+                        if not use_neural
+                        else "Neural step skipped: handled by deterministic/live specialist resolver."
+                    ),
+                )
         steps.append(
             ReasoningStepSummary(
                 step_index=8,
@@ -430,6 +450,9 @@ class CognitiveReasoningPipeline:
         cap_report["native_output_accepted"] = fused.get("native_output_accepted")
         cap_report["native_quality"] = fused.get("native_quality")
         cap_report["knowledge_retrieval_enabled"] = bool(use_knowledge)
+        cap_report["selected_model"] = selected_model or "auto"
+        if model_warning:
+            cap_report["model_selection_warning"] = model_warning
 
         if neural_res.neural_used or eff_mode == InferenceMode.NATIVE_ONLY:
             meta = neural_res.metadata or {}

@@ -605,6 +605,7 @@ class ChatRequest(BaseModel):
     session_id: Optional[str] = Field(default=None, max_length=64)
     history: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=40)
     response_style: str = Field(default="conversational", pattern="^(conversational|legacy)$")
+    model: Optional[str] = Field(default=None, max_length=128)
 
 
 class EmbeddingRequest(BaseModel):
@@ -819,6 +820,31 @@ def _redact_log_message(message: str) -> str:
     return sanitize_text(message, redact_paths=True, redact_quoted_fragments=True)
 
 
+@app.get("/ai/models")
+def ai_models():
+    ensure_initialized()
+    if engine is None:
+        return {
+            "default_model": "auto",
+            "active_model_id": None,
+            "active_neural_backend": None,
+            "neural_inference_active": False,
+            "runtime": "VERCEL_FREE" if os.environ.get("VERCEL", "").strip() == "1" else "LOCAL",
+            "models": [
+                {
+                    "id": "auto",
+                    "label": "GajahMada Hybrid Auto",
+                    "family": "HYBRID",
+                    "backend": "auto",
+                    "available": True,
+                    "status": "ACTIVE",
+                    "description": "Auto-router: 384-d RAG + Symbolic + Web Lookup",
+                }
+            ],
+        }
+    return engine.router.list_selectable_models(models_dir=os.path.join(_ROOT, "models"))
+
+
 @app.post("/ai/chat")
 async def ai_chat(req: ChatRequest, request: Request):
     ensure_initialized()
@@ -908,6 +934,24 @@ async def ai_chat(req: ChatRequest, request: Request):
     cfg_temp = float(runtime_config.get("ai", {}).get("temperature", 0.7))
     cfg_tokens = int(req.max_tokens or runtime_config.get("ai", {}).get("max_tokens", 256))
 
+    model_sel = (
+        engine.router.resolve_requested_model(req.model, models_dir=os.path.join(_ROOT, "models"))
+        if engine is not None
+        else {
+            "requested_model": req.model or "auto",
+            "effective_model": "auto",
+            "preferred_backend": None,
+            "use_neural": True,
+            "available": True,
+            "warning": None,
+        }
+    )
+    eff_use_neural = (
+        True
+        if os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() == "NATIVE_ONLY"
+        else (bool(model_sel.get("use_neural", True)) and (dialogue_act is None))
+    )
+
     # Execute through the 14-Stage Cognitive Reasoning Pipeline (with canonical AccessContext)
     reasoning_res = cognitive_pipeline.execute(
         objective=query_text,
@@ -915,10 +959,13 @@ async def ai_chat(req: ChatRequest, request: Request):
         max_tokens=cfg_tokens,
         temperature=cfg_temp,
         actor_context=chat_access_ctx,
-        use_neural=True if os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() == "NATIVE_ONLY" else (dialogue_act is None),
+        use_neural=eff_use_neural,
         use_knowledge=use_knowledge,
         use_rule_fallback=use_rule_fallback,
         conversation_context=conversation_context,
+        preferred_backend=model_sel.get("preferred_backend"),
+        selected_model=model_sel.get("effective_model"),
+        model_warning=model_sel.get("warning"),
     )
     raw_response = reasoning_res.conclusion
 
@@ -1064,6 +1111,10 @@ async def ai_chat(req: ChatRequest, request: Request):
         "intent": intent_res.intent.value,
         "answer_origin": composed.origin if composed else (reasoning_res.capabilities_used or {}).get("answer_origin"),
         "native_bumblecore_generated": bool(composed.native_bumblecore_generated) if composed else None,
+        "selected_model": (reasoning_res.capabilities_used or {}).get("selected_model") or model_sel.get("effective_model"),
+        "active_model_id": (reasoning_res.capabilities_used or {}).get("active_model_id"),
+        "model_available": bool(model_sel.get("available", True)),
+        "model_warning": model_sel.get("warning"),
         "sources": composed.sources if composed else [],
         "conversation": {
             "session_active": bool(session),

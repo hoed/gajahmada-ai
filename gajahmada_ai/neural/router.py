@@ -73,7 +73,7 @@ class ModelRouter:
                 break
         return results
 
-    def get_active_neural_backend(self) -> Optional[InferenceBackend]:
+    def get_active_neural_backend(self, preferred_backend: Optional[str] = None) -> Optional[InferenceBackend]:
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
         allow_legacy = self._allow_external_or_gguf()
         allowed_names = (
@@ -81,6 +81,15 @@ class ModelRouter:
             if is_vercel
             else (("gajahmada-native", "bumblecore-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway"))
         )
+        if preferred_backend and preferred_backend in allowed_names:
+            pref = self.registry.get_backend(preferred_backend)
+            if pref:
+                if preferred_backend == "bumblecore-gateway" and not pref.health().get("neural_inference_active"):
+                    maybe_reconnect = getattr(pref, "maybe_reconnect", None)
+                    if callable(maybe_reconnect):
+                        maybe_reconnect()
+                if pref.health().get("neural_inference_active"):
+                    return pref
         primary = self.registry.get_backend()
         if primary and primary.metadata.backend_type in allowed_names and primary.health().get("neural_inference_active"):
             return primary
@@ -103,8 +112,9 @@ class ModelRouter:
         task_type: str = "general",
         max_tokens: int = 256,
         temperature: float = 0.7,
+        preferred_backend: Optional[str] = None,
     ) -> GenerationResult:
-        backend = self.get_active_neural_backend()
+        backend = self.get_active_neural_backend(preferred_backend=preferred_backend)
         if backend is not None:
             return backend.generate(
                 prompt=prompt,
@@ -113,13 +123,263 @@ class ModelRouter:
                 temperature=temperature,
             )
 
-        primary = self.registry.get_backend() or self.native_backend
+        primary = (self.registry.get_backend(preferred_backend) if preferred_backend else None) or self.registry.get_backend() or self.native_backend
         return primary.generate(
             prompt=prompt,
             context=context,
             max_tokens=max_tokens,
             temperature=temperature,
         )
+
+    def _discover_selectable_artifacts(self, models_dir: str = "./models") -> Dict[str, Dict[str, Any]]:
+        """Discover local GNNM checkpoint directories and GGUF files safely inside `models_dir`."""
+        discovered: Dict[str, Dict[str, Any]] = {}
+        root_real = os.path.realpath(os.path.abspath(models_dir))
+        if not os.path.isdir(root_real):
+            return discovered
+        for entry in sorted(os.listdir(root_real)):
+            full = os.path.realpath(os.path.join(root_real, entry))
+            if not full.startswith(root_real + os.sep):
+                continue
+            if os.path.isdir(full):
+                has_weights = (
+                    os.path.isfile(os.path.join(full, "model.pt"))
+                    or os.path.isfile(os.path.join(full, "model.safetensors"))
+                )
+                if has_weights:
+                    discovered[entry] = {
+                        "id": entry,
+                        "kind": "gnnm_checkpoint",
+                        "backend": "gajahmada-native",
+                        "path": full,
+                    }
+            elif os.path.isfile(full) and entry.lower().endswith(".gguf"):
+                discovered[entry] = {
+                    "id": entry,
+                    "kind": "gguf",
+                    "backend": "llama.cpp",
+                    "path": full,
+                }
+        return discovered
+
+    def list_selectable_models(self, models_dir: str = "./models") -> Dict[str, Any]:
+        """Return honest list of selectable models/modes for Command Interface."""
+        is_vercel = os.environ.get("VERCEL", "").strip() == "1"
+        allow_legacy = self._allow_external_or_gguf()
+        torch_ready = getattr(self.native_backend, "_torch", None) is not None
+        llama_ready = getattr(self.llama_backend, "_llama_cpp", None) is not None
+        gw_health = self.gateway_backend.health()
+        if not gw_health.get("neural_inference_active"):
+            maybe_reconnect = getattr(self.gateway_backend, "maybe_reconnect", None)
+            if callable(maybe_reconnect):
+                maybe_reconnect()
+                gw_health = self.gateway_backend.health()
+        gw_active = bool(gw_health.get("neural_inference_active"))
+
+        models: List[Dict[str, Any]] = [
+            {
+                "id": "auto",
+                "label": "GajahMada Hybrid Auto",
+                "family": "HYBRID",
+                "backend": "auto",
+                "available": True,
+                "status": "ACTIVE",
+                "description": "Auto-router: Neural aktif + 384-d RAG + Symbolic + Web Lookup",
+            },
+            {
+                "id": "symbolic-rules",
+                "label": "Sovereign Rules + RAG",
+                "family": "SYMBOLIC",
+                "backend": "symbolic-rules",
+                "available": True,
+                "status": "READY",
+                "description": "Deterministik cepat tanpa inferensi neural: Symbolic + 384-d RAG + Web Lookup",
+            },
+            {
+                "id": "bumblecore-gateway",
+                "label": "BumbleCore Gateway (Remote)",
+                "family": "BUMBLECORE",
+                "backend": "bumblecore-gateway",
+                "available": gw_active,
+                "status": "ACTIVE" if gw_active else "UNAVAILABLE",
+                "description": "Node inferensi neural jarak jauh via GAJAHMADA_INFERENCE_URL",
+                "reason": None if gw_active else "GAJAHMADA_INFERENCE_URL belum terhubung",
+            },
+        ]
+
+        for mid, info in self._discover_selectable_artifacts(models_dir).items():
+            if info["kind"] == "gnnm_checkpoint":
+                avail = (not is_vercel) and torch_ready
+                reason = (
+                    "Unavailable on Vercel Free"
+                    if is_vercel
+                    else ("PyTorch tidak terpasang" if not torch_ready else None)
+                )
+                models.append({
+                    "id": mid,
+                    "label": f"{mid.upper()} (Native PyTorch)",
+                    "family": "GNNM",
+                    "backend": "gajahmada-native",
+                    "available": avail,
+                    "status": "READY" if avail else "UNAVAILABLE",
+                    "description": "Checkpoint GNNM PyTorch lokal",
+                    "reason": reason,
+                })
+            elif info["kind"] == "gguf":
+                avail = (not is_vercel) and allow_legacy and llama_ready
+                if is_vercel:
+                    reason = "Unavailable on Vercel Free"
+                elif not allow_legacy:
+                    reason = "Dinonaktifkan oleh GAJAHMADA_INFERENCE_MODE"
+                elif not llama_ready:
+                    reason = "llama-cpp-python tidak terpasang"
+                else:
+                    reason = None
+                models.append({
+                    "id": mid,
+                    "label": f"{mid} (GGUF)",
+                    "family": "LLAMA.CPP",
+                    "backend": "llama.cpp",
+                    "available": avail,
+                    "status": "READY" if avail else "UNAVAILABLE",
+                    "description": "Model GGUF lokal via llama.cpp",
+                    "reason": reason,
+                })
+
+        cap = self.capability_report()
+        return {
+            "default_model": "auto",
+            "active_model_id": cap.get("active_model_id"),
+            "active_neural_backend": cap.get("active_neural_backend"),
+            "neural_inference_active": bool(cap.get("neural_inference_active")),
+            "runtime": "VERCEL_FREE" if is_vercel else "LOCAL",
+            "models": models,
+        }
+
+    def resolve_requested_model(
+        self,
+        requested_model: Optional[str],
+        models_dir: str = "./models",
+    ) -> Dict[str, Any]:
+        """Activate/route a user-selected model ID honestly, falling back safely if unavailable."""
+        req = (requested_model or "").strip()
+        if not req or req == "auto":
+            return {
+                "requested_model": "auto",
+                "effective_model": "auto",
+                "preferred_backend": None,
+                "use_neural": True,
+                "available": True,
+                "warning": None,
+            }
+        if req == "symbolic-rules":
+            return {
+                "requested_model": "symbolic-rules",
+                "effective_model": "symbolic-rules",
+                "preferred_backend": None,
+                "use_neural": False,
+                "available": True,
+                "warning": None,
+            }
+
+        is_vercel = os.environ.get("VERCEL", "").strip() == "1"
+        if req == "bumblecore-gateway":
+            b = self.get_active_neural_backend(preferred_backend="bumblecore-gateway")
+            if b is not None and b.metadata.backend_type == "bumblecore-gateway":
+                self.registry.set_active_backend("bumblecore-gateway")
+                return {
+                    "requested_model": req,
+                    "effective_model": b.metadata.model_id or req,
+                    "preferred_backend": "bumblecore-gateway",
+                    "use_neural": True,
+                    "available": True,
+                    "warning": None,
+                }
+            return {
+                "requested_model": req,
+                "effective_model": "auto",
+                "preferred_backend": None,
+                "use_neural": True,
+                "available": False,
+                "warning": "BumbleCore Gateway belum terhubung; fallback ke Hybrid Auto.",
+            }
+
+        artifacts = self._discover_selectable_artifacts(models_dir)
+        info = artifacts.get(req)
+        if info and info["kind"] == "gnnm_checkpoint":
+            if is_vercel or getattr(self.native_backend, "_torch", None) is None:
+                return {
+                    "requested_model": req,
+                    "effective_model": "auto",
+                    "preferred_backend": None,
+                    "use_neural": True,
+                    "available": False,
+                    "warning": "Runtime ini tidak mendukung PyTorch lokal; fallback ke Hybrid Auto.",
+                }
+            cur_real = os.path.realpath(os.path.abspath(self.native_backend.model_path))
+            if (not self.native_backend.metadata.is_loaded) or cur_real != info["path"]:
+                ok = self.native_backend.load_model(model_path=info["path"])
+                if not ok:
+                    return {
+                        "requested_model": req,
+                        "effective_model": "auto",
+                        "preferred_backend": None,
+                        "use_neural": True,
+                        "available": False,
+                        "warning": getattr(self.native_backend, "_load_error", None)
+                        or f"Gagal memuat checkpoint '{req}'; fallback ke Hybrid Auto.",
+                    }
+            self.registry.set_active_backend("gajahmada-native")
+            return {
+                "requested_model": req,
+                "effective_model": req,
+                "preferred_backend": "gajahmada-native",
+                "use_neural": True,
+                "available": True,
+                "warning": None,
+            }
+
+        if info and info["kind"] == "gguf":
+            if is_vercel or not self._allow_external_or_gguf() or getattr(self.llama_backend, "_llama_cpp", None) is None:
+                return {
+                    "requested_model": req,
+                    "effective_model": "auto",
+                    "preferred_backend": None,
+                    "use_neural": True,
+                    "available": False,
+                    "warning": f"Backend llama.cpp untuk '{req}' tidak tersedia di runtime ini; fallback ke Hybrid Auto.",
+                }
+            cur_real = os.path.realpath(os.path.abspath(self.llama_backend.model_path))
+            if (not self.llama_backend.metadata.is_loaded) or cur_real != info["path"]:
+                ok = self.llama_backend.load_model(model_path=info["path"])
+                if not ok:
+                    return {
+                        "requested_model": req,
+                        "effective_model": "auto",
+                        "preferred_backend": None,
+                        "use_neural": True,
+                        "available": False,
+                        "warning": getattr(self.llama_backend, "_load_error", None)
+                        or f"Gagal memuat GGUF '{req}'; fallback ke Hybrid Auto.",
+                    }
+            self.registry.set_active_backend("llama.cpp")
+            return {
+                "requested_model": req,
+                "effective_model": req,
+                "preferred_backend": "llama.cpp",
+                "use_neural": True,
+                "available": True,
+                "warning": None,
+            }
+
+        return {
+            "requested_model": req,
+            "effective_model": "auto",
+            "preferred_backend": None,
+            "use_neural": True,
+            "available": False,
+            "warning": f"Model '{req}' tidak ditemukan; fallback ke Hybrid Auto.",
+        }
 
     def embed(self, text: str) -> List[float]:
         backend = self.get_active_neural_backend() or self.native_backend
