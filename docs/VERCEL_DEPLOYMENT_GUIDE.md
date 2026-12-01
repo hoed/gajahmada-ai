@@ -9,7 +9,7 @@
 ## 1. Vercel Plan & Serverless Constraints
 - **Vercel Hobby (Free)** is intended for personal and non-commercial deployments; upgrade or self-host for commercial workloads.
 - **Serverless Constraints Respected:**
-  - Lambda size kept well under `50 MB` (`requirements.txt` and `requirements-vercel.txt` exclude `torch`, `faiss-cpu`, and `llama-cpp-python`).
+- **Lambda Size & Dependencies:** Lambda size kept well under `50 MB` (`requirements.txt` and `requirements-vercel.txt` exclude `torch`, `faiss-cpu`, `llama-cpp-python`, and `ecdsa`; GIP-ID 1.0 Keccak-256 + `secp256k1` and AWI run in pure Python).
   - Fast cold-start initialization (`skip_contradiction_scan=True` during trusted bootstrap seeding and DNS `OSError`-resilient gateway probing complete cold starts in `~1.4–2.5s`, well below the 10-second serverless timeout).
   - Filesystem writes inside `/tmp` are **ephemeral** unless optional external Supabase (`pgvector`) is configured.
 
@@ -37,6 +37,7 @@
 | `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` | Optional | Server-side Supabase API key (`SUPABASE_SERVICE_ROLE_KEY` also supported; never exposed to client code). |
 | `GAJAHMADA_ALLOWED_ORIGINS` | Optional | Comma-separated CORS allowlist (defaults to `localhost:8000`, `127.0.0.1:8000`, `https://gajahmada.vercel.app`). |
 | `GAJAHMADA_SSE_PER_IP` / `GAJAHMADA_SSE_MAX` | Optional | Caps concurrent Observatory SSE connections (default: `3` per IP, `50` global). |
+| `BRAVE_SEARCH_API_KEY` / `TAVILY_API_KEY` / `SEARXNG_BASE_URL` | Optional | Optional AWI external search providers (AWI also works out-of-the-box with Wikipedia + DuckDuckGo without API keys). |
 
 ---
 

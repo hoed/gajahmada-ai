@@ -7,11 +7,11 @@ seed-phrase or private-key storage on the backend and zero gas-fee requirement.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
+import hmac
 import re
+import secrets
 from typing import Any, Callable, Dict, List, Optional, Tuple
-
-import ecdsa
-from ecdsa.util import sigdecode_string, sigencode_string
 
 # ─── Pure-Python Keccak-256 (Ethereum 0x01 domain separation) ──────────────
 _KECCAK_ROUND_CONSTANTS = [
@@ -89,9 +89,63 @@ def to_checksum_address(address: str) -> str:
     return "0x" + "".join(ch.upper() if int(digest[i], 16) >= 8 else ch for i, ch in enumerate(low))
 
 
-def _pubkey_to_eth_address(vk: ecdsa.VerifyingKey) -> str:
-    raw64 = vk.to_string("uncompressed")[1:]  # skip 0x04 prefix
+# ─── Pure-Python secp256k1 Elliptic Curve Operations ──────────────────────
+_SECP256K1_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+_SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+_SECP256K1_GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+_SECP256K1_GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+_SECP256K1_G = (_SECP256K1_GX, _SECP256K1_GY)
+
+
+def _point_add(p1: Optional[Tuple[int, int]], p2: Optional[Tuple[int, int]]) -> Optional[Tuple[int, int]]:
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % _SECP256K1_P == 0:
+            return None
+        lam = (3 * x1 * x1 * pow(2 * y1, -1, _SECP256K1_P)) % _SECP256K1_P
+    else:
+        lam = ((y2 - y1) * pow((x2 - x1) % _SECP256K1_P, -1, _SECP256K1_P)) % _SECP256K1_P
+    x3 = (lam * lam - x1 - x2) % _SECP256K1_P
+    y3 = (lam * (x1 - x3) - y1) % _SECP256K1_P
+    return (x3, y3)
+
+
+def _point_mul(k: int, pt: Tuple[int, int] = _SECP256K1_G) -> Optional[Tuple[int, int]]:
+    res: Optional[Tuple[int, int]] = None
+    addend: Optional[Tuple[int, int]] = pt
+    k = k % _SECP256K1_N
+    while k:
+        if k & 1:
+            res = _point_add(res, addend)
+        addend = _point_add(addend, addend)
+        k >>= 1
+    return res
+
+
+def secp256k1_pubkey_to_eth_address(pub_xy: Tuple[int, int]) -> str:
+    raw64 = pub_xy[0].to_bytes(32, "big") + pub_xy[1].to_bytes(32, "big")
     return to_checksum_address("0x" + keccak256(raw64)[12:].hex())
+
+
+def secp256k1_privkey_to_eth_address(private_key_hex: str) -> str:
+    sk_hex = private_key_hex[2:] if private_key_hex.startswith("0x") else private_key_hex
+    priv = int(sk_hex, 16) % _SECP256K1_N
+    pub = _point_mul(priv)
+    if pub is None:
+        raise ValueError("Invalid private key")
+    return secp256k1_pubkey_to_eth_address(pub)
+
+
+def generate_secp256k1_keypair() -> Tuple[str, str]:
+    """Generate `(eth_address, private_key_hex)` using stdlib secrets + secp256k1."""
+    priv = 1 + secrets.randbelow(_SECP256K1_N - 1)
+    sk_hex = "0x" + priv.to_bytes(32, "big").hex()
+    return secp256k1_privkey_to_eth_address(sk_hex), sk_hex
 
 
 def personal_sign_digest(message: str) -> bytes:
@@ -111,24 +165,33 @@ def ecrecover_digest(digest32: bytes, signature_hex: str) -> Optional[str]:
         return None
     if len(sig_bytes) != 65:
         return None
-    r_s = sig_bytes[:64]
+    r = int.from_bytes(sig_bytes[:32], "big")
+    s = int.from_bytes(sig_bytes[32:64], "big")
     v = sig_bytes[64]
     if v >= 27:
         v -= 27
-    if v not in (0, 1):
+    if v not in (0, 1) or r <= 0 or r >= _SECP256K1_N or s <= 0 or s >= _SECP256K1_N:
         return None
     try:
-        candidates = ecdsa.VerifyingKey.from_public_key_recovery_with_digest(
-            r_s,
-            digest32,
-            curve=ecdsa.SECP256k1,
-            sigdecode=sigdecode_string,
-        )
-        if v < len(candidates):
-            return _pubkey_to_eth_address(candidates[v])
+        # Recover R = (r, y) on secp256k1 with parity v
+        y_sq = (pow(r, 3, _SECP256K1_P) + 7) % _SECP256K1_P
+        y = pow(y_sq, (_SECP256K1_P + 1) // 4, _SECP256K1_P)
+        if pow(y, 2, _SECP256K1_P) != y_sq:
+            return None
+        if (y & 1) != v:
+            y = _SECP256K1_P - y
+        R = (r, y)
+        z = int.from_bytes(digest32, "big")
+        r_inv = pow(r, -1, _SECP256K1_N)
+        # Q = r^-1 * (s*R - z*G)
+        sR = _point_mul(s, R)
+        neg_zG = _point_mul((_SECP256K1_N - (z % _SECP256K1_N)) % _SECP256K1_N, _SECP256K1_G)
+        Q = _point_mul(r_inv, _point_add(sR, neg_zG))  # type: ignore[arg-type]
+        if Q is None:
+            return None
+        return secp256k1_pubkey_to_eth_address(Q)
     except Exception:
         return None
-    return None
 
 
 def ecrecover_personal_sign(message: str, signature_hex: str) -> Optional[str]:
@@ -136,16 +199,22 @@ def ecrecover_personal_sign(message: str, signature_hex: str) -> Optional[str]:
 
 
 def sign_digest_secp256k1(digest32: bytes, private_key_hex: str) -> str:
-    """Test/client helper to sign a 32-byte digest with a secp256k1 private key hex."""
+    """Sign a 32-byte digest with a secp256k1 private key hex (deterministic k, low-s)."""
     sk_hex = private_key_hex[2:] if private_key_hex.startswith("0x") else private_key_hex
-    sk = ecdsa.SigningKey.from_string(bytes.fromhex(sk_hex), curve=ecdsa.SECP256k1)
-    sig64 = sk.sign_digest_deterministic(digest32, sigencode=sigencode_string)
-    expected_addr = _pubkey_to_eth_address(sk.verifying_key)
-    for rec_id in (0, 1):
-        cand_hex = "0x" + sig64.hex() + f"{27 + rec_id:02x}"
-        if ecrecover_digest(digest32, cand_hex) == expected_addr:
-            return cand_hex
-    raise RuntimeError("Failed to find matching recovery id for secp256k1 signature.")
+    priv = int(sk_hex, 16) % _SECP256K1_N
+    z = int.from_bytes(digest32, "big") % _SECP256K1_N
+    # Deterministic nonce via HMAC-SHA256
+    k_bytes = hmac.new(priv.to_bytes(32, "big"), digest32, hashlib.sha256).digest()
+    k = 1 + (int.from_bytes(k_bytes, "big") % (_SECP256K1_N - 1))
+    R = _point_mul(k)
+    assert R is not None
+    r = R[0] % _SECP256K1_N
+    s = (pow(k, -1, _SECP256K1_N) * (z + r * priv)) % _SECP256K1_N
+    v = R[1] & 1
+    if s > _SECP256K1_N // 2:
+        s = _SECP256K1_N - s
+        v ^= 1
+    return "0x" + r.to_bytes(32, "big").hex() + s.to_bytes(32, "big").hex() + f"{27 + v:02x}"
 
 
 def sign_personal_message(message: str, private_key_hex: str) -> str:

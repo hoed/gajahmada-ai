@@ -16,22 +16,26 @@ GajahMada AI separates its **lightweight Python web control plane** from **heavy
 ```mermaid
 flowchart LR
     REQ["HTTP Request + Credentials"] --> AUTH["AuthManager & AccessContext<br/>(9-Scope Visibility + Log Redactor)"]
-    AUTH --> CONV["Conversational Layer<br/>10-Intent Router · Session Memory"]
+    AUTH --> CONV["Conversational Layer<br/>10-Intent Router · Model Selector · Composer"]
     CONV --> PIPE["CognitiveReasoningPipeline<br/>Symbolic Math/Logic · Relevance Gate"]
 
+    PIPE --> AWI["Automatic Web Intelligence (AWI)<br/>Query Router · Search Adapters · SSRF Crawler · Validator"]
     PIPE --> EXT["HybridKnowledgeRetriever (SQLite WAL)<br/>BM25 / Optional Local FAISS + Offline Facts"]
     PIPE --> MEM["MemoryManager & Quorum Replicator<br/>5 Tiers + Optional Supabase pgvector"]
     PIPE --> ROUTER["ModelRouter (Local PyTorch OR<br/>Remote BumbleCore HTTPS Gateway)"]
+    AWI --> ROUTER
 
-    ROUTER --> QGATE["Quality Gate & Response Composer<br/>(Natural Prose + Collapsible Sources)"]
+    ROUTER --> QGATE["Quality Gate & Response Composer<br/>(Natural Prose + Expandable Source Cards)"]
 
+    AUTH --> GIPID["GIP-ID 1.0 Identity Registry<br/>MetaMask SIWE · Pure-Python secp256k1 · Ed25519 Nodes"]
     AUTH --> SURV["SurvivalAgent & PoI Engine<br/>Monitor · Scout · Approval · Kill Switch"]
     SURV --> LED["Signed IntelligenceLedger & CreditLedger<br/>(Hash-Chained · Ed25519 Schema v2)"]
 ```
 
 ### Key Runtime Contracts
-- **Intent Routing & Conversation Memory (`gajahmada_ai/conversation/`):** Classifies turns into 10 response strategies (`CASUAL_CONVERSATION`, `FACTUAL_QA`, `EXPLANATION`, `FOLLOW_UP`, `REASONING`, `CREATIVE_WRITING`, `SUMMARIZATION`, `TRANSLATION`, `TECHNICAL_ASSISTANCE`, `KNOWLEDGE_SEARCH`), resolves follow-up pronouns/`-nya` clitics within actor-isolated sessions, gates incoherent early-checkpoint native output (`quality.py`), and separates collapsible `sources` from natural paragraph responses.
-- **Retrieval Providers & Relevance Gate (`gajahmada_ai/knowledge/`, `cognition/answer_relevance.py`):** Uses `FaissLocalProvider` when `faiss-cpu` is installed locally, falling back to pure-Python `LightweightRetrievalProvider` in minimal/serverless environments, and verifies candidate passages against query focus terms before answering.
+- **Intent Routing, Model Selection & Conversation Memory (`gajahmada_ai/conversation/`, `neural/router.py`):** Classifies turns into 10 response strategies, resolves follow-up pronouns/`-nya` clitics within actor-isolated sessions, supports selectable Command Interface models (`GET /ai/models`: `auto`, `symbolic-rules`, local GNNM checkpoints, `.gguf`, or `bumblecore-gateway`), gates incoherent early-checkpoint native output (`quality.py`), and separates expandable source cards from natural paragraph responses.
+- **Automatic Web Intelligence (`gajahmada_ai/awi/`):** Routes queries across `INTERNAL_FIRST`, `WEB_SEARCH_REQUIRED`, and `HYBRID_INTELLIGENCE`; searches via pluggable adapters (`Wikipedia`, `DuckDuckGo`, `Brave`, `Tavily`, `SearXNG`); crawls with hop-by-hop SSRF/NAT64/MIME/size/`robots.txt` guards; validates source tiers (`Official`, `Government`, `Academic`, `Established News`, `Community`, `Unknown`) & cross-source conflicts; and separates ephemeral TTL evidence from GKDS-governed ingestion.
+- **Retrieval Providers & Relevance Gate (`gajahmada_ai/knowledge/`, `cognition/answer_relevance.py`):** Uses `FaissLocalProvider` when `faiss-cpu` is installed locally, falling back to pure-Python `LightweightRetrievalProvider` in minimal/serverless environments, and verifies candidate passages against query focus terms (ignoring question scaffolding such as `"nama"`/`"name"`) before answering.
 - **Scoped Authorization & GIP/2.0 Quorum Memory (`gajahmada_ai/security/context.py`, `memory/authorization.py`, `memory/distributed.py`):** Enforces fail-closed access checks across `PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, and `PUBLIC`, paired with SQLite-persisted GIP/2.0 quorum writes (`min_quorum = 3`, requiring Ed25519 `MEM_REPLICATE_ACK` receipts from distinct non-revoked `TRUSTED` identities), replay-protected `replication_tx_id` logs, read-after-write consistency, and deterministic Ed25519 LWW conflict resolution.
 
 ---

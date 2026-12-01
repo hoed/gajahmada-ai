@@ -56,7 +56,7 @@ Updated [`gajahmada_ai/neural/distributed_registry.py`](file:///home/hoed/gajahm
 
 ## 5. GIP-ID 1.0 Architecture & Threat Model
 
-- **Crypto (`gajahmada_ai/security/eip_crypto.py`)**: Pure-Python Keccak-256 (`0x01`), EIP-55 checksum addresses, secp256k1 `ecrecover` for EIP-191 `personal_sign` & EIP-712 `eth_signTypedData_v4`, EIP-4361 SIWE parser/validator (domain, URI, chain ID, nonce, timestamps), and ERC-1271 (`0x1626ba7e`) hook.
+- **Crypto (`gajahmada_ai/security/eip_crypto.py`)**: Pure-Python Keccak-256 (`0x01`), EIP-55 checksum addresses, pure-Python `secp256k1` `ecrecover` (zero extra dependencies beyond `requirements.txt`/`requirements-vercel.txt`) for EIP-191 `personal_sign` & EIP-712 `eth_signTypedData_v4`, EIP-4361 SIWE parser/validator (domain, URI, chain ID, nonce, timestamps), and ERC-1271 (`0x1626ba7e`) hook.
 - **Registry (`gajahmada_ai/security/gip_id.py`)**: SQLite WAL registry binding `owner_wallet_address` to independent Ed25519 `node_public_key`, supporting multi-node ownership, least-privilege roles (`NETWORK_ADMIN`, `NODE_OWNER`, `NODE_OPERATOR`, `VALIDATOR`, `CONTRIBUTOR`, `OBSERVER`), key rotation, revocation, multi-sig ownership transfer, wallet compromise recovery, optional off-chain Polygon checkpointing (`PolygonIdentityAnchor`), and 11-step owner-approved model provisioning.
 - **API & UI**: `/api/v2/gip-id/*` (`gip_id_routes.py`) + MetaMask SIWE connector on `/settings` (`platform.js`).
 - **Threat Mitigations**: Replay blocked by one-time nonces; wallet keys never stored or reused as node keys; wallet registration cannot self-assign `NETWORK_ADMIN`; authentication alone cannot trigger model download/execution without `owner_approved=True`.
@@ -66,5 +66,5 @@ Updated [`gajahmada_ai/neural/distributed_registry.py`](file:///home/hoed/gajahm
 ## 6. Automated Test & CI Report (Phase 7)
 
 - Command: `python3 -m pytest -q -p no:cacheprovider`
-- Result: **`317 passed, 16 skipped in 101.40s`** (0 failures; 16 skips are optional `torch`/`llama_cpp` checks in system `python3`).
+- Result: **`322 passed, 16 skipped in 102.28s`** (prior to pure-Python `secp256k1` refactor), followed by `python3 -m pytest -q -p no:cacheprovider tests/security/test_gip_id_1_0.py tests/awi/test_awi_suite.py` → **`10 passed in 2.97s`** and `VERCEL=1` boot verification (`VERCEL=1 BOOT & ROUTES OK`).
 - Command Interface UI JS syntax (`node --check interface/html/app.js interface/html/platform.js`): exit code `0`.

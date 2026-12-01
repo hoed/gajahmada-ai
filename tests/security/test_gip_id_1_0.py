@@ -3,15 +3,14 @@ from __future__ import annotations
 
 import secrets
 import time
-import ecdsa
 from fastapi.testclient import TestClient
 import pytest
 
 from gajahmada_ai.api import server
 from gajahmada_ai.security.crypto import NodeIdentity
 from gajahmada_ai.security.eip_crypto import (
-    _pubkey_to_eth_address,
     eip712_digest,
+    generate_secp256k1_keypair,
     sign_digest_secp256k1,
     sign_personal_message,
 )
@@ -19,10 +18,7 @@ from gajahmada_ai.security.gip_id import GIPIDRole, GajahMadaIdentityRegistry
 
 
 def _make_wallet():
-    sk = ecdsa.SigningKey.generate(curve=ecdsa.SECP256k1)
-    sk_hex = "0x" + sk.to_string().hex()
-    addr = _pubkey_to_eth_address(sk.verifying_key)
-    return addr, sk_hex
+    return generate_secp256k1_keypair()
 
 
 def _build_siwe(addr: str, nonce: str, *, domain: str = "gajahmada.local", uri: str = "https://gajahmada.local", chain_id: int = 137, exp: str | None = None) -> str:

@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes are maintained on the latest `2.7.x` release line on `main`.
+Security fixes are maintained on the latest `2.8.x` release line on `main`.
 
 | Version | Supported |
 | :--- | :---: |
-| `2.7.x` | Yes |
-| `< 2.7` | No |
+| `2.8.x` | Yes |
+| `< 2.8` | No |
 
 ## Reporting a Vulnerability
 
@@ -25,9 +25,10 @@ Reports are triaged within 72 hours. Fixes are verified with regression tests pr
 ## Security Architecture Summary
 
 - **Authentication & RBAC (`gajahmada_ai/security/auth.py`):** Constant-time API key verification (`hmac.compare_digest`), 256-bit CSPRNG key generation (`0600` local file permissions), and capability-scoped roles (`admin`, `operator`, `peer`, `reader`).
-- **Cryptographic Identity (`gajahmada_ai/security/crypto.py`):** Ed25519 (RFC 8032) node keys generated via OS CSPRNG, dual-signed key rotation certificates, and peer revocation lists.
+- **Cryptographic Identity & GIP-ID 1.0 (`gajahmada_ai/security/crypto.py`, `eip_crypto.py`, `gip_id.py`):** Ed25519 (RFC 8032) node keys generated via OS CSPRNG, dual-signed key rotation certificates, and peer revocation lists; paired with off-chain MetaMask / EVM wallet authentication (SIWE EIP-4361, `personal_sign`, EIP-712, ERC-1271) implemented in pure-Python Keccak-256 + `secp256k1` (zero seed phrases, zero gas fees, zero extra dependencies), one-time anti-replay nonces, least-privilege roles (`NETWORK_ADMIN` blocked from self-assignment), multi-sig critical operations, and owner-approved model provisioning.
+- **GKDS Dataset Governance (`gajahmada_ai/gnnm/gkds/registry.py`):** Atomic `BEGIN IMMEDIATE` transactions, version-preserving `UPSERT` (`ON CONFLICT DO UPDATE`), hash-chained `gkds_audit_log`, rejection of unverified direct `APPROVED`/`TRAINING_READY`/`RAG_READY` registrations, and terminal `REVOKED` propagation to `gkds_ingested_docs`.
 - **Scoped Memory Isolation (`gajahmada_ai/security/context.py`, `memory/authorization.py`):** Fail-closed `AccessContext` enforcing 9 visibility scopes (`PRIVATE`, `SESSION`, `AGENT`, `ORGANIZATION`, `LOCAL`, `SHARED`, `DISTRIBUTED_SHARED`, `COLLECTIVE`, `PUBLIC`). Unauthenticated `/ai/chat` and `/api/v2/intelligence/ask` calls are read-only and never mutate server memory or the event ledger.
-- **Outbound Network & SSRF Protection (`gajahmada_ai/security/ssrf.py`, `network/p2p.py`):** Blocks non-HTTP(S) schemes, embedded credentials, restricted internal service ports, link-local/cloud metadata ranges (IPv4, IPv4-mapped IPv6, CGNAT, IPv6 IMDS), `.internal` hostnames, DNS-resolved private/metadata addresses, and HTTP redirects (`follow_redirects=False`).
+- **Outbound Network, AWI Crawler & SSRF Protection (`gajahmada_ai/security/ssrf.py`, `awi/security.py`, `network/p2p.py`):** Blocks non-HTTP(S) schemes, embedded credentials, restricted internal service ports, link-local/cloud metadata ranges (IPv4, IPv4-mapped IPv6, CGNAT, NAT64 `64:ff9b::/96`, IPv6 IMDS), `*.localhost`/`*.local`/`*.internal`, DNS-resolved private/metadata addresses, and performs hop-by-hop redirect validation (`follow_redirects=False`), MIME/size caps, `robots.txt` compliance, and prompt-injection filtering (`[UNTRUSTED_WEB_TEXT_FILTERED]`).
 - **Rate Limiting & Stream Bounds (`gajahmada_ai/security/rate_limit.py`, `api/http_utils.py`):** Sliding-window per-IP rate limiting with trusted-proxy header awareness and bounded concurrent SSE connections.
 - **Centralized Log Redaction & Dual-View System Logs (`gajahmada_ai/security/logging.py`, `api/server.py`, `interface/html/app.js`):** Structured URL, header, mapping, traceback, and runtime environment-variable scrubbing with a centralized safe-field allowlist (including survival snapshot `encryption_key`, `wrapped_dek_b64`, `ephemeral_pub_b64`, `wrap_nonce_b64`, and `vault_key` redaction). Public Operator View (`GET /node/logs`) supports severity/service/node filters without exposing Supabase URLs, credentials, or raw exceptions; Admin Secure Debug View (`GET /node/logs/debug`) requires `system:admin`, records an audit trail (`ADMIN_DEBUG_LOGS_ACCESSED`), and remains fully secret-redacted. Dashboard log lines render strictly via DOM `textContent` (no `innerHTML`) to prevent XSS.
 - **Supabase RLS & RPC Enforcement (`supabase/schema.sql`, `storage/supabase_store.py`):** Row Level Security is enabled on `knowledge_records` and `ledger_blocks`; `public.match_knowledge` enforces `visibility = 'COLLECTIVE'` with pinned `search_path = public, extensions`. Service-role keys remain strictly server-side, and `SupabaseKnowledgeStore.health()` hides raw project URLs and sanitizes upstream error messages.
