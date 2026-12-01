@@ -308,6 +308,7 @@ def build_and_register_gkds_workspace_pack(
     registry_db_path: str = "knowledge_store/gkds_registry.db",
     hf_md_dir: Optional[str] = "datasets/hf_knowledge_base_md_for_rag_1",
     max_hf_docs: int = 800,
+    separate_rag_corpus: bool = True,
 ) -> Dict[str, Any]:
     """
     Build verified `datasets/gkds/` files, screen through `GKDSQualityGate`, register
@@ -363,8 +364,11 @@ def build_and_register_gkds_workspace_pack(
 
     # 2. Optional local MIT HuggingFace Markdown RAG dataset
     hf_added = 0
+    hf_records: List[Dict[str, Any]] = []
     hf_license_verified = False
-    if hf_md_dir and os.path.isdir(hf_md_dir):
+    existing_hf = registry.get_dataset("hf_knowledge_base_md_for_rag_1")
+    hf_revoked = bool(existing_hf and existing_hf.get("state") == GKDSDatasetState.REVOKED.value)
+    if hf_md_dir and os.path.isdir(hf_md_dir) and not hf_revoked:
         meta_path = os.path.join(hf_md_dir, "dataset_meta.json")
         if os.path.isfile(meta_path):
             try:
@@ -379,23 +383,26 @@ def build_and_register_gkds_workspace_pack(
             for d in temp_builder.documents:
                 scr = gate.screen_document(d["text"], declared_language="en", category="general_high_quality_text")
                 if scr["accepted"]:
-                    if corpus.add_document(
-                        scr["text"],
-                        lang=scr["language"],
-                        source="hf_knowledge_base_md_for_rag_1",
-                        category="general_high_quality_text",
-                        metadata={"quality_score": scr["quality_score"], "license": "MIT", "origin_file": d["source"]},
-                    ):
-                        hf_added += 1
-                        accepted_records.append({
-                            "text": scr["text"],
-                            "lang": scr["language"],
-                            "source": "hf_knowledge_base_md_for_rag_1",
-                            "category": "general_high_quality_text",
-                            "doc_hash": scr["doc_hash"],
-                            "quality_score": scr["quality_score"],
-                        })
-                        registry.record_incremental_document("hf_knowledge_base_md_for_rag_1", scr["doc_hash"], "1.0.0", "pool")
+                    rec_hf = {
+                        "text": scr["text"],
+                        "lang": scr["language"],
+                        "source": "hf_knowledge_base_md_for_rag_1",
+                        "category": "general_high_quality_text",
+                        "doc_hash": scr["doc_hash"],
+                        "quality_score": scr["quality_score"],
+                    }
+                    hf_records.append(rec_hf)
+                    hf_added += 1
+                    if not separate_rag_corpus:
+                        if corpus.add_document(
+                            scr["text"],
+                            lang=scr["language"],
+                            source="hf_knowledge_base_md_for_rag_1",
+                            category="general_high_quality_text",
+                            metadata={"quality_score": scr["quality_score"], "license": "MIT", "origin_file": d["source"]},
+                        ):
+                            accepted_records.append(rec_hf)
+                    registry.record_incremental_document("hf_knowledge_base_md_for_rag_1", scr["doc_hash"], "1.0.0", "rag" if separate_rag_corpus else "pool")
 
     # Write standardized JSONL files
     corpus_jsonl = os.path.join(output_dir, "gkds_curated_corpus.jsonl")
@@ -403,13 +410,22 @@ def build_and_register_gkds_workspace_pack(
         for r in accepted_records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
-    qa_records = build_curated_factual_qa_records()
+    rag_jsonl = os.path.join(output_dir, "gkds_rag_corpus.jsonl")
+    with open(rag_jsonl, "w", encoding="utf-8") as f:
+        for r in hf_records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    qa_records = [qr for qr in build_curated_factual_qa_records() if gate.validate_factual_qa(qr).get("accepted")]
     qa_jsonl = os.path.join(output_dir, "factual_qa.jsonl")
     with open(qa_jsonl, "w", encoding="utf-8") as f:
         for qr in qa_records:
             f.write(json.dumps(qr.to_dict(), ensure_ascii=False) + "\n")
 
-    inst_records = build_curated_instruction_conversations()
+    from gajahmada_ai.gnnm.gkds.expansion import filter_sft_records_strict
+
+    raw_inst_records = build_curated_instruction_conversations()
+    inst_screened = filter_sft_records_strict(raw_inst_records, gate=gate)
+    inst_records = inst_screened["accepted"]
     inst_jsonl = os.path.join(output_dir, "indonesian_instructions.jsonl")
     with open(inst_jsonl, "w", encoding="utf-8") as f:
         for ir in inst_records:
@@ -424,6 +440,7 @@ def build_and_register_gkds_workspace_pack(
     corpus_sha = hashlib.sha256(
         open(corpus_jsonl, "rb").read()
     ).hexdigest()
+    curated_docs_list = [r for r in accepted_records if r.get("source") != "hf_knowledge_base_md_for_rag_1"]
     curated_meta = GKDSDatasetMetadata(
         dataset_name="gkds_curated_bilingual_v28",
         publisher="GajahMada AI Open Knowledge Curated Seed",
@@ -432,23 +449,27 @@ def build_and_register_gkds_workspace_pack(
         license_verification_status="UNREVIEWED",
         language="multi",
         domain_category="indonesian_language_knowledge",
-        document_count=len(accepted_records) - hf_added,
-        token_count=sum(len(d["text"].split()) for d in accepted_records[: max(0, len(accepted_records) - hf_added)]),
+        document_count=len(curated_docs_list),
+        token_count=sum(len(d["text"].split()) for d in curated_docs_list),
         content_hash=corpus_sha,
         quality_score=round(gate.engine.stats.snapshot().get("avg_quality_score_after", 0.8), 4),
         state=GKDSDatasetState.DISCOVERED,
-        dataset_version="2.8.0",
+        dataset_version="2.8.1",
         intended_roles=["pretraining", "sft", "rag"],
         provenance_notes="Curated repository Indonesian, English, Math, Science, CS & National Knowledge corpus.",
     )
-    registry.register_dataset(curated_meta)
-    registry.verify_license_and_provenance("gkds_curated_bilingual_v28", reviewer_id="gkds-auto-governance-v2.8", rationale="MIT license and repository provenance verified.")
-    registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.APPROVED, note="Approved for experimental GNNM-01-Tiny training & RAG")
-    registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.INGESTED, note="Screened & deduplicated")
-    registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.VALIDATED, note="Zero cross-split leakage verified")
-    registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.TRAINING_READY, training_eligible=True, rag_eligible=True, note="Ready for GKDS governed training & RAG")
+    existing_curated = registry.get_dataset("gkds_curated_bilingual_v28")
+    if not (existing_curated and existing_curated.get("state") == GKDSDatasetState.REVOKED.value):
+        registry.register_dataset(curated_meta)
+        registry.verify_license_and_provenance("gkds_curated_bilingual_v28", reviewer_id="gkds-auto-governance-v2.8.1", rationale="MIT license and repository provenance verified.")
+        registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.APPROVED, note="Approved for experimental GNNM-01-Tiny training & RAG")
+        registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.INGESTED, note="Screened & deduplicated")
+        registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.VALIDATED, note="Zero cross-split leakage verified")
+        registry.transition_state("gkds_curated_bilingual_v28", GKDSDatasetState.TRAINING_READY, training_eligible=True, rag_eligible=True, note="Ready for GKDS governed training & RAG")
 
-    if hf_license_verified and hf_added > 0:
+    if hf_license_verified and hf_added > 0 and not hf_revoked:
+        hf_roles = ["rag"] if separate_rag_corpus else ["pretraining", "rag"]
+        hf_target_state = GKDSDatasetState.RAG_READY if separate_rag_corpus else GKDSDatasetState.TRAINING_READY
         hf_meta = GKDSDatasetMetadata(
             dataset_name="hf_knowledge_base_md_for_rag_1",
             publisher="John6666 (Hugging Face Hub)",
@@ -458,20 +479,25 @@ def build_and_register_gkds_workspace_pack(
             language="en",
             domain_category="general_high_quality_text",
             document_count=hf_added,
-            token_count=sum(len(d["text"].split()) for d in accepted_records if d["source"] == "hf_knowledge_base_md_for_rag_1"),
+            token_count=sum(len(d["text"].split()) for d in hf_records),
             content_hash=hashlib.sha256(f"hf_md:{hf_added}".encode("utf-8")).hexdigest(),
             quality_score=round(gate.engine.stats.snapshot().get("avg_quality_score_after", 0.78), 4),
             state=GKDSDatasetState.DISCOVERED,
             dataset_version="1.0.0",
-            intended_roles=["pretraining", "rag"],
-            provenance_notes="Local MIT-licensed Markdown RAG pack from Hugging Face.",
+            intended_roles=hf_roles,
+            provenance_notes="Local MIT-licensed Markdown RAG pack from Hugging Face (kept in RAG corpus when separate_rag_corpus=True).",
         )
         registry.register_dataset(hf_meta)
-        registry.verify_license_and_provenance("hf_knowledge_base_md_for_rag_1", reviewer_id="gkds-auto-governance-v2.8", rationale="dataset_meta.json verified license=mit.")
+        registry.verify_license_and_provenance("hf_knowledge_base_md_for_rag_1", reviewer_id="gkds-auto-governance-v2.8.1", rationale="dataset_meta.json verified license=mit.")
         registry.transition_state("hf_knowledge_base_md_for_rag_1", GKDSDatasetState.APPROVED)
         registry.transition_state("hf_knowledge_base_md_for_rag_1", GKDSDatasetState.INGESTED)
         registry.transition_state("hf_knowledge_base_md_for_rag_1", GKDSDatasetState.VALIDATED)
-        registry.transition_state("hf_knowledge_base_md_for_rag_1", GKDSDatasetState.TRAINING_READY, training_eligible=True, rag_eligible=True)
+        registry.transition_state(
+            "hf_knowledge_base_md_for_rag_1",
+            hf_target_state,
+            training_eligible=not separate_rag_corpus,
+            rag_eligible=True,
+        )
 
     return {
         "output_dir": output_dir,

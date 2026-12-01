@@ -437,6 +437,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   if (path === '/settings') {
     const savedTheme = localStorage.getItem('gm_pref_density') || 'standard';
+    const gipSession = sessionStorage.getItem('gm_gip_id_session') || '';
+    const gipWallet = sessionStorage.getItem('gm_gip_id_wallet') || '';
     root.innerHTML = `
       <div class="plt-card">
         <h3>SETTINGS &amp; BROWSER STORAGE</h3>
@@ -449,8 +451,61 @@ document.addEventListener('DOMContentLoaded', async () => {
             <option value="compact" ${savedTheme === 'compact' ? 'selected' : ''}>Compact</option>
           </select>
         </label>
+      </div>
+      <div class="plt-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <h3>GIP-ID 1.0 — METAMASK / WALLET NODE AUTHENTICATION (SIWE EIP-4361)</h3>
+          <button class="obs-btn accent" id="btn-gip-metamask">${gipWallet ? 'RE-AUTH WALLET' : '🦊 CONNECT METAMASK'}</button>
+        </div>
+        <div id="gip-wallet-status" style="font-size:12px;color:var(--txt-dim)">
+          ${gipWallet ? `Connected Wallet: <b style="color:var(--cyan)">${esc(gipWallet)}</b>` : 'Not connected. Uses off-chain SIWE personal_sign (zero gas fee, no seed phrase).'}
+        </div>
+        <div id="gip-nodes-list" style="font-size:11.5px;color:#cbd5e1"></div>
       </div>`;
     document.getElementById('set-density').onchange = (e) => localStorage.setItem('gm_pref_density', e.target.value);
+    const loadNodes = async (tok) => {
+      if (!tok) return;
+      try {
+        const res = await fetch('/api/v2/gip-id/nodes', { headers: { 'X-GIP-ID-Session': tok } });
+        if (!res.ok) return;
+        const d = await res.json();
+        document.getElementById('gip-nodes-list').innerHTML = d.nodes?.length
+          ? `Owned Nodes (${d.count}): ` + d.nodes.map((n) => `<code>${esc(n.node_id)} [${esc(n.node_role)}/${esc(n.authorization_status)}]</code>`).join(' · ')
+          : 'No nodes registered to this wallet yet.';
+      } catch {}
+    };
+    if (gipSession) loadNodes(gipSession);
+    document.getElementById('btn-gip-metamask').onclick = async () => {
+      const st = document.getElementById('gip-wallet-status');
+      if (!window.ethereum) {
+        st.textContent = 'MetaMask / EIP-1193 provider not detected in browser.';
+        return;
+      }
+      try {
+        const [acct] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+        const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+        const chainId = parseInt(chainHex, 16) || 1;
+        const nRes = await (await fetch('/api/v2/gip-id/nonce')).json();
+        const domain = window.location.host || 'localhost';
+        const uri = window.location.origin || 'http://localhost';
+        const issuedAt = new Date().toISOString();
+        const siweMsg = `${domain} wants you to sign in with your Ethereum account:\n${acct}\n\nAuthenticate node ownership for GajahMada AI (GIP-ID 1.0)\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: ${nRes.nonce}\nIssued At: ${issuedAt}`;
+        const sig = await window.ethereum.request({ method: 'personal_sign', params: [siweMsg, acct] });
+        const vRes = await fetch('/api/v2/gip-id/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: siweMsg, signature: sig, expected_domain: domain, expected_uri: uri, expected_chain_id: chainId }),
+        });
+        const vData = await vRes.json();
+        if (!vRes.ok) throw new Error(vData.detail || 'Verification failed');
+        sessionStorage.setItem('gm_gip_id_session', vData.session_token);
+        sessionStorage.setItem('gm_gip_id_wallet', vData.wallet_address);
+        st.innerHTML = `Connected Wallet: <b style="color:var(--cyan)">${esc(vData.wallet_address)}</b> (Chain ${esc(vData.chain_id)} · ${esc(vData.auth_scheme)})`;
+        loadNodes(vData.session_token);
+      } catch (err) {
+        st.textContent = `Wallet auth error: ${err.message}`;
+      }
+    };
     return;
   }
 

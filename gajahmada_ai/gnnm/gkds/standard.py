@@ -262,14 +262,41 @@ class GKDSDatasetMetadata:
         return d
 
 
+DEFAULT_MIN_DOMAIN_THRESHOLDS: Dict[str, float] = {
+    "indonesian": 0.15,
+    "english": 0.10,
+    "instruction": 0.05,
+    "mathematics": 0.05,
+    "science": 0.05,
+    "programming": 0.05,
+}
+
+
 @dataclass
 class GKDSMixtureProfile:
     """Configurable token-share profile across the 8 GKDS categories."""
 
-    profile_name: str = "gkds-experimental-v2.8"
+    profile_name: str = "gkds-experimental-v2.8.1"
     weights: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_GKDS_MIXTURE_WEIGHTS))
     separate_rag_corpus: bool = True
     max_single_source_share: float = 0.40
+    min_domain_thresholds: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_MIN_DOMAIN_THRESHOLDS))
+    min_docs_per_domain: int = 5
+
+    @classmethod
+    def from_yaml(cls, path: str) -> "GKDSMixtureProfile":
+        import yaml
+
+        with open(path, "r", encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+        return cls(
+            profile_name=str(raw.get("profile_name", "gkds-experimental-v2.8.1")),
+            weights=dict(raw.get("weights") or DEFAULT_GKDS_MIXTURE_WEIGHTS),
+            separate_rag_corpus=bool(raw.get("separate_rag_corpus", True)),
+            max_single_source_share=float(raw.get("max_single_source_share", 0.40)),
+            min_domain_thresholds=dict(raw.get("min_domain_thresholds") or DEFAULT_MIN_DOMAIN_THRESHOLDS),
+            min_docs_per_domain=int(raw.get("min_docs_per_domain", 5)),
+        )
 
     def normalized_weights(self) -> Dict[str, float]:
         pos = {k: float(v) for k, v in self.weights.items() if float(v) > 0.0}
@@ -279,6 +306,8 @@ class GKDSMixtureProfile:
         return {k: round(v / total, 6) for k, v in pos.items()}
 
     def validate(self) -> Dict[str, Any]:
+        if not (0.0 < float(self.max_single_source_share) <= 1.0):
+            raise ValueError(f"max_single_source_share must be in (0, 1], got {self.max_single_source_share}")
         norm = self.normalized_weights()
         return {
             "profile_name": self.profile_name,
@@ -286,6 +315,81 @@ class GKDSMixtureProfile:
             "sum": round(sum(norm.values()), 6),
             "separate_rag_corpus": self.separate_rag_corpus,
             "max_single_source_share": self.max_single_source_share,
+            "min_domain_thresholds": dict(self.min_domain_thresholds),
+            "min_docs_per_domain": self.min_docs_per_domain,
+        }
+
+    def evaluate_token_compliance(
+        self,
+        contributions: Dict[str, Any],
+        sft_contributions: Optional[Dict[str, Any]] = None,
+        *,
+        tolerance: float = 0.12,
+    ) -> Dict[str, Any]:
+        """Verify actual BPE token shares against max_single_source_share, target weights, and domain thresholds."""
+        by_source = contributions.get("by_source", {}) or {}
+        by_cat = contributions.get("by_category", {}) or {}
+        pretrain_tokens = int(contributions.get("total_tokens", 0))
+        sft_tokens = int((sft_contributions or {}).get("total_tokens", 0))
+
+        violating_sources = {
+            src: info["share"]
+            for src, info in by_source.items()
+            if len(by_source) > 1 and float(info.get("share", 0.0)) > float(self.max_single_source_share) + 1e-6
+        }
+
+        domain_map = {
+            "indonesian": "indonesian_language_knowledge",
+            "english": "english_language_knowledge",
+            "instruction": "instruction_conversation",
+            "mathematics": "mathematics_reasoning",
+            "science": "science_education",
+            "programming": "programming_software_engineering",
+        }
+        domain_coverage: Dict[str, Dict[str, Any]] = {}
+        failing_domains: List[str] = []
+        for dom_key, cat_key in domain_map.items():
+            c_info = by_cat.get(cat_key, {"documents": 0, "tokens": 0, "share": 0.0})
+            if dom_key == "instruction" and sft_contributions:
+                # Instruction coverage may come from dedicated SFT split rather than pretraining
+                sft_share = round(sft_tokens / max(1, pretrain_tokens + sft_tokens), 4)
+                sft_docs = int(sft_contributions.get("record_count", 0))
+                actual_share = max(float(c_info.get("share", 0.0)), sft_share)
+                actual_docs = max(int(c_info.get("documents", 0)), sft_docs)
+            else:
+                actual_share = float(c_info.get("share", 0.0))
+                actual_docs = int(c_info.get("documents", 0))
+            min_req = float(self.min_domain_thresholds.get(dom_key, 0.0))
+            adequate = (actual_share >= min_req) and (actual_docs >= self.min_docs_per_domain)
+            if not adequate:
+                failing_domains.append(dom_key)
+            domain_coverage[dom_key] = {
+                "category": cat_key,
+                "documents": actual_docs,
+                "actual_share": actual_share,
+                "min_required_share": min_req,
+                "min_docs_required": self.min_docs_per_domain,
+                "adequate": adequate,
+            }
+
+        norm = self.normalized_weights()
+        target_deviations = {
+            cat: round(float(by_cat.get(cat, {}).get("share", 0.0)) - target, 4)
+            for cat, target in norm.items()
+        }
+        meets_targets = all(abs(dev) <= tolerance for cat, dev in target_deviations.items() if cat != "instruction_conversation")
+
+        return {
+            "compliant": (len(violating_sources) == 0 and len(failing_domains) == 0),
+            "single_source_cap_respected": len(violating_sources) == 0,
+            "max_single_source_share": self.max_single_source_share,
+            "violating_sources": violating_sources,
+            "pretraining_tokens": pretrain_tokens,
+            "sft_tokens": sft_tokens,
+            "domain_coverage": domain_coverage,
+            "failing_domains": failing_domains,
+            "target_deviations": target_deviations,
+            "meets_target_mixture_within_tolerance": meets_targets,
         }
 
 

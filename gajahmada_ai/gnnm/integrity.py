@@ -66,30 +66,79 @@ def apply_mixture_weights(
     docs: List[Dict[str, Any]],
     mixture_profile: GKDSMixtureProfile,
     seed: int = 42,
+    enforce_source_cap: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Order and balance training documents according to configured GKDS category weights
-    while tracking category representation without inventing unseen tokens.
+    and enforce `max_single_source_share` across multi-source corpora without inventing unseen tokens.
     """
     if not docs:
         return []
+    rng = random.Random(seed)
+    working = list(docs)
+
+    # Enforce maximum single-source contribution (e.g. 0.40) when >= 2 sources exist
+    max_share = float(getattr(mixture_profile, "max_single_source_share", 0.40) or 0.40)
+    if enforce_source_cap and 0.0 < max_share < 1.0:
+        by_src: Dict[str, List[Dict[str, Any]]] = {}
+        for d in working:
+            by_src.setdefault(str(d.get("source", "unknown")), []).append(d)
+        if len(by_src) >= 2:
+            # Estimate volume using character length (strongly correlated with BPE tokens, tokenizer-independent)
+            src_vols = {s: sum(max(1, len(d.get("text", ""))) for d in ds) for s, ds in by_src.items()}
+            # Compute max allowed volume per source iteratively so no single source exceeds max_share of kept volume
+            # Base non-capped volume is sum of smaller sources; cap any source > (max_share / (1 - max_share)) * rest
+            capped_docs: List[Dict[str, Any]] = []
+            # Iterative water-filling cap
+            caps = dict(src_vols)
+            for _ in range(6):
+                tot = sum(caps.values())
+                if tot <= 0:
+                    break
+                changed = False
+                for s, vol in list(caps.items()):
+                    rest = tot - vol
+                    # s <= max_share * (rest + s) => s <= (max_share / (1 - max_share)) * rest
+                    limit = int((max_share / max(1e-6, 1.0 - max_share)) * rest)
+                    if rest > 0 and vol > limit:
+                        caps[s] = max(1, limit)
+                        changed = True
+                if not changed:
+                    break
+
+            for s, s_docs in by_src.items():
+                s_shuffled = list(s_docs)
+                rng.shuffle(s_shuffled)
+                target_vol = caps[s]
+                if target_vol >= src_vols[s]:
+                    capped_docs.extend(s_shuffled)
+                else:
+                    acc = 0
+                    for d in s_shuffled:
+                        d_len = max(1, len(d.get("text", "")))
+                        if acc == 0 or acc + d_len <= target_vol:
+                            capped_docs.append(d)
+                            acc += d_len
+                        if acc >= target_vol:
+                            break
+            working = capped_docs
+
     weights = mixture_profile.normalized_weights()
     by_cat: Dict[str, List[Dict[str, Any]]] = {}
-    for d in docs:
+    for d in working:
         cat = str(d.get("category", "general_high_quality_text"))
         by_cat.setdefault(cat, []).append(d)
 
-    rng = random.Random(seed)
     for cat_docs in by_cat.values():
         rng.shuffle(cat_docs)
 
     # Interleave across available categories proportionally to configured weights
     ordered: List[Dict[str, Any]] = []
     cursors: Dict[str, int] = {c: 0 for c in by_cat}
-    total_target = len(docs)
+    total_target = len(working)
     active_cats = [c for c in by_cat if by_cat[c]]
     if not active_cats:
-        return docs
+        return working
 
     cat_weights = [max(0.01, weights.get(c, 0.02)) for c in active_cats]
     while len(ordered) < total_target and active_cats:
@@ -108,8 +157,9 @@ def apply_mixture_weights(
 def compute_dataset_token_contributions(
     docs: List[Dict[str, Any]],
     tokenizer: GNNMBPETokenizer,
+    sft_conversations: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Compute exact BPE token counts per source dataset and per GKDS category."""
+    """Compute exact BPE token counts per source dataset and per GKDS category, separating pretraining & SFT."""
     by_source: Dict[str, Dict[str, Any]] = {}
     by_category: Dict[str, Dict[str, Any]] = {}
     total_tokens = 0
@@ -133,10 +183,37 @@ def compute_dataset_token_contributions(
     for c_entry in by_category.values():
         c_entry["share"] = round(c_entry["tokens"] / max(1, total_tokens), 4)
 
+    sft_total_tokens = 0
+    sft_by_source: Dict[str, Dict[str, Any]] = {}
+    for rec in (sft_conversations or []):
+        if isinstance(rec, dict) and "messages" in rec:
+            txt = "\n".join(f"{m.get('role', '')}: {m.get('content', '')}" for m in rec.get("messages", []))
+            src = str(rec.get("source", "sft_conversations"))
+        else:
+            txt = str(rec)
+            src = "sft_conversations"
+        tok_len = len(tokenizer.encode(txt, add_bos=True, add_eos=True))
+        sft_total_tokens += tok_len
+        se = sft_by_source.setdefault(src, {"records": 0, "tokens": 0})
+        se["records"] += 1
+        se["tokens"] += tok_len
+    for se in sft_by_source.values():
+        se["share"] = round(se["tokens"] / max(1, sft_total_tokens), 4)
+
     return {
         "total_tokens": total_tokens,
         "by_source": by_source,
         "by_category": by_category,
+        "pretraining": {
+            "total_tokens": total_tokens,
+            "by_source": by_source,
+            "by_category": by_category,
+        },
+        "sft": {
+            "record_count": len(sft_conversations or []),
+            "total_tokens": sft_total_tokens,
+            "by_source": sft_by_source,
+        },
     }
 
 

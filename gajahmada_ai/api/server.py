@@ -48,6 +48,8 @@ from gajahmada_ai.learning.learning_events import LearningEventTracker
 from gajahmada_ai.learning.model_registry import GNNMModelRegistry
 from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
 from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
+from gajahmada_ai.api.gip_id_routes import create_gip_id_router
+from gajahmada_ai.security.gip_id import GajahMadaIdentityRegistry
 from gajahmada_ai.memory.distributed import DistributedMemoryReplicator
 from gajahmada_ai.memory.manager import MemoryManager
 from gajahmada_ai.memory.models import MemoryType, VerificationStatus, VisibilityPolicy
@@ -171,6 +173,7 @@ hybrid_knowledge_controller: Optional[HybridKnowledgeController] = None
 gnnm_knowledge_adapter: Optional[GNNMKnowledgeAdapter] = None
 gnnm_model_registry: Optional[GNNMModelRegistry] = None
 distributed_model_registry: Optional[DistributedModelRegistry] = None
+gip_id_registry: Optional[GajahMadaIdentityRegistry] = None
 training_pipeline: Optional[KnowledgeToModelPipeline] = None
 learning_event_tracker: Optional[LearningEventTracker] = None
 intelligence_ledger: Optional[IntelligenceLedger] = None
@@ -228,7 +231,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, training_pipeline, learning_event_tracker
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, training_pipeline, learning_event_tracker
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -444,6 +447,10 @@ def ensure_initialized():
             storage_path=os.path.join(storage_dir, "distributed_model_registry.json"),
             allow_local_endpoints=not IS_VERCEL,
         )
+    if gip_id_registry is None:
+        gip_id_registry = GajahMadaIdentityRegistry(
+            db_path=os.path.join(storage_dir, "gip_id_registry.db"),
+        )
         # Auto-advertise verified local experimental checkpoint if present
         tiny_dir = os.path.join(_ROOT, "models", "gnnm-01-tiny")
         if os.path.isdir(tiny_dir) and identity is not None:
@@ -579,6 +586,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "gnnm_adapter": gnnm_knowledge_adapter,
         "gnnm_registry": gnnm_model_registry,
         "distributed_models": distributed_model_registry,
+        "gip_id_registry": gip_id_registry,
         "training_pipeline": training_pipeline,
         "learning_events": learning_event_tracker,
         "intelligence_ledger": intelligence_ledger,
@@ -594,6 +602,7 @@ app.include_router(create_v2_router(get_runtime_context))
 app.include_router(create_observatory_router(get_runtime_context))
 app.include_router(create_platform_router(get_runtime_context, _ROOT))
 app.include_router(create_survival_router(get_runtime_context))
+app.include_router(create_gip_id_router(get_runtime_context))
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────

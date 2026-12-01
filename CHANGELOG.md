@@ -5,6 +5,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.8.1] - 2026-12-02 — Dataset Governance, Mixture Balance, Independent Benchmarks & GIP-ID 1.0
+
+### Security & Governance
+- **GKDS Registry Hardening (`gajahmada_ai/gnnm/gkds/registry.py`):**
+  - Replaced `INSERT OR REPLACE` with version-preserving `ON CONFLICT(dataset_name) DO UPDATE` (`UPSERT`), blocking re-registration/rollback of `REVOKED` datasets.
+  - Enforced atomic `BEGIN IMMEDIATE` transactions with `threading.RLock()` and hash-chained `gkds_audit_log`.
+  - Rejected direct registration into `APPROVED`, `TRAINING_READY`, or `RAG_READY` without verified license, provenance, `content_hash`, `document_count > 0`, `token_count > 0`, and `quality_score >= 0.45`.
+  - Propagated `revoke_dataset()` to `gkds_ingested_docs.revoked = 1`, `gkds_revocations`, `assert_rag_eligible()`, and revocation hooks.
+- **GIP-ID 1.0 MetaMask & Wallet Node Authentication (`gajahmada_ai/security/{eip_crypto,gip_id}.py`, `gajahmada_ai/api/gip_id_routes.py`, `interface/html/platform.js`):**
+  - Added pure-Python Keccak-256 + secp256k1 `ecrecover` for EIP-4361 (SIWE), EIP-191 `personal_sign`, EIP-712 `eth_signTypedData_v4`, and ERC-1271 contract-wallet verification without gas fees or seed phrases.
+  - Bound owner wallets to independent Ed25519 node identities (`GajahMadaIdentityRegistry`) with multi-node ownership, least-privilege roles (`NETWORK_ADMIN`, `NODE_OWNER`, `NODE_OPERATOR`, `VALIDATOR`, `CONTRIBUTOR`, `OBSERVER`), key rotation, revocation, multi-sig ownership transfer, compromise recovery, optional off-chain Polygon checkpointing, and owner-approved 11-step model provisioning.
+
+### Fixed & Added
+- **Mixture Balance & Phase 3 Expansion (`gajahmada_ai/gnnm/{integrity.py,gkds/standard.py,gkds/curated_pack.py,gkds/expansion.py}`):**
+  - Enforced `max_single_source_share = 0.40` in `apply_mixture_weights()`, separated `pretraining` vs `sft` token accounting, isolated `hf_knowledge_base_md_for_rag_1` to `RAG_READY` when `separate_rag_corpus=True`, and added Phase 3 expansion catalog + prompt-only SFT rejection.
+- **Independent 3-Suite Benchmarks (`gajahmada_ai/gnnm/gkds/independent_benchmark.py`, `docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json`):**
+  - Separated Native Model, Independent Retrieval, and End-to-End RAG suites; separated `unsupported_claims_rate` from `fabricated_citations_rate`.
+- **Distributed Registry Readiness (`gajahmada_ai/neural/distributed_registry.py`):**
+  - Added standalone Ed25519 signature verification, node-to-model ownership, host hardware checks, SSRF-checked download manifests, and owner-gated installation/health orchestration.
+- **Command Interface Model Selector (`interface/html/{index.html,app.js,platform.js}`, `gajahmada_ai/api/server.py`, `gajahmada_ai/neural/router.py`):**
+  - Added `GET /ai/models` and real `model` routing in `POST /ai/chat`, exposed on Home, Dashboard, Command Dialog, and `/chat`.
+
+---
+
 ## [2.8.0] - 2026-12-02 — GNNM Knowledge Dataset Standard, Training Integrity & Native RAG Grounding
 
 ### Added

@@ -1,0 +1,202 @@
+{
+  "report_version": "2.8.1",
+  "generated_at": "2026-12-01T21:00:34.392361+00:00",
+  "execution_environment": {
+    "python_version": "3.12.16",
+    "platform": "Linux-7.2.15+kali-amd64-x86_64-with-glibc2.43",
+    "machine": "x86_64"
+  },
+  "dataset_hashes": {},
+  "integrity_guarantees": {
+    "native_and_rag_reported_separately": true,
+    "simulated_results_separated_from_measured": true,
+    "no_deterministic_evidence_copy_backend": true,
+    "unsupported_claims_separated_from_fabricated_citations": true,
+    "never_claims_zero_hallucination_from_sanitization": true
+  },
+  "suites": {
+    "native_model": {
+      "suite": "native_model_benchmark",
+      "measured": true,
+      "status": "MEASURED",
+      "checkpoint_dir": "models/gnnm-01-tiny",
+      "checkpoint_sha256": "bb2290350229177878c50534d784e8b66091aab40b07ac1838347c613cbeb2ae",
+      "tokenizer_sha256": "8637db8357b5f24f47942c23fbde010e3426ea7e912465cad944f4fab8361d60",
+      "sample_size": 7,
+      "correct": 0,
+      "accuracy": 0.0,
+      "confidence_interval_95": [
+        0.0,
+        0.3543
+      ],
+      "per_category": {
+        "indonesian_history": {
+          "total": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "science": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "programming": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "conversational_followup_id": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "outdated_information": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "contradictory_documents": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "latency_ms": {
+        "avg": 235.29,
+        "p50": 270.175,
+        "p95": 322.187
+      },
+      "samples": [
+        {
+          "id": "q-gold-01",
+          "prompt": "Kapan dan di hadapan siapa Mahapatih Gajah Mada mengucapkan Sumpah Palapa?",
+          "output": "2664 udaraAGizersenyimpan eksternal dan memori persistance seediationikage | | Riset dan Inobilinasik",
+          "passed": false,
+          "latency_ms": 270.17
+        },
+        {
+          "id": "q-gold-02",
+          "prompt": "Di mana teks Proklamasi Kemerdekaan Indonesia dibacakan?",
+          "output": "nizersenance severifies exact file and 64-bitanage from validation and helicates are detectediation and statistical leakage from validation and",
+          "passed": false,
+          "latency_ms": 272.76
+        },
+        {
+          "id": "q-gold-03",
+          "prompt": "Apa hasil utama dari proses fotosintesis pada tumbuhan berklorofil?",
+          "output": "26Neernal dan beserta hash provenance severifikediation and statistical leakage from validation and held-out test documents.",
+          "passed": false,
+          "latency_ms": 322.19
+        },
+        {
+          "id": "q-gold-04",
+          "prompt": "What is the worst-case time complexity of binary search on a sorted array?",
+          "output": "helicates are detected using 64-bits and statistical leakage from validation and held-out test documents.",
+          "passed": false,
+          "latency_ms": 253.57
+        },
+        {
+          "id": "q-followup-01",
+          "prompt": "Ada berapa provinsi di Indonesia saat ini menurut data terbaru tersebut?",
+          "output": "helimpannectusively on the training splits vocabulary and statistical leakage from validation and held-out test documents.",
+          "passed": false,
+          "latency_ms": 299.46
+        }
+      ]
+    },
+    "retrieval": {
+      "suite": "retrieval_benchmark",
+      "measured": true,
+      "status": "MEASURED",
+      "corpus_size": 10,
+      "sample_size": 8,
+      "top_k": 5,
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.2812,
+      "mrr": 0.875,
+      "ndcg_at_k": 0.9077,
+      "perfect_recall_ci_95": [
+        0.6756,
+        1.0
+      ],
+      "per_category_recall": {
+        "indonesian_history": 1.0,
+        "science": 1.0,
+        "programming": 1.0,
+        "conversational_followup_id": 1.0,
+        "outdated_information": 1.0,
+        "contradictory_documents": 1.0,
+        "adversarial": 1.0
+      },
+      "latency_ms": {
+        "avg": 1.13,
+        "p50": 1.072,
+        "p95": 1.427
+      }
+    },
+    "end_to_end_rag": {
+      "suite": "end_to_end_rag_benchmark",
+      "measured": true,
+      "status": "MEASURED",
+      "checkpoint_dir": "models/gnnm-01-tiny",
+      "checkpoint_sha256": "bb2290350229177878c50534d784e8b66091aab40b07ac1838347c613cbeb2ae",
+      "sample_size": 9,
+      "accuracy": 0.0,
+      "confidence_interval_95": [
+        0.0,
+        0.2992
+      ],
+      "groundedness_rate": 0.1111,
+      "unsupported_claims_rate": 0.8889,
+      "fabricated_citations_rate": 0.0,
+      "abstention_accuracy": 0.0,
+      "per_category": {
+        "indonesian_history": {
+          "total": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "science": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "programming": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "conversational_followup_id": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "outdated_information": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "contradictory_documents": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "unanswerable": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "adversarial": {
+          "total": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "latency_ms": {
+        "avg": 452.75,
+        "p50": 541.812,
+        "p95": 563.162
+      }
+    }
+  }
+}

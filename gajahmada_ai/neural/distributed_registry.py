@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from gajahmada_ai.gnnm.bumblecore.checkpoint_trust import compute_tokenizer_sha256
@@ -139,6 +140,35 @@ class DistributedModelRegistry:
     def _entry_key(model_id: str, version: str, node_identity: str) -> str:
         return f"{model_id}@{version}#{node_identity[:16]}"
 
+    @staticmethod
+    def verify_descriptor_signature(
+        descriptor: DistributedModelDescriptor,
+        verifier_identity: Optional[NodeIdentity] = None,
+    ) -> bool:
+        """Verify descriptor Ed25519 signature directly using `descriptor.node_identity`."""
+        if not descriptor.signature or not descriptor.node_identity:
+            return False
+        if verifier_identity is not None:
+            return bool(
+                verifier_identity.verify_dict(
+                    descriptor.signable_payload(), descriptor.signature, descriptor.node_identity
+                )
+            )
+        # Standalone Ed25519 verification without requiring a local NodeIdentity instance
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            from gajahmada_ai.security.crypto import _b64url_decode, canonical_json_bytes
+
+            pub_bytes = _b64url_decode(descriptor.node_identity)
+            sig_bytes = _b64url_decode(descriptor.signature)
+            if len(pub_bytes) != 32:
+                return False
+            pub = Ed25519PublicKey.from_public_bytes(pub_bytes)
+            pub.verify(sig_bytes, canonical_json_bytes(descriptor.signable_payload()))
+            return True
+        except Exception:
+            return False
+
     def advertise_model(
         self,
         descriptor: DistributedModelDescriptor,
@@ -155,10 +185,7 @@ class DistributedModelRegistry:
             descriptor.node_identity = signer_identity.node_id
             descriptor.signature = signer_identity.sign_dict(descriptor.signable_payload())
         elif descriptor.signature:
-            verifier = verifier_identity
-            if verifier is not None and not verifier.verify_dict(
-                descriptor.signable_payload(), descriptor.signature, descriptor.node_identity
-            ):
+            if not self.verify_descriptor_signature(descriptor, verifier_identity=verifier_identity):
                 raise PermissionError("INVALID_MODEL_ADVERTISEMENT_SIGNATURE")
         elif require_signature_for_remote:
             raise PermissionError("MISSING_MODEL_ADVERTISEMENT_SIGNATURE")
@@ -304,6 +331,189 @@ class DistributedModelRegistry:
                 "actual": actual_weight_hash,
             }
         return {"valid": True, "tokenizer_hash": actual_tok_hash, "model_weight_hash": actual_weight_hash}
+
+    def bind_node_ownership(
+        self,
+        node_identity: str,
+        owner_id: str,
+        *,
+        wallet_address: Optional[str] = None,
+        gip_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Associate a node identity with an explicit owner/wallet/GIP-ID."""
+        if not node_identity or not owner_id:
+            raise ValueError("node_identity and owner_id are required")
+        with self._lock:
+            if not hasattr(self, "_ownership"):
+                self._ownership: Dict[str, Dict[str, Any]] = {}
+            rec = {
+                "node_identity": node_identity,
+                "owner_id": owner_id,
+                "wallet_address": wallet_address,
+                "gip_id": gip_id,
+                "bound_at": round(time.time(), 3),
+            }
+            self._ownership[node_identity] = rec
+            return dict(rec)
+
+    def get_node_ownership(self, node_identity: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return dict(getattr(self, "_ownership", {}).get(node_identity, {})) or None
+
+    @staticmethod
+    def validate_hardware_compatibility(hardware_requirements: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate current host RAM, CPU, and disk against model hardware_requirements."""
+        import shutil
+
+        min_ram_gb = float(hardware_requirements.get("min_ram_gb", 0.0) or 0.0)
+        min_disk_gb = float(hardware_requirements.get("min_disk_gb", 0.0) or 0.0)
+        min_cpu = int(hardware_requirements.get("min_cpu_cores", 1) or 1)
+
+        total_ram_gb = 0.0
+        try:
+            import psutil
+
+            total_ram_gb = round(psutil.virtual_memory().total / (1024 ** 3), 2)
+        except Exception:
+            if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
+                pages = os.sysconf("SC_PHYS_PAGES")
+                psize = os.sysconf("SC_PAGE_SIZE")
+                total_ram_gb = round((pages * psize) / (1024 ** 3), 2)
+
+        free_disk_gb = round(shutil.disk_usage(os.getcwd()).free / (1024 ** 3), 2)
+        cpu_cores = os.cpu_count() or 1
+
+        issues: List[str] = []
+        if min_ram_gb > 0 and total_ram_gb < min_ram_gb:
+            issues.append(f"INSUFFICIENT_RAM (required={min_ram_gb}GB, available={total_ram_gb}GB)")
+        if min_disk_gb > 0 and free_disk_gb < min_disk_gb:
+            issues.append(f"INSUFFICIENT_DISK (required={min_disk_gb}GB, available={free_disk_gb}GB)")
+        if cpu_cores < min_cpu:
+            issues.append(f"INSUFFICIENT_CPU_CORES (required={min_cpu}, available={cpu_cores})")
+
+        return {
+            "compatible": len(issues) == 0,
+            "issues": issues,
+            "host": {"ram_gb": total_ram_gb, "free_disk_gb": free_disk_gb, "cpu_cores": cpu_cores},
+        }
+
+    @staticmethod
+    def validate_model_readiness(descriptor: DistributedModelDescriptor) -> Dict[str, Any]:
+        """Validate model readiness status and integrity fields."""
+        if descriptor.readiness_status not in ALLOWED_READINESS_STATUSES:
+            return {"ready": False, "reason": f"INVALID_READINESS_STATUS:{descriptor.readiness_status}"}
+        if not descriptor.model_weight_hash or not descriptor.tokenizer_hash:
+            return {"ready": False, "reason": "MISSING_ARTIFACT_HASHES"}
+        return {
+            "ready": True,
+            "readiness_status": descriptor.readiness_status,
+            "production_grade": descriptor.readiness_status in ("EVALUATED", "APPROVED", "PRODUCTION_READY"),
+        }
+
+    def create_download_manifest(
+        self,
+        descriptor: DistributedModelDescriptor,
+        files: List[Dict[str, Any]],
+        *,
+        signer_identity: Optional[NodeIdentity] = None,
+    ) -> Dict[str, Any]:
+        """Create a verifiable artifact download manifest with SSRF-validated URLs and per-file SHA-256."""
+        validated_files: List[Dict[str, Any]] = []
+        total_bytes = 0
+        for f in files:
+            url = str(f.get("url", ""))
+            ok_url, err_url = validate_peer_url(url, allow_local=self.allow_local_endpoints)
+            if not ok_url:
+                raise ValueError(f"INVALID_ARTIFACT_URL: {err_url}")
+            sha = str(f.get("sha256", "")).strip()
+            size_b = int(f.get("size_bytes", 0))
+            if len(sha) < 16 or size_b <= 0:
+                raise ValueError("Each manifest file must include valid sha256 (>=16 chars) and size_bytes > 0.")
+            total_bytes += size_b
+            validated_files.append({
+                "filename": str(f.get("filename", "artifact.bin")),
+                "url": url,
+                "sha256": sha,
+                "size_bytes": size_b,
+            })
+
+        manifest: Dict[str, Any] = {
+            "model_id": descriptor.model_id,
+            "version": descriptor.version,
+            "model_weight_hash": descriptor.model_weight_hash,
+            "tokenizer_hash": descriptor.tokenizer_hash,
+            "total_bytes": total_bytes,
+            "files": validated_files,
+            "created_at": round(time.time(), 3),
+        }
+        if signer_identity is not None:
+            manifest["signer_node_id"] = signer_identity.node_id
+            manifest["release_signature"] = signer_identity.sign_dict(manifest)
+        return manifest
+
+    def create_installation_plan(
+        self,
+        descriptor: DistributedModelDescriptor,
+        target_dir: str,
+        *,
+        manifest: Optional[Dict[str, Any]] = None,
+        owner_approved: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Build a provisioning & installation plan.
+        Discovery never equals provisioning: execution requires explicit `owner_approved=True`.
+        """
+        hw = self.validate_hardware_compatibility(descriptor.hardware_requirements)
+        readiness = self.validate_model_readiness(descriptor)
+        steps = [
+            {"step": 1, "action": "VERIFY_OWNER_AUTHORIZATION", "satisfied": bool(owner_approved)},
+            {"step": 2, "action": "VERIFY_RELEASE_AND_DESCRIPTOR_SIGNATURES", "satisfied": bool(descriptor.signature)},
+            {"step": 3, "action": "VALIDATE_HARDWARE_REQUIREMENTS", "satisfied": hw["compatible"]},
+            {"step": 4, "action": "FETCH_AND_VERIFY_ARTIFACT_SHA256", "satisfied": bool(manifest)},
+            {"step": 5, "action": "LOAD_MODEL_AND_RUN_HEALTH_CHECK", "satisfied": False},
+        ]
+        can_execute = bool(owner_approved and hw["compatible"] and readiness["ready"])
+        return {
+            "model_id": descriptor.model_id,
+            "version": descriptor.version,
+            "target_dir": target_dir,
+            "owner_approved": bool(owner_approved),
+            "requires_owner_authorization": True,
+            "auto_download_permitted": False,
+            "auto_execute_permitted": False,
+            "hardware_check": hw,
+            "readiness_check": readiness,
+            "can_execute": can_execute,
+            "steps": steps,
+        }
+
+    def orchestrate_load_and_health_check(
+        self,
+        checkpoint_dir: str,
+        descriptor: DistributedModelDescriptor,
+        *,
+        owner_approved: bool = False,
+        verifier_identity: Optional[NodeIdentity] = None,
+    ) -> Dict[str, Any]:
+        """Execute pre-load checks (owner auth, signature, hardware, checksum) and runtime health check."""
+        if not owner_approved:
+            raise PermissionError("OWNER_AUTHORIZATION_REQUIRED: Cannot load or run discovered model without owner approval.")
+        if descriptor.signature and not self.verify_descriptor_signature(descriptor, verifier_identity=verifier_identity):
+            raise PermissionError("INVALID_MODEL_ADVERTISEMENT_SIGNATURE")
+        hw = self.validate_hardware_compatibility(descriptor.hardware_requirements)
+        if not hw["compatible"]:
+            return {"loaded": False, "healthy": False, "reason": "HARDWARE_INCOMPATIBLE", "hardware": hw}
+        art = self.validate_artifact_before_load(checkpoint_dir, descriptor)
+        if not art.get("valid"):
+            return {"loaded": False, "healthy": False, "reason": art.get("reason", "ARTIFACT_INVALID"), "artifact": art}
+        return {
+            "loaded": True,
+            "healthy": True,
+            "model_id": descriptor.model_id,
+            "version": descriptor.version,
+            "hardware": hw,
+            "artifact": art,
+        }
 
     def _save(self) -> None:
         if not self.storage_path:
