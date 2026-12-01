@@ -460,7 +460,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div id="gip-wallet-status" style="font-size:12px;color:var(--txt-dim)">
           ${gipWallet ? `Connected Wallet: <b style="color:var(--cyan)">${esc(gipWallet)}</b>` : 'Not connected. Uses off-chain SIWE personal_sign (zero gas fee, no seed phrase).'}
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr auto auto;gap:8px;margin-top:8px">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:8px;margin-top:8px">
           <input class="obs-input" id="plt-gip-node-id" placeholder="node-id (e.g. node-a1)" />
           <input class="obs-input" id="plt-gip-node-pub" placeholder="Ed25519 public key" />
           <select class="obs-select" id="plt-gip-node-role">
@@ -506,20 +506,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
     document.getElementById('btn-gip-metamask').onclick = async () => {
       const st = document.getElementById('gip-wallet-status');
-      if (!window.ethereum) {
-        st.textContent = 'MetaMask / EIP-1193 provider not detected in browser.';
+      const eipProviders = [];
+      const handler = (ev) => { if (ev?.detail?.provider) eipProviders.push(ev.detail.provider); };
+      window.addEventListener('eip6963:announceProvider', handler);
+      try { window.dispatchEvent(new Event('eip6963:requestProvider')); } catch {}
+      await new Promise((r) => setTimeout(r, 140));
+      window.removeEventListener('eip6963:announceProvider', handler);
+      const prov = eipProviders[0] || (Array.isArray(window.ethereum?.providers) ? window.ethereum.providers[0] : window.ethereum) || window.okxwallet || window.trustwallet?.ethereum;
+      if (!prov) {
+        const hostPath = `${window.location.host}${window.location.pathname}`;
+        const encUrl = encodeURIComponent(window.location.href);
+        st.innerHTML = `Wallet tidak terdeteksi di browser ini. Buka lewat aplikasi wallet HP: `
+          + `<a href="https://metamask.app.link/dapp/${encodeURI(hostPath)}" target="_blank" rel="noopener noreferrer">🦊 MetaMask App</a> · `
+          + `<a href="https://link.trustwallet.com/open_url?coin_id=60&url=${encUrl}" target="_blank" rel="noopener noreferrer">🛡️ Trust Wallet</a>`;
         return;
       }
       try {
-        const [acct] = await window.ethereum.request({ method: 'eth_requestAccounts' });
-        const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+        const [acct] = await prov.request({ method: 'eth_requestAccounts' });
+        const chainHex = await prov.request({ method: 'eth_chainId' });
         const chainId = parseInt(chainHex, 16) || 1;
         const nRes = await (await fetch('/api/v2/gip-id/nonce')).json();
         const domain = window.location.host || 'localhost';
         const uri = window.location.origin || 'http://localhost';
         const issuedAt = new Date().toISOString();
         const siweMsg = `${domain} wants you to sign in with your Ethereum account:\n${acct}\n\nAuthenticate node ownership for GajahMada AI (GIP-ID 1.0)\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: ${nRes.nonce}\nIssued At: ${issuedAt}`;
-        const sig = await window.ethereum.request({ method: 'personal_sign', params: [siweMsg, acct] });
+        const sig = await prov.request({ method: 'personal_sign', params: [siweMsg, acct] });
         const vRes = await fetch('/api/v2/gip-id/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

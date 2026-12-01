@@ -120,40 +120,57 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     } catch { box.innerHTML = ''; }
   }
-  updateGipWalletBtn();
-  document.getElementById('btn-gip-wallet')?.addEventListener('click', () => {
-    const m = document.getElementById('modal-gip-wallet');
-    if (m) {
-      m.classList.add('open');
-      m.setAttribute('aria-hidden', 'false');
-      updateGipWalletBtn();
-      loadGipNodesInModal();
+  const eip6963Wallets = new Map();
+  window.addEventListener('eip6963:announceProvider', (event) => {
+    const det = event?.detail;
+    if (det && det.provider && det.info) {
+      eip6963Wallets.set(det.info.uuid || det.info.name, det);
     }
   });
-  document.getElementById('btn-gip-disconnect')?.addEventListener('click', () => {
-    try {
-      window.sessionStorage.removeItem('gm_gip_id_session');
-      window.sessionStorage.removeItem('gm_gip_id_wallet');
-    } catch {}
-    updateGipWalletBtn();
-    loadGipNodesInModal();
-  });
-  document.getElementById('btn-gip-connect-metamask')?.addEventListener('click', async () => {
+  function requestEip6963Wallets() {
+    try { window.dispatchEvent(new Event('eip6963:requestProvider')); } catch {}
+  }
+  requestEip6963Wallets();
+
+  function discoverDeviceWallets() {
+    requestEip6963Wallets();
+    const found = [];
+    const seenProviders = new Set();
+    const pushProv = (name, provider, rdns = '') => {
+      if (!provider || typeof provider.request !== 'function' || seenProviders.has(provider)) return;
+      seenProviders.add(provider);
+      found.push({ name, provider, rdns });
+    };
+    eip6963Wallets.forEach((det) => pushProv(det.info?.name || 'EIP-6963 Wallet', det.provider, det.info?.rdns || ''));
+    const eth = window.ethereum;
+    if (eth) {
+      if (Array.isArray(eth.providers)) {
+        eth.providers.forEach((p, idx) => {
+          const nm = p.isMetaMask ? 'MetaMask' : p.isRabby ? 'Rabby' : p.isTrust ? 'Trust Wallet' : p.isCoinbaseWallet ? 'Coinbase Wallet' : p.isOkxWallet ? 'OKX Wallet' : `Browser Wallet #${idx + 1}`;
+          pushProv(nm, p);
+        });
+      }
+      const singleName = eth.isMetaMask ? 'MetaMask' : eth.isRabby ? 'Rabby' : eth.isTrust ? 'Trust Wallet' : eth.isCoinbaseWallet ? 'Coinbase Wallet' : eth.isOkxWallet ? 'OKX Wallet' : 'Injected EVM Wallet';
+      pushProv(singleName, eth);
+    }
+    if (window.okxwallet) pushProv('OKX Wallet', window.okxwallet);
+    if (window.trustwallet?.ethereum) pushProv('Trust Wallet', window.trustwallet.ethereum);
+    if (window.phantom?.ethereum) pushProv('Phantom (EVM)', window.phantom.ethereum);
+    return found;
+  }
+
+  async function authenticateWithProvider(provider, walletName = 'Wallet') {
     const st = document.getElementById('gip-modal-status');
-    if (!window.ethereum) {
-      if (st) st.textContent = 'MetaMask / EIP-1193 provider tidak terdeteksi di browser ini.';
-      return;
-    }
     try {
-      const [acct] = await window.ethereum.request({ method: 'eth_requestAccounts' });
-      const chainHex = await window.ethereum.request({ method: 'eth_chainId' });
+      const [acct] = await provider.request({ method: 'eth_requestAccounts' });
+      const chainHex = await provider.request({ method: 'eth_chainId' });
       const chainId = parseInt(chainHex, 16) || 1;
       const nRes = await (await fetch(`${API_URL}/api/v2/gip-id/nonce`)).json();
       const domain = window.location.host || 'localhost';
       const uri = window.location.origin || 'http://localhost';
       const issuedAt = new Date().toISOString();
       const siweMsg = `${domain} wants you to sign in with your Ethereum account:\n${acct}\n\nAuthenticate node ownership for GajahMada AI (GIP-ID 1.0)\n\nURI: ${uri}\nVersion: 1\nChain ID: ${chainId}\nNonce: ${nRes.nonce}\nIssued At: ${issuedAt}`;
-      const sig = await window.ethereum.request({ method: 'personal_sign', params: [siweMsg, acct] });
+      const sig = await provider.request({ method: 'personal_sign', params: [siweMsg, acct] });
       const vRes = await fetch(`${API_URL}/api/v2/gip-id/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -165,9 +182,79 @@ document.addEventListener('DOMContentLoaded', () => {
       window.sessionStorage.setItem('gm_gip_id_wallet', vData.wallet_address);
       updateGipWalletBtn();
       loadGipNodesInModal();
+      if (typeof showHudToast === 'function') showHudToast(`🦊 ${walletName} terhubung (${vData.wallet_address.slice(0, 6)}..${vData.wallet_address.slice(-4)})`);
     } catch (err) {
-      if (st) st.textContent = `Error wallet auth: ${err.message}`;
+      if (st) st.textContent = `Error ${walletName}: ${err.message}`;
     }
+  }
+
+  function renderDiscoveredWallets() {
+    const box = document.getElementById('gip-discovered-wallets');
+    if (!box) return;
+    const wallets = discoverDeviceWallets();
+    const dappUrl = window.location.href;
+    const hostPath = `${window.location.host}${window.location.pathname}`;
+    const encUrl = encodeURIComponent(dappUrl);
+
+    if (wallets.length) {
+      box.innerHTML = `<div style="font-size:11px;color:#5eead4;font-weight:700">Wallet Terdeteksi di Browser (${wallets.length}):</div>`
+        + `<div style="display:flex;flex-wrap:wrap;gap:6px">`
+        + wallets.map((w, i) => `<button type="button" class="tiny-btn teal-btn" data-connect-idx="${i}">🦊 ${String(w.name).replace(/</g, '&lt;')}</button>`).join('')
+        + `</div>`;
+      box.querySelectorAll('[data-connect-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const w = wallets[Number(btn.dataset.connectIdx)];
+          if (w) authenticateWithProvider(w.provider, w.name);
+        });
+      });
+    } else {
+      box.innerHTML = `<div style="font-size:11px;color:#fde68a">Tidak ada ekstensi wallet terinjeksi di browser ini. Jika memakai aplikasi wallet di HP, buka langsung lewat aplikasi wallet berikut:</div>`
+        + `<div style="display:flex;flex-wrap:wrap;gap:6px">`
+        + `<a class="tiny-btn teal-btn" href="https://metamask.app.link/dapp/${encodeURI(hostPath)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🦊 MetaMask App</a>`
+        + `<a class="tiny-btn teal-btn" href="https://link.trustwallet.com/open_url?coin_id=60&url=${encUrl}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🛡️ Trust Wallet App</a>`
+        + `<a class="tiny-btn teal-btn" href="https://go.cb-w.com/dapp?cb_url=${encUrl}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🔵 Coinbase Wallet</a>`
+        + `<a class="tiny-btn teal-btn" href="okx://wallet/dapp/url?dappUrl=${encUrl}" rel="noopener noreferrer" style="text-decoration:none">⚫ OKX Wallet App</a>`
+        + `</div>`;
+    }
+  }
+
+  updateGipWalletBtn();
+  document.getElementById('btn-gip-wallet')?.addEventListener('click', () => {
+    const m = document.getElementById('modal-gip-wallet');
+    if (m) {
+      m.classList.add('open');
+      m.setAttribute('aria-hidden', 'false');
+      updateGipWalletBtn();
+      requestEip6963Wallets();
+      setTimeout(renderDiscoveredWallets, 120);
+      loadGipNodesInModal();
+    }
+  });
+  document.getElementById('btn-gip-scan-wallets')?.addEventListener('click', () => {
+    requestEip6963Wallets();
+    setTimeout(renderDiscoveredWallets, 120);
+  });
+  document.getElementById('btn-gip-disconnect')?.addEventListener('click', () => {
+    try {
+      window.sessionStorage.removeItem('gm_gip_id_session');
+      window.sessionStorage.removeItem('gm_gip_id_wallet');
+    } catch {}
+    updateGipWalletBtn();
+    loadGipNodesInModal();
+  });
+  document.getElementById('btn-gip-connect-metamask')?.addEventListener('click', async () => {
+    requestEip6963Wallets();
+    setTimeout(async () => {
+      const wallets = discoverDeviceWallets();
+      renderDiscoveredWallets();
+      if (!wallets.length) {
+        const st = document.getElementById('gip-modal-status');
+        if (st) st.textContent = 'Wallet browser tidak ditemukan — pilih aplikasi wallet mobile di bawah atau instal ekstensi MetaMask/Rabby.';
+        return;
+      }
+      const preferred = wallets.find((w) => /metamask/i.test(w.name)) || wallets[0];
+      await authenticateWithProvider(preferred.provider, preferred.name);
+    }, 120);
   });
   document.getElementById('btn-gip-register-node')?.addEventListener('click', async () => {
     const tok = getGipSession();
