@@ -246,12 +246,16 @@ class ModelRouter:
                     "reason": reason,
                 })
 
+        for m in models:
+            m["awi_enabled"] = True
+
         cap = self.capability_report()
         return {
             "default_model": "auto",
             "active_model_id": cap.get("active_model_id"),
             "active_neural_backend": cap.get("active_neural_backend"),
             "neural_inference_active": bool(cap.get("neural_inference_active")),
+            "awi_enabled": True,
             "runtime": "VERCEL_FREE" if is_vercel else "LOCAL",
             "models": models,
         }

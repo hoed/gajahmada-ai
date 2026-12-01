@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <h3>GAJAHMADA SOVEREIGN CHAT</h3>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <select id="plt-chat-model" class="obs-input" style="padding:4px 8px;font-size:11px;max-width:230px" aria-label="Pilih Model AI">
-              ${pltModels.map((m) => `<option value="${esc(m.id)}" ${m.id === savedModel ? 'selected' : ''}>${esc(m.available ? m.label : `${m.label} [Offline/Unavailable]`)}</option>`).join('')}
+              ${pltModels.map((m) => { const awiTag = m.awi_enabled ? ' + AWI' : ''; return `<option value="${esc(m.id)}" ${m.id === savedModel ? 'selected' : ''}>${esc(m.available ? `${m.label}${awiTag}` : `${m.label}${awiTag} [Offline/Unavailable]`)}</option>`; }).join('')}
             </select>
             <div>${capBadge('ACTIVE')} ${capBadge(status.native_model_inference?.active ? 'ACTIVE' : 'UNAVAILABLE ON VERCEL FREE')}</div>
           </div>
@@ -134,10 +134,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const d = await res.json();
         const text = d.response || d.detail || 'No response';
         const srcs = Array.isArray(d.sources) && d.sources.length
-          ? `<details style="margin-top:6px;font-size:11px;opacity:.85"><summary style="cursor:pointer">Sumber (${d.sources.length})</summary><ul style="margin:4px 0 0 16px">${d.sources.map(x => `<li>${/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a>` : esc(x.title || x.url || '')}</li>`).join('')}</ul></details>`
+          ? `<details style="margin-top:6px;font-size:11px;opacity:.92"><summary style="cursor:pointer">Sumber (${d.sources.length})</summary>${d.sources.map(x => `<div style="padding:5px 7px;margin-top:4px;border:1px solid rgba(56,189,248,0.25);border-radius:6px">${/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a>` : esc(x.title || x.url || '')}${x.domain ? `<div style="font-size:10px;opacity:.75">${esc(x.domain)}${x.source_type ? ` · ${esc(x.source_type)}` : ''}${x.publication_date ? ` · Pub: ${esc(x.publication_date)}` : ''}${x.retrieved_at ? ` · Diambil: ${esc(String(x.retrieved_at).slice(0, 19))}` : ''}</div>` : ''}</div>`).join('')}</details>`
           : '';
         const warn = d.model_warning ? `<div style="font-size:10.5px;color:#fbbf24;margin-top:4px">⚠ ${esc(d.model_warning)}</div>` : '';
-        const meta = (d.answer_origin || d.selected_model) ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')}${d.selected_model ? ` · MODEL: ${esc(d.selected_model)}` : ''}${d.answer_origin ? ` · ${esc(d.answer_origin)}` : ''}</div>` : '';
+        const meta = (d.answer_origin || d.selected_model || d.intelligence_mode) ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')}${d.intelligence_mode ? ` · ${esc(d.intelligence_mode)}` : ''}${d.selected_model ? ` · MODEL: ${esc(d.selected_model)}` : ''}${d.answer_origin ? ` · ${esc(d.answer_origin)}` : ''}</div>` : '';
         box.innerHTML += `<div class="chat-msg ai">${esc(text)}${warn}${srcs}${meta}</div>`;
         pltHistory.push({ role: 'user', content: q }, { role: 'assistant', content: String(text).slice(0, 1500) });
         if (pltHistory.length > 24) pltHistory.splice(0, pltHistory.length - 24);

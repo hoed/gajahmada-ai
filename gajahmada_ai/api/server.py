@@ -48,7 +48,9 @@ from gajahmada_ai.learning.learning_events import LearningEventTracker
 from gajahmada_ai.learning.model_registry import GNNMModelRegistry
 from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
 from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
+from gajahmada_ai.api.awi_routes import create_awi_router
 from gajahmada_ai.api.gip_id_routes import create_gip_id_router
+from gajahmada_ai.awi.orchestrator import AWIOrchestrator
 from gajahmada_ai.security.gip_id import GajahMadaIdentityRegistry
 from gajahmada_ai.memory.distributed import DistributedMemoryReplicator
 from gajahmada_ai.memory.manager import MemoryManager
@@ -174,6 +176,7 @@ gnnm_knowledge_adapter: Optional[GNNMKnowledgeAdapter] = None
 gnnm_model_registry: Optional[GNNMModelRegistry] = None
 distributed_model_registry: Optional[DistributedModelRegistry] = None
 gip_id_registry: Optional[GajahMadaIdentityRegistry] = None
+awi_orchestrator: Optional[AWIOrchestrator] = None
 training_pipeline: Optional[KnowledgeToModelPipeline] = None
 learning_event_tracker: Optional[LearningEventTracker] = None
 intelligence_ledger: Optional[IntelligenceLedger] = None
@@ -231,7 +234,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, training_pipeline, learning_event_tracker
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -451,6 +454,10 @@ def ensure_initialized():
         gip_id_registry = GajahMadaIdentityRegistry(
             db_path=os.path.join(storage_dir, "gip_id_registry.db"),
         )
+    if awi_orchestrator is None:
+        awi_orchestrator = AWIOrchestrator(
+            model_router=engine.router if engine else None,
+        )
         # Auto-advertise verified local experimental checkpoint if present
         tiny_dir = os.path.join(_ROOT, "models", "gnnm-01-tiny")
         if os.path.isdir(tiny_dir) and identity is not None:
@@ -587,6 +594,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "gnnm_registry": gnnm_model_registry,
         "distributed_models": distributed_model_registry,
         "gip_id_registry": gip_id_registry,
+        "awi": awi_orchestrator,
         "training_pipeline": training_pipeline,
         "learning_events": learning_event_tracker,
         "intelligence_ledger": intelligence_ledger,
@@ -603,6 +611,7 @@ app.include_router(create_observatory_router(get_runtime_context))
 app.include_router(create_platform_router(get_runtime_context, _ROOT))
 app.include_router(create_survival_router(get_runtime_context))
 app.include_router(create_gip_id_router(get_runtime_context))
+app.include_router(create_awi_router(get_runtime_context))
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────
@@ -847,6 +856,7 @@ def ai_models():
                     "backend": "auto",
                     "available": True,
                     "status": "ACTIVE",
+                    "awi_enabled": True,
                     "description": "Auto-router: 384-d RAG + Symbolic + Web Lookup",
                 }
             ],
@@ -1002,6 +1012,45 @@ async def ai_chat(req: ChatRequest, request: Request):
         if session is not None and session.key != "ephemeral":
             conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)
 
+    # AWI Integration: engage when internal knowledge is insufficient or query router requires web/hybrid
+    awi_payload: Optional[Dict[str, Any]] = None
+    if awi_orchestrator is not None and not legacy_style and dialogue_act is None and use_knowledge:
+        is_exact_math = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
+        if not is_exact_math:
+            internal_passages = [m["content"] for m in memory_records if m.get("content")]
+            route_dec = awi_orchestrator.router.route(query_text, internal_passages=internal_passages)
+            insufficient_internal = (
+                (composed and composed.origin == "unavailable")
+                or "belum menemukan" in (response or "").lower()
+            )
+            if insufficient_internal or route_dec.strategy.value in ("WEB_SEARCH_REQUIRED", "HYBRID_INTELLIGENCE"):
+                # Only run full network AWI if insufficient or explicit web/hybrid needed and not already answered by live crawl
+                if insufficient_internal or not extra_sources:
+                    awi_res = awi_orchestrator.answer_query(
+                        query_text,
+                        internal_passages=internal_passages,
+                        model_router=engine.router if engine else None,
+                        preferred_backend=model_sel.get("preferred_backend"),
+                        selected_model=model_sel.get("effective_model"),
+                        use_neural=bool(model_sel.get("use_neural", True)),
+                    )
+                    awi_payload = awi_res
+                    if awi_res.get("sources"):
+                        response = awi_res["answer"]
+                        extra_sources = [
+                            {
+                                "title": s.get("title", s.get("domain", "Sumber")),
+                                "url": s.get("canonical_url") or s.get("source_url", ""),
+                                "domain": s.get("domain", ""),
+                                "publication_date": s.get("publication_date"),
+                                "retrieved_at": s.get("retrieved_at"),
+                                "source_type": s.get("source_type", "Unknown"),
+                                "verification_status": s.get("verification_status", "UNVERIFIED"),
+                                "kind": "web",
+                            }
+                            for s in awi_res["sources"]
+                        ]
+
     is_priv_caller = _is_privileged_actor(actor_info)
 
     # Closed-loop Experience Extraction & Bounded Strategy Adaptation (Privileged Operators Only)
@@ -1124,7 +1173,14 @@ async def ai_chat(req: ChatRequest, request: Request):
         "active_model_id": (reasoning_res.capabilities_used or {}).get("active_model_id"),
         "model_available": bool(model_sel.get("available", True)),
         "model_warning": model_sel.get("warning"),
-        "sources": composed.sources if composed else [],
+        "sources": extra_sources if (awi_payload and awi_payload.get("sources")) else (composed.sources if composed else []),
+        "intelligence_mode": awi_payload["intelligence_mode"] if awi_payload else (
+            "INTERNAL_KNOWLEDGE" if (matched_docs > 0 or (composed and composed.origin != "unavailable")) else "INSUFFICIENT_EVIDENCE"
+        ),
+        "search_performed": bool(awi_payload.get("search_performed")) if awi_payload else bool(extra_sources),
+        "evidence_status": awi_payload["evidence_status"] if awi_payload else reasoning_res.verification_status,
+        "awi_stages": awi_payload.get("stages") if awi_payload else [{"stage": "Internal Knowledge Search", "status": "COMPLETED"}],
+        "awi_diagnostics": awi_payload.get("retrieval_metadata") if awi_payload else None,
         "conversation": {
             "session_active": bool(session),
             "history_used": bool(conversation_context),

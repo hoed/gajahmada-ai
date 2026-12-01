@@ -1354,7 +1354,8 @@ document.addEventListener('DOMContentLoaded', () => {
         modelsList.forEach((m) => {
           const opt = document.createElement('option');
           opt.value = m.id;
-          opt.textContent = m.available ? m.label : `${m.label} [Offline/Unavailable]`;
+          const awiTag = m.awi_enabled ? ' + AWI' : '';
+          opt.textContent = m.available ? `${m.label}${awiTag}` : `${m.label}${awiTag} [Offline/Unavailable]`;
           opt.title = m.reason || m.description || m.label;
           sel.appendChild(opt);
         });
@@ -1714,23 +1715,47 @@ document.addEventListener('DOMContentLoaded', () => {
     unavailable: 'NO VERIFIED ANSWER',
   };
 
+  const AWI_MODE_LABELS = {
+    INTERNAL_KNOWLEDGE: 'Internal Knowledge',
+    WEB_VERIFIED: 'Web Verified',
+    WEB_SINGLE_SOURCE: 'Web Verified (1 Source)',
+    HYBRID_ANSWER: 'Hybrid Answer',
+    INSUFFICIENT_EVIDENCE: 'Insufficient Evidence',
+  };
+
   function buildAnswerExtras(meta) {
-    // Collapsible sources + diagnostics, kept out of the answer text itself.
+    // Collapsible AWI stages, expandable source cards & diagnostics, kept out of the answer text itself.
     if (!meta) return '';
     let html = '';
+    if (Array.isArray(meta.awi_stages) && meta.awi_stages.length) {
+      const pills = meta.awi_stages.map((st) =>
+        `<span style="display:inline-block;padding:1px 6px;border-radius:4px;border:1px solid rgba(45,212,191,0.35);font-size:9.5px;margin:2px 4px 2px 0">${escapeHTML(st.stage)}: ${escapeHTML(st.status)}</span>`
+      ).join('');
+      html += `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:2px">${pills}</div>`;
+    }
     const srcs = Array.isArray(meta.sources) ? meta.sources.filter(x => x && (x.title || x.url)) : [];
     if (srcs.length) {
-      const items = srcs.map(x => {
+      const cards = srcs.map(x => {
         const title = escapeHTML(String(x.title || x.url));
         const url = String(x.url || '');
-        return /^https?:\/\//i.test(url)
-          ? `<li><a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${title}</a></li>`
-          : `<li>${title}${url ? ` <span class="ci-src-local">(${escapeHTML(url)})</span>` : ''}</li>`;
+        const domain = x.domain ? escapeHTML(String(x.domain)) : '';
+        const tier = x.source_type ? escapeHTML(String(x.source_type)) : '';
+        const pub = x.publication_date ? ` · Pub: ${escapeHTML(String(x.publication_date))}` : '';
+        const ret = x.retrieved_at ? ` · Diambil: ${escapeHTML(String(x.retrieved_at).slice(0, 19).replace('T', ' '))}` : '';
+        const linkHtml = /^https?:\/\//i.test(url)
+          ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer" style="color:#5eead4;font-weight:600;word-break:break-word">${title}</a>`
+          : `<span>${title}${url ? ` <span class="ci-src-local">(${escapeHTML(url)})</span>` : ''}</span>`;
+        const metaLine = (domain || tier || pub || ret)
+          ? `<div style="font-size:10px;opacity:0.78;margin-top:2px">${domain}${tier ? ` · ${tier}` : ''}${pub}${ret}</div>`
+          : '';
+        return `<div style="padding:6px 8px;margin-top:5px;border:1px solid rgba(45,212,191,0.24);border-radius:6px;background:rgba(4,12,16,0.55)">${linkHtml}${metaLine}</div>`;
       }).join('');
-      html += `<details class="ci-sources"><summary>Sumber (${srcs.length})</summary><ul>${items}</ul></details>`;
+      html += `<details class="ci-sources"><summary>Sumber (${srcs.length})</summary>${cards}</details>`;
     }
     const diag = {
       intent: meta.intent,
+      intelligence_mode: meta.intelligence_mode,
+      evidence_status: meta.evidence_status,
       answer_origin: meta.answer_origin,
       native_bumblecore_generated: meta.native_bumblecore_generated,
       confidence: meta.confidence,
@@ -1740,6 +1765,7 @@ document.addEventListener('DOMContentLoaded', () => {
       task_hash: meta.task_hash,
       signature: meta.signature,
       rag_matches: meta.rag_matches,
+      awi_diagnostics: meta.awi_diagnostics,
       conversation: meta.conversation,
       diagnostic: meta.diagnostic,
       capabilities_used: meta.capabilities_used,
@@ -1761,9 +1787,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const who = isUser ? 'OPERATOR // COMMAND' : isErr ? 'SYSTEM ALERT' : 'GAJAHMADA // CORE ENGINE';
     const nowStamp = formatShortTimestamp(getSystemNow());
-    let sig = isUser ? `${nowStamp} · POST /ai/chat` : `${nowStamp} · ED25519 VERIFIED`;
+    const signLabel = (meta && meta.signature) ? 'ED25519 SIGNED' : 'UNSIGNED';
+    let sig = isUser ? `${nowStamp} · POST /ai/chat` : `${nowStamp} · ${signLabel}`;
     if (timeTaken !== null) sig += ` · ${parseFloat(timeTaken).toFixed(2)}s`;
     if (blockIndex !== null) sig += ` · BLOCK #${blockIndex}`;
+    if (!isUser && !isErr && meta && meta.intelligence_mode) sig += ` · ${AWI_MODE_LABELS[meta.intelligence_mode] || String(meta.intelligence_mode)}`;
     if (!isUser && !isErr && meta && meta.selected_model) sig += ` · MODEL: ${String(meta.selected_model).toUpperCase()}`;
     if (!isUser && !isErr && meta && meta.answer_origin) sig += ` · ${ORIGIN_LABELS[meta.answer_origin] || String(meta.answer_origin).toUpperCase()}`;
 
