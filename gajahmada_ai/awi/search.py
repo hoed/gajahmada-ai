@@ -12,7 +12,7 @@ import os
 import re
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
 
@@ -55,12 +55,12 @@ class SearchProviderAdapter:
 class WikipediaSearchAdapter(SearchProviderAdapter):
     name = "wikipedia_api"
 
-    def search(self, query: str, max_results: int = 4, timeout: float = 5.0) -> List[SearchResult]:
+    def search(self, query: str, max_results: int = 4, timeout: float = 8.0) -> List[SearchResult]:
         from gajahmada_ai.knowledge.open_knowledge import clean_search_topic
 
         topic = clean_search_topic(query) or query.strip()
         results: List[SearchResult] = []
-        headers = {"User-Agent": "GajahMadaAWI/2.8"}
+        headers = {"User-Agent": "GajahMadaAWI/2.8 (+https://github.com/hoed/gajahmada-ai)"}
         with httpx.Client(timeout=timeout, headers=headers) as client:
             for lang in ("id", "en"):
                 resp = client.get(
@@ -76,12 +76,27 @@ class WikipediaSearchAdapter(SearchProviderAdapter):
                 )
                 if resp.status_code != 200:
                     continue
-                for item in resp.json().get("query", {}).get("search", []) or []:
+                for item in (resp.json().get("query", {}).get("search", []) or [])[:2]:
                     title = str(item.get("title", "")).strip()
                     snip = re.sub(r"<[^>]+>", "", str(item.get("snippet", ""))).strip()
                     if not title:
                         continue
-                    url = f"https://{lang}.wikipedia.org/wiki/{title.replace(' ', '_')}"
+                    url = f"https://{lang}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"
+                    # Fetch clean REST summary extract so answer generation has complete factual lead
+                    try:
+                        s_resp = client.get(
+                            f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{quote(title.replace(' ', '_'))}"
+                        )
+                        if s_resp.status_code == 200:
+                            s_data = s_resp.json()
+                            extract = str(s_data.get("extract") or "").strip()
+                            if extract:
+                                snip = extract
+                            canon = (s_data.get("content_urls") or {}).get("desktop", {}).get("page")
+                            if canon:
+                                url = canon
+                    except Exception:
+                        pass
                     results.append(
                         SearchResult(
                             title=f"{title} (Wikipedia {lang.upper()})",
@@ -90,6 +105,70 @@ class WikipediaSearchAdapter(SearchProviderAdapter):
                             provider=self.name,
                         )
                     )
+        return results[:max_results]
+
+
+class LiveDataSearchAdapter(SearchProviderAdapter):
+    """Lightweight real-time adapter for crypto prices (CoinGecko) and weather (Open-Meteo)."""
+
+    name = "live_data"
+    _COINGECKO_MAP = {
+        "bitcoin": "bitcoin",
+        "btc": "bitcoin",
+        "ethereum": "ethereum",
+        "eth": "ethereum",
+        "solana": "solana",
+        "sol": "solana",
+        "bnb": "binancecoin",
+    }
+
+    def search(self, query: str, max_results: int = 3, timeout: float = 6.0) -> List[SearchResult]:
+        ql = (query or "").lower()
+        results: List[SearchResult] = []
+        # 1. Weather via existing Open-Meteo resolver
+        if any(w in ql for w in ("cuaca", "suhu", "temperatur", "weather", "temperature")):
+            try:
+                from gajahmada_ai.knowledge.open_knowledge import resolve_weather_query
+
+                w = resolve_weather_query(query)
+                if w and w.get("extract"):
+                    results.append(
+                        SearchResult(
+                            title=str(w.get("title", "Open-Meteo Weather")),
+                            url=str(w.get("source_url", "https://open-meteo.com/")),
+                            snippet=sanitize_web_text(str(w["extract"])),
+                            provider=self.name,
+                        )
+                    )
+            except Exception:
+                pass
+        # 2. Live Crypto Prices via CoinGecko public API (zero API key required)
+        if any(w in ql for w in ("harga", "price", "kurs")) and any(c in ql for c in self._COINGECKO_MAP):
+            matched_ids = sorted({cid for kw, cid in self._COINGECKO_MAP.items() if re.search(rf"\b{kw}\b", ql)})
+            if matched_ids:
+                with httpx.Client(timeout=timeout, headers={"User-Agent": "GajahMadaAWI/2.8"}) as client:
+                    resp = client.get(
+                        "https://api.coingecko.com/api/v3/simple/price",
+                        params={"ids": ",".join(matched_ids), "vs_currencies": "usd,idr"},
+                    )
+                    if resp.status_code == 200:
+                        pdata = resp.json()
+                        parts = []
+                        for cid in matched_ids:
+                            vals = pdata.get(cid) or {}
+                            if vals:
+                                parts.append(
+                                    f"Harga {cid.capitalize()} saat ini adalah ${vals.get('usd', 'N/A'):,} USD (Rp {vals.get('idr', 'N/A'):,} IDR)."
+                                )
+                        if parts:
+                            results.append(
+                                SearchResult(
+                                    title="Live Crypto Market Price (CoinGecko)",
+                                    url=f"https://www.coingecko.com/en/coins/{matched_ids[0]}",
+                                    snippet=" ".join(parts),
+                                    provider=self.name,
+                                )
+                            )
         return results[:max_results]
 
 
@@ -236,11 +315,12 @@ class AWISearchEngine:
         self,
         adapters: Optional[List[SearchProviderAdapter]] = None,
         *,
-        timeout: float = 5.0,
+        timeout: float = 8.0,
         max_retries: int = 1,
         rate_limiter: Optional[DomainRateLimiter] = None,
     ):
         self.adapters: List[SearchProviderAdapter] = adapters or [
+            LiveDataSearchAdapter(),
             BraveSearchAdapter(),
             TavilySearchAdapter(),
             SearXNGSearchAdapter(),

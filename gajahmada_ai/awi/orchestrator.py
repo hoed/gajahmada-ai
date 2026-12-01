@@ -130,10 +130,15 @@ class AWIOrchestrator:
                     else:
                         stages.append({"stage": "Web Search", "status": "COMPLETED"})
                         hits = search_res.get("results") or []
-                        urls_to_crawl = [h["url"] for h in hits[:3] if h.get("url")]
-                        crawl_res = self.crawler.crawl_urls(urls_to_crawl)
+                        # Keep rich pre-summarized hits (Wikipedia REST summary, LiveData) without slow HTML re-crawl
+                        rich_hits = [
+                            h for h in hits
+                            if h.get("provider") in ("wikipedia_api", "live_data") and len(h.get("snippet", "")) >= 80
+                        ]
+                        rich_urls = {h["url"] for h in rich_hits}
+                        urls_to_crawl = [h["url"] for h in hits if h.get("url") and h["url"] not in rich_urls][:3]
+                        crawl_res = self.crawler.crawl_urls(urls_to_crawl) if urls_to_crawl else {"crawled_count": 0, "pages": [], "errors": []}
                         crawled_pages = crawl_res.get("pages") or []
-                        # Combine crawled full pages with search snippets as fallback metadata
                         crawled_urls = {p["source_url"] for p in crawled_pages}
                         raw_items = list(crawled_pages)
                         for h in hits:
@@ -148,7 +153,7 @@ class AWIOrchestrator:
                                     "publication_date": h.get("published_at"),
                                     "retrieved_at": datetime.now(timezone.utc).isoformat(),
                                 })
-                        stages.append({"stage": "Crawling Sources", "status": "COMPLETED" if crawled_pages else "SNIPPET_ONLY"})
+                        stages.append({"stage": "Crawling Sources", "status": "COMPLETED" if (crawled_pages or rich_hits) else "SNIPPET_ONLY"})
 
                 web_assessment = self.validator.assess_evidence_set(query, raw_items)
                 stages.append({"stage": "Validating Evidence", "status": web_assessment["evidence_status"]})

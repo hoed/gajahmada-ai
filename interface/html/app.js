@@ -497,7 +497,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const ctxU = canvasU.getContext('2d');
 
   const CLUSTERS = [
-    { name: 'gajahmada_ai.core',       color: '#2dd4bf', cx:  0.00, cy:  0.00, cz:  0.00, sub: ['engine.py', 'AIModelEngine', 'Llama-GGUF', 'MiniLM-L6-v2'] },
+    { name: 'gajahmada_ai.core',       color: '#2dd4bf', cx:  0.00, cy:  0.00, cz:  0.00, sub: ['engine.py', 'AIModelEngine', 'GNNM-BumbleCore', 'MiniLM-L6-v2'] },
     { name: 'gajahmada_ai.knowledge',  color: '#a78bfa', cx: -0.55, cy: -0.24, cz:  0.35, sub: ['rag.py', 'LocalKnowledge', 'index.faiss', '384d-Vector'] },
     { name: 'gajahmada_ai.api',        color: '#fb7185', cx:  0.55, cy: -0.20, cz: -0.30, sub: ['server.py', 'POST /ai/chat', 'POST /ai/ingest', 'GET /node/info'] },
     { name: 'gajahmada_ai.blockchain', color: '#fbbf24', cx:  0.42, cy:  0.34, cz:  0.45, sub: ['chain.py', 'AIBlockchain', 'SHA256-PoW', 'GET /node/chain'] },
@@ -1109,14 +1109,14 @@ document.addEventListener('DOMContentLoaded', () => {
   // 6. PANEL 06: MODULAR ARCHITECTURE (16 Live Component Probes)
   // ═════════════════════════════════════════════════════════════════════════
   const SKILL_DESCRIPTIONS = {
-    'AIModelEngine':  'gajahmada_ai/core/engine.py — Local LLaMA GGUF inference & 384-d embeddings.',
+    'AIModelEngine':  'gajahmada_ai/core/engine.py — GNNM BumbleCore / Local GGUF inference & 384-d embeddings.',
     'LocalKnowledge': 'gajahmada_ai/knowledge/rag.py — FAISS/L2 384-dim vector store & semantic search.',
     'AIBlockchain':   'gajahmada_ai/blockchain/chain.py — Persistent SHA-256 Proof-of-Work audit ledger.',
     'P2PNetwork':     'gajahmada_ai/network/p2p.py — Async httpx peer discovery, broadcast, and mesh sync.',
     'NodeIdentity':   'gajahmada_ai/security/crypto.py — Ed25519 asymmetric keypair generator & signer.',
     'FastAPI-Server': 'gajahmada_ai/api/server.py — REST API server & static /ui dashboard host.',
     'FAISS-IndexL2':  '384-dimensional L2 similarity index for sub-millisecond RAG context retrieval.',
-    'Llama-GGUF':     'Quantized llama-2-7b-chat.Q4_K_M.gguf execution + Neural Synthesis fallback.',
+    'GNNM-BumbleCore': 'Sovereign PyTorch GNNM Transformer + AWI Grounded Synthesis.',
     'MiniLM-L6-v2':   'all-MiniLM-L6-v2 / 384-d hash-projection producing normalized semantic vectors.',
     'Ed25519-Crypto': 'RFC 8032 Ed25519 digital signature binding node_id to every inference task_hash.',
     'SHA256-PoW':     'Configurable Proof-of-Work mining loop ensuring immutable block hash linkage.',
@@ -1156,7 +1156,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (elSdStatus) elSdStatus.textContent = '⚡ PROBING...';
     const t0 = performance.now();
     try {
-      if (skillName === 'AIModelEngine' || skillName === 'MiniLM-L6-v2' || skillName === 'Llama-GGUF') {
+      if (skillName === 'AIModelEngine' || skillName === 'MiniLM-L6-v2' || skillName === 'GNNM-BumbleCore') {
         const res = await fetch(`${API_URL}/ai/embedding`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1217,7 +1217,7 @@ document.addEventListener('DOMContentLoaded', () => {
     { label: 'peer:8001',   rx: 0.20, ry: 0.22, flash: 0 },
     { label: 'faiss-rag',   rx: 0.80, ry: 0.22, flash: 0 },
     { label: 'pow-ledger',  rx: 0.20, ry: 0.78, flash: 0 },
-    { label: 'llama-core',  rx: 0.80, ry: 0.78, flash: 0 },
+    { label: 'gnnm-core',   rx: 0.80, ry: 0.78, flash: 0 },
   ];
   let swarmPulses = [
     { corner: 0, t: 0.1, dir: 1, speed: 0.022 },

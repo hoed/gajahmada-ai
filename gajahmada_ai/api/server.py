@@ -1024,32 +1024,32 @@ async def ai_chat(req: ChatRequest, request: Request):
                 or "belum menemukan" in (response or "").lower()
             )
             if insufficient_internal or route_dec.strategy.value in ("WEB_SEARCH_REQUIRED", "HYBRID_INTELLIGENCE"):
-                # Only run full network AWI if insufficient or explicit web/hybrid needed and not already answered by live crawl
-                if insufficient_internal or not extra_sources:
-                    awi_res = awi_orchestrator.answer_query(
-                        query_text,
-                        internal_passages=internal_passages,
-                        model_router=engine.router if engine else None,
-                        preferred_backend=model_sel.get("preferred_backend"),
-                        selected_model=model_sel.get("effective_model"),
-                        use_neural=bool(model_sel.get("use_neural", True)),
-                    )
-                    awi_payload = awi_res
-                    if awi_res.get("sources"):
-                        response = awi_res["answer"]
-                        extra_sources = [
-                            {
-                                "title": s.get("title", s.get("domain", "Sumber")),
-                                "url": s.get("canonical_url") or s.get("source_url", ""),
-                                "domain": s.get("domain", ""),
-                                "publication_date": s.get("publication_date"),
-                                "retrieved_at": s.get("retrieved_at"),
-                                "source_type": s.get("source_type", "Unknown"),
-                                "verification_status": s.get("verification_status", "UNVERIFIED"),
-                                "kind": "web",
-                            }
-                            for s in awi_res["sources"]
-                        ]
+                awi_res = awi_orchestrator.answer_query(
+                    query_text,
+                    internal_passages=internal_passages,
+                    model_router=engine.router if engine else None,
+                    preferred_backend=model_sel.get("preferred_backend"),
+                    selected_model=model_sel.get("effective_model"),
+                    use_neural=bool(model_sel.get("use_neural", True)),
+                )
+                awi_payload = awi_res
+                if awi_res.get("sources"):
+                    response = awi_res["answer"]
+                    extra_sources = [
+                        {
+                            "title": s.get("title", s.get("domain", "Sumber")),
+                            "url": s.get("canonical_url") or s.get("source_url", ""),
+                            "domain": s.get("domain", ""),
+                            "publication_date": s.get("publication_date"),
+                            "retrieved_at": s.get("retrieved_at"),
+                            "source_type": s.get("source_type", "Unknown"),
+                            "verification_status": s.get("verification_status", "UNVERIFIED"),
+                            "kind": "web",
+                        }
+                        for s in awi_res["sources"]
+                    ]
+                elif insufficient_internal and awi_res.get("errors"):
+                    response = awi_res["answer"]
 
     is_priv_caller = _is_privileged_actor(actor_info)
 
