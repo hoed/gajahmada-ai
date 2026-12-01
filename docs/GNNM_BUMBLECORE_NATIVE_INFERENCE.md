@@ -88,13 +88,25 @@ A valid native checkpoint directory (e.g. `./models/gnnm-01-tiny` or `./models/b
 
 ## 5. Deployment Guides
 
-### 5.1 Local CPU / GPU Deployment
+### 5.1 Local CPU / GPU Deployment & Quick Retraining
 ```bash
+# Optional: retrain GNNM-01-Tiny locally on CPU with a .txt / .md / .jsonl corpus directory
+.venv312/bin/python scripts/train_gnnm.py \
+  --preset GNNM-01-Tiny --corpus-dir datasets/hf_knowledge_base_md_for_rag_1 \
+  --vocab-size 1024 --seq-len 128 --steps 600 --sft-steps 80 --batch-size 16 \
+  --output ./models/gnnm-01-tiny
+
 export GAJAHMADA_INFERENCE_KEY="replace-with-strong-secret-key"
 export GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR="./models/gnnm-01-tiny"
 export GAJAHMADA_INFERENCE_DEVICE="auto"   # uses cuda if available, else cpu
 
 .venv312/bin/python scripts/run_bumblecore_inference_server.py --host 0.0.0.0 --port 8090
+```
+
+Alternatively, to start the local inference server and expose it over an authenticated Cloudflare Tunnel in one step (auto-falling back to `./models/gnnm-01-tiny` when `GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR` is unset):
+```bash
+export GAJAHMADA_INFERENCE_KEY="$(openssl rand -base64 32)"
+./deploy/cloudflare/start_inference_tunnel.sh
 ```
 
 ### 5.2 Docker Deployment (`Dockerfile.inference` & `docker-compose.inference.yml`)
@@ -150,17 +162,17 @@ Chat-formatted generation supporting `messages` (`role`, `content`), sampling pa
 
 ## 7. Measured Benchmark (Local Session Reference)
 
-Measured directly on this host (`CPU`, `fp32`, `seed=42`, `max_new_tokens=16`) against `./models/gnnm-01-tiny`:
+Measured directly on this host (`CPU`, `fp32`, `seed=42`, `max_new_tokens=16`, prompt `<|user|> Siapa kamu?\n<|assistant|>`) against the refreshed `./models/gnnm-01-tiny` checkpoint (`vocab_size=1024`, `984,192` parameters, trained `600` pretrain + `80` SFT steps / `1,262,460` tokens over `datasets/hf_knowledge_base_md_for_rag_1`, `val_loss=4.48763`, `perplexity=88.911`):
 
 | Metric | Measured Value |
 | :--- | :--- |
-| Model ID | `GNNM-01-Tiny` (`UNTRAINED_OR_RANDOM_INIT`) |
+| Model ID | `GNNM-01-Tiny` (`984,192` params; `training_status` reports `UNTRAINED_OR_RANDOM_INIT` unless `run_metadata.json` is attached) |
 | Device / Precision | `cpu` / `fp32` |
-| Checkpoint Load Latency | `55.68 ms` |
-| Generation Latency (`16` tokens) | `54.94 ms` |
-| Throughput | `291.23 tok/s` |
+| Checkpoint Load Latency | `62.37 ms` |
+| Generation Latency (`16` tokens) | `71.66 ms` |
+| Throughput | `223.28 tok/s` |
 
-> **Note:** On CUDA GPUs, throughput scales substantially higher with `bf16`/`fp16` autocast; exact GPU throughput depends on GPU SKU and sequence length.
+> **Note:** `GNNM-01-Tiny` (`~0.98M` parameters) is a lightweight CPU reference checkpoint for pipeline and tunnel verification — not a converged conversational LLM. On CUDA GPUs, throughput scales substantially higher with `bf16`/`fp16` autocast; exact GPU throughput depends on GPU SKU and sequence length.
 
 ---
 

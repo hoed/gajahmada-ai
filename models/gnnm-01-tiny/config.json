@@ -1,6 +1,6 @@
 {
   "name": "GNNM-01-Tiny",
-  "vocab_size": 512,
+  "vocab_size": 1024,
   "d_model": 128,
   "n_layers": 4,
   "n_heads": 4,
@@ -13,5 +13,29 @@
   "tie_embeddings": true,
   "language_profile": "multilingual-balanced-id-en",
   "intelligence_mode": "hybrid-cognitive",
-  "estimated_parameters": 918656
+  "family": "BUMBLECORE",
+  "specialization": "GENERAL",
+  "architecture_type": "dense",
+  "positional_encoding": "rope",
+  "attention_type": "mha",
+  "normalization": "rmsnorm",
+  "activation": "swiglu",
+  "precision": "fp32",
+  "gradient_checkpointing": false,
+  "num_experts": 1,
+  "num_experts_per_tok": 1,
+  "lifecycle_status": "CONFIGURATION_VALIDATED",
+  "estimated_parameters": 984192,
+  "active_parameters": 984192,
+  "parameter_breakdown": {
+    "embedding_params": 131072,
+    "lm_head_params": 0,
+    "attention_params": 262144,
+    "ffn_params_total": 589824,
+    "ffn_params_active": 589824,
+    "router_params": 0,
+    "norm_params": 1152,
+    "total_parameters": 984192,
+    "active_parameters": 984192
+  }
 }

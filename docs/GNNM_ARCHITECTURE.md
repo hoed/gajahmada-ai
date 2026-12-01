@@ -13,7 +13,7 @@
 
 | Family | Preset / Model Key | Type | Exact / Analytical Params | Layers / `d_model` | Heads (Q/KV) | Context | Current Verified Status |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **BUMBLECORE** | `GNNM-01-Tiny` | Dense | `918,656` | 4 / 128 | 4 / 4 | 256 | ✅ **Trained & Verified Locally** (`models/gnnm-01-tiny/`) |
+| **BUMBLECORE** | `GNNM-01-Tiny` | Dense | `984,192` *(or `918,656` @ 512 vocab)* | 4 / 128 | 4 / 4 | 256 | ✅ **Trained & Verified Locally** (`models/gnnm-01-tiny/`, `680` steps, `val_loss=4.48763`) |
 | **BUMBLECORE** | `BUMBLECORE-12M` (`GNNM-01-12M`) | Dense | `11,243,520` (`~11.24M`) | 6 / 384 | 6 / 6 | 512 | ✅ **Trained & Verified Locally** (`models/gnnm-01-12m/`) |
 | **BUMBLECORE** | `BUMBLECORE-100M` | Dense | `~105M` | 12 / 768 | 12 / 4 | 2,048 | `ARCHITECTURE_DESIGNED` (GPU scale) |
 | **BUMBLECORE** | **`GNNM-BumbleCore-300M`** (`BUMBLECORE-300M`) | **Dense** | **`303,350,784` (`303.35M`)** | **24 / 1,024** | **16 / 4 (GQA)** | **2,048** | ✅ **Release 2.6 Hardened & Initial GPU Checkpoint Published** ([Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m); not bundled in Git/Vercel) |
@@ -31,7 +31,7 @@
 - `config.py`: Modular `GNNMConfig`, exact Dense vs. MoE `parameter_breakdown()`, and `GNNM_PRESETS`.
 - `model.py`: `GNNMTransformer` with `RMSNorm`, `RoPE`, `CausalSelfAttention` (GQA/MHA), `SwiGLUFeedForward`, and `torch.utils.checkpoint` gradient checkpointing.
 - `tokenizer.py`: Fast heap-indexed lossless pure-Python Byte-Level BPE (`GNNMBPETokenizer`) with chunk encoding cache.
-- `dataset.py`, `trainer.py`, `train.py`, `inference.py`: Corpus cleaning/dedup, AdamW + cosine LR + AMP (`bf16` with automatic CUDA `fp16 + GradScaler` fallback) + zero-overshoot `target_tokens` enforcement + 7-dim exact resume + periodic verified auto-checkpointing (`--save-every`), and CPU/CUDA native inference.
+- `dataset.py`, `trainer.py`, `train.py`, `inference.py`: Corpus cleaning/dedup (`.txt`, `.md`, `.jsonl`), AdamW + cosine LR + AMP (`bf16` with automatic CUDA `fp16 + GradScaler` fallback) + zero-overshoot `target_tokens` enforcement + 7-dim exact resume + periodic verified auto-checkpointing (`--save-every`), and CPU/CUDA native inference.
 - `bumblecore/`: Dedicated Release 2.6 hardening suite (`architecture.py`, `checkpoint_trust.py`, `streaming_loader.py`, `dataset_governance.py`, `evaluation.py`, `export.py`, `gate_evidence.py`, `preflight.py`).
 - `resource_estimator.py`: Pure-Python analytical VRAM/memory/FLOPs/GPU estimator across FP32, BF16, FP16, INT8, and INT4 (zero GPUs required).
 - `distributed_prep.py`: Modular data pipeline spec and DDP/FSDP/TP/PP readiness validator (strictly refuses execution inside Vercel Free).

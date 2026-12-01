@@ -87,7 +87,7 @@ class GNNMCorpusBuilder:
         return added
 
     def load_from_directory(self, dir_path: str, max_docs: int = 100000) -> int:
-        """Load `.txt` and `.jsonl` files from a corpus directory with SHA-256 deduplication."""
+        """Load `.txt`, `.md`, and `.jsonl` files from a corpus directory with SHA-256 deduplication."""
         if not os.path.isdir(dir_path):
             return 0
         added = 0
@@ -98,9 +98,9 @@ class GNNMCorpusBuilder:
                 full = os.path.join(root, fn)
                 if fn.endswith(".jsonl"):
                     added += self.load_from_jsonl(full, max_docs=max_docs - added)
-                elif fn.endswith(".txt"):
+                elif fn.endswith((".txt", ".md")):
                     try:
-                        with open(full, "r", encoding="utf-8") as f:
+                        with open(full, "r", encoding="utf-8", errors="replace") as f:
                             for para in f.read().split("\n\n"):
                                 if added >= max_docs:
                                     break
