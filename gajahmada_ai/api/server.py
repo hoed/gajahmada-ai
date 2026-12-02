@@ -1023,7 +1023,18 @@ async def ai_chat(req: ChatRequest, request: Request):
                 (composed and composed.origin == "unavailable")
                 or "belum menemukan" in (response or "").lower()
             )
-            if insufficient_internal or route_dec.strategy.value in ("WEB_SEARCH_REQUIRED", "HYBRID_INTELLIGENCE"):
+            # Never query web for unanswerable future/fictional queries, and never overwrite an already-verified high-relevance internal answer
+            from gajahmada_ai.cognition.answer_relevance import relevance_score as _awi_rel_score
+
+            already_answered_well = (
+                not insufficient_internal
+                and bool(response)
+                and _awi_rel_score(query_text, response) >= 0.65
+                and route_dec.category.value not in ("live_price_data", "latest_news")
+            )
+            if route_dec.strategy.value != "ABSTAIN_UNANSWERABLE" and not already_answered_well and (
+                insufficient_internal or route_dec.strategy.value in ("WEB_SEARCH_REQUIRED", "HYBRID_INTELLIGENCE")
+            ):
                 awi_res = awi_orchestrator.answer_query(
                     query_text,
                     internal_passages=internal_passages,
@@ -1048,8 +1059,9 @@ async def ai_chat(req: ChatRequest, request: Request):
                         }
                         for s in awi_res["sources"]
                     ]
-                elif insufficient_internal and awi_res.get("errors"):
-                    response = awi_res["answer"]
+                elif insufficient_internal and awi_res.get("errors") and not any("offline_guard" in str(e) for e in awi_res.get("errors", [])):
+                    if not (response and response.strip()):
+                        response = awi_res["answer"]
 
     is_priv_caller = _is_privileged_actor(actor_info)
 

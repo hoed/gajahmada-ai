@@ -7,8 +7,8 @@
 **Sovereign Hybrid Knowledge, Conversational Intelligence, Survival Layer & Experimental `GNNM` Transformer**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v2.8.1](https://img.shields.io/badge/Release-v2.8.1-cyan.svg)](CHANGELOG.md)
-[![Tests: 322+ Passed](https://img.shields.io/badge/Tests-322%2B%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Release: v2.8.2](https://img.shields.io/badge/Release-v2.8.2-cyan.svg)](CHANGELOG.md)
+[![Tests: 329 Passed](https://img.shields.io/badge/Tests-329%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
@@ -182,8 +182,8 @@ python3 -m pytest -q
 - [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md) & [docs/ROADMAP.md](docs/ROADMAP.md) — Survival Intelligence, PoI Blockchain economy, & engineering maturity roadmap
 - [docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) — Native inference runtime, standalone API, Vercel gateway, & Docker deployment
 - [docs/GNNM_ARCHITECTURE.md](docs/GNNM_ARCHITECTURE.md) & [docs/GNNM_BUMBLECORE_ARCHITECTURE.md](docs/GNNM_BUMBLECORE_ARCHITECTURE.md) — `GNNM` Transformer specification
-- [docs/RELEASE_2_8_1_REMEDIATION_REPORT.md](docs/RELEASE_2_8_1_REMEDIATION_REPORT.md) & [docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json) — Release 2.8.1 GKDS governance, mixture compliance, independent 3-suite benchmarks, distributed registry readiness, & GIP-ID 1.0 report
-- [docs/AWI_ARCHITECTURE_AUDIT.md](docs/AWI_ARCHITECTURE_AUDIT.md), [docs/AWI_GAP_ANALYSIS.md](docs/AWI_GAP_ANALYSIS.md), & [docs/AWI_IMPLEMENTATION_PLAN.md](docs/AWI_IMPLEMENTATION_PLAN.md) — Automatic Web Intelligence (AWI) audit, gap analysis, and modular integration plan
+- [docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json) & [docs/RELEASE_2_8_2_TEST_REPORT.md](docs/RELEASE_2_8_2_TEST_REPORT.md) — Independent 3-suite benchmark results & Release 2.8.2 test verification report
+- [docs/AWI_IMPLEMENTATION_PLAN.md](docs/AWI_IMPLEMENTATION_PLAN.md) & [docs/RELEASE_2_8_2_IMPLEMENTATION_PLAN.md](docs/RELEASE_2_8_2_IMPLEMENTATION_PLAN.md) — Automatic Web Intelligence (AWI) & Release 2.8.2 implementation plans
 - [docs/GNNM_KNOWLEDGE_DATASET_STANDARD.md](docs/GNNM_KNOWLEDGE_DATASET_STANDARD.md) & [docs/GKDS_DATASET_REGISTRY_AND_PROVENANCE.md](docs/GKDS_DATASET_REGISTRY_AND_PROVENANCE.md) — GNNM Knowledge Dataset Standard (GKDS v2.8.1), license/provenance registry, & quality audits
 - [docs/TRAINING_INTEGRITY_REPORT.md](docs/TRAINING_INTEGRITY_REPORT.md), [docs/RAG_INTEGRATION_ARCHITECTURE.md](docs/RAG_INTEGRATION_ARCHITECTURE.md), & [docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md](docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md) — Phase 1 training integrity, RAG grounding, distributed model registry, & BumbleCore roadmap
 - [docs/model_readiness_report.md](docs/model_readiness_report.md) & [docs/benchmark.json](docs/benchmark.json) — 560-question held-out benchmark report & vocabulary ablation results

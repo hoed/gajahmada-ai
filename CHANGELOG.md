@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.8.2] - 2026-12-02 — Intelligence Reliability, CI Remediation & GIP-ID 1.1 Universal Wallet Connectivity
+
+### Fixed
+- **CI Offline Test Isolation (`tests/conftest.py`, `gajahmada_ai/awi/search.py`, `gajahmada_ai/api/server.py`):** Added `GAJAHMADA_AWI_OFFLINE=1` test guard preventing live external HTTP calls during offline CI runs, and prevented AWI from overwriting already-verified high-relevance internal/world-facts answers or natural abstentions (all 6 previously failing CI tests now pass; `329 passed, 16 skipped, 0 failed`).
+- **AWI Abstention & Answer Extraction (`gajahmada_ai/awi/{router,validator,fusion,orchestrator}.py`):** Added `ABSTAIN_UNANSWERABLE` for future-year (`> current_year`) and fictional/private queries, 5 separated verification axes (`identity_verified`, `signature_verified`, `data_integrity_verified`, `source_validated`, `fact_corroborated`), direct answer sentence extraction, and controlled lower-temperature retry + quality gating for incoherent native outputs.
+
+### Added
+- **GIP-ID 1.1 Universal Wallet Connectivity (`gajahmada_ai/api/gip_id_routes.py`, `gajahmada_ai/security/gip_id.py`, `interface/html/{index.html,app.js}`):**
+  - Added WalletConnect v2 (`@walletconnect/ethereum-provider` dynamic ESM loader via `GET /api/v2/gip-id/config` + `GAJAHMADA_WALLETCONNECT_PROJECT_ID`, never hardcoded), EIP-6963 browser wallet discovery, mobile app deep-link handoff, `GET/POST /api/v2/gip-id/session`, `POST /api/v2/gip-id/logout`, `POST /api/v2/gip-id/nonce`, `GET /api/v2/gip-id/wallets`, backend session verification on boot, copy address, and `accountsChanged`/`chainChanged`/`disconnect` lifecycle handlers.
+  - Added idempotent node registration, `MANUAL`/`AUTOMATIC`/`HYBRID` provisioning policies, PostgreSQL/Supabase migration `gajahmada_ai/storage/migrations/002_gip_id_sessions.sql`, and `.env.example` updates.
+
+---
+
 ## [2.8.1] - 2026-12-02 — Dataset Governance, Mixture Balance, Independent Benchmarks & GIP-ID 1.0
 
 ### Security & Governance

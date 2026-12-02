@@ -96,6 +96,35 @@ class AWIOrchestrator:
         search_failed = False
         search_err_note = ""
 
+        if route.strategy == AWIStrategy.ABSTAIN_UNANSWERABLE and not force_web:
+            ts_now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            stages.append({"stage": "Validating Evidence", "status": "UNANSWERABLE_ABSTAINED"})
+            stages.append({"stage": "Generating Answer", "status": "INSUFFICIENT_EVIDENCE"})
+            return {
+                "answer": "Informasi tersebut belum dapat diverifikasi saat ini (masa depan/tidak dapat dipastikan), sehingga saya tidak ingin mengarang jawaban.",
+                "intelligence_mode": "INSUFFICIENT_EVIDENCE",
+                "search_performed": False,
+                "sources": [],
+                "evidence_status": "UNANSWERABLE",
+                "stages": stages,
+                "retrieval_metadata": {
+                    "routing_decision": route.to_dict(),
+                    "search_provider": [],
+                    "search_latency_ms": 0.0,
+                    "search_results_count": 0,
+                    "crawled_pages_count": 0,
+                    "accepted_sources_count": 0,
+                    "retrieval_latency_ms": 0.0,
+                    "generation_latency_ms": 0.0,
+                    "used_gnnm": False,
+                    "selected_model": selected_model or "auto",
+                    "awi_enabled": True,
+                    "final_answer_status": "INSUFFICIENT_EVIDENCE",
+                },
+                "timestamps": {"retrieved_at": ts_now, "total_latency_ms": round((time.time() - t_start) * 1000.0, 2)},
+                "errors": [],
+            }
+
         need_web = force_web or route.strategy in (AWIStrategy.WEB_SEARCH_REQUIRED, AWIStrategy.HYBRID_INTELLIGENCE)
         if need_web:
             cached_bundle = self.temp_store.get(query) if not explicit_urls else None

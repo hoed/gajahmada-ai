@@ -142,6 +142,23 @@ class AWIEvidenceFusion:
         }
 
 
+def _extract_direct_answer_sentence(query: str, passage: str) -> str:
+    """Extract the single most directly responsive sentence rather than raw paragraph concatenation."""
+    from gajahmada_ai.cognition.answer_relevance import relevance_score
+
+    text = (passage or "").strip()
+    if not text:
+        return ""
+    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 12]
+    if len(sents) <= 1:
+        return text
+    scored = sorted(((relevance_score(query, s), len(s), s) for s in sents), key=lambda x: (round(x[0], 3), -x[1]), reverse=True)
+    best_score, _, best_sent = scored[0]
+    if best_score >= 0.45:
+        return best_sent
+    return text
+
+
 # ─── Module G: GNNM-Grounded Answer Generation ──────────────────────────────────
 class AWIAnswerGenerator:
     """Formats structured evidence for GNNM and produces grounded, cited responses."""
@@ -174,7 +191,7 @@ class AWIAnswerGenerator:
                     "Informasi yang ditemukan belum cukup atau belum dapat diverifikasi dari sumber yang relevan, "
                     "sehingga saya tidak ingin mengarang jawaban."
                 )
-            return {"answer": ans, "used_gnnm": False, "retrieved_at": ts}
+            return {"answer": ans, "used_gnnm": False, "used_model_id": None, "retrieved_at": ts}
 
         # Build structured untrusted evidence context for GNNM
         ctx_parts: List[str] = []
@@ -189,37 +206,43 @@ class AWIAnswerGenerator:
         candidate_text = ""
         if use_neural and model_router is not None:
             try:
+                from gajahmada_ai.cognition.answer_relevance import relevance_score
+                from gajahmada_ai.conversation.quality import assess_generation_quality
+
                 active_b = (
                     model_router.get_active_neural_backend(preferred_backend=preferred_backend)
                     if preferred_backend is not None
                     else model_router.get_active_neural_backend()
                 )
                 if active_b is not None:
-                    gen = active_b.generate(
-                        prompt=f"Jawab ringkas dan akurat berdasarkan bukti berikut:\n{structured_ctx}\n\nPertanyaan: {query}\nJawaban:",
-                        context=structured_ctx,
-                        max_tokens=160,
-                        temperature=0.2,
-                    )
-                    if gen.neural_used and gen.text and len(gen.text.strip()) >= 12:
-                        from gajahmada_ai.cognition.answer_relevance import relevance_score
-
-                        if relevance_score(query, gen.text) >= 0.45:
-                            candidate_text = gen.text.strip()
-                            used_gnnm = True
-                            used_model_id = getattr(gen, "model_id", None)
+                    # Controlled generation with 1 lower-temperature retry on incoherence
+                    for temp in (0.2, 0.05):
+                        gen = active_b.generate(
+                            prompt=f"Jawab ringkas dan akurat berdasarkan bukti berikut:\n{structured_ctx}\n\nPertanyaan: {query}\nJawaban:",
+                            context=structured_ctx,
+                            max_tokens=160,
+                            temperature=temp,
+                        )
+                        if gen.neural_used and gen.text and len(gen.text.strip()) >= 12:
+                            q_check = assess_generation_quality(gen.text, query)
+                            if q_check.usable and relevance_score(query, gen.text) >= 0.45:
+                                candidate_text = gen.text.strip()
+                                used_gnnm = True
+                                used_model_id = getattr(gen, "model_id", None)
+                                break
             except Exception:
                 used_gnnm = False
 
         if not candidate_text:
-            # Grounded extractive synthesis when tiny/absent neural backend cannot synthesize coherently
+            # Direct answer candidate extraction rather than raw paragraph concatenation
             parts: List[str] = []
             if fused.get("best_web_passage"):
-                parts.append(str(fused["best_web_passage"]).strip())
-            if fused.get("best_internal_passage") and (
-                not parts or fused["best_internal_passage"][:60] not in parts[0]
-            ):
-                parts.append(f"Konteks internal: {fused['best_internal_passage']}")
+                direct = _extract_direct_answer_sentence(query, str(fused["best_web_passage"]))
+                parts.append(direct)
+            if fused.get("best_internal_passage"):
+                direct_int = _extract_direct_answer_sentence(query, str(fused["best_internal_passage"]))
+                if not parts or direct_int[:50] not in parts[0]:
+                    parts.append(f"Konteks internal: {direct_int}")
             candidate_text = "\n\n".join(parts)
 
         if conflict_note:

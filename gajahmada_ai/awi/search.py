@@ -347,6 +347,10 @@ class AWISearchEngine:
             bonus += 0.12
         return round(overlap + bonus, 4)
 
+    _LIVE_PROVIDER_NAMES = frozenset({
+        "wikipedia_api", "duckduckgo", "live_data", "brave_search", "tavily", "searxng"
+    })
+
     def search(
         self,
         query: str,
@@ -359,7 +363,23 @@ class AWISearchEngine:
         providers_used: List[str] = []
         provider_errors: List[Dict[str, str]] = []
 
-        active_adapters = [a for a in self.adapters if a.is_configured()]
+        offline_mode = os.environ.get("GAJAHMADA_AWI_OFFLINE", "").strip() == "1"
+        active_adapters = [
+            a for a in self.adapters
+            if a.is_configured() and not (offline_mode and a.name in self._LIVE_PROVIDER_NAMES)
+        ]
+        if offline_mode and not active_adapters:
+            return {
+                "query": query,
+                "status": "OFFLINE_MODE",
+                "search_succeeded": False,
+                "providers_configured": [],
+                "providers_used": [],
+                "provider_errors": [{"provider": "offline_guard", "error": "GAJAHMADA_AWI_OFFLINE=1"}],
+                "results": [],
+                "result_count": 0,
+                "latency_ms": round((time.time() - t0) * 1000.0, 2),
+            }
         for adapter in active_adapters:
             self.rate_limiter.acquire(f"provider:{adapter.name}")
             last_err: Optional[str] = None

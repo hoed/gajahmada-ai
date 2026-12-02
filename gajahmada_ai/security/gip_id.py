@@ -40,6 +40,12 @@ class GIPIDRole(str, Enum):
     OBSERVER = "OBSERVER"
 
 
+class ProvisioningPolicy(str, Enum):
+    MANUAL = "MANUAL"
+    AUTOMATIC = "AUTOMATIC"
+    HYBRID = "HYBRID"
+
+
 GIPID_ROLE_CAPABILITIES: Dict[GIPIDRole, Set[str]] = {
     GIPIDRole.NETWORK_ADMIN: {
         "network:admin",
@@ -361,6 +367,27 @@ class GajahMadaIdentityRegistry:
             "expires_at": row["expires_at"],
         }
 
+    def logout_session(self, session_token: str) -> bool:
+        if not session_token:
+            return False
+        with self._tx() as conn:
+            cur = conn.execute("UPDATE gip_sessions SET revoked = 1 WHERE token = ?", (session_token,))
+            if cur.rowcount and cur.rowcount > 0:
+                self._audit(conn, node_id=None, wallet_address=None, action="SESSION_LOGOUT", detail={"revoked": True})
+                return True
+        return False
+
+    @staticmethod
+    def list_supported_wallets() -> List[Dict[str, Any]]:
+        return [
+            {"id": "metamask", "name": "MetaMask", "protocols": ["EIP-6963", "EIP-1193", "WalletConnect"], "platforms": ["desktop", "android", "ios"]},
+            {"id": "walletconnect", "name": "WalletConnect (Reown)", "protocols": ["WalletConnect-v2"], "platforms": ["desktop", "android", "ios"]},
+            {"id": "trust", "name": "Trust Wallet", "protocols": ["EIP-6963", "WalletConnect"], "platforms": ["desktop", "android", "ios"]},
+            {"id": "coinbase", "name": "Coinbase Wallet", "protocols": ["EIP-6963", "WalletConnect"], "platforms": ["desktop", "android", "ios"]},
+            {"id": "okx", "name": "OKX Wallet", "protocols": ["EIP-6963", "WalletConnect"], "platforms": ["desktop", "android", "ios"]},
+            {"id": "rabby", "name": "Rabby Wallet", "protocols": ["EIP-6963", "EIP-1193"], "platforms": ["desktop"]},
+        ]
+
     # ─── 2 & 3 & 4. Wallet-to-Node Binding, Multi-Node & Least-Privilege RBAC ──
     def register_node(
         self,
@@ -391,9 +418,12 @@ class GajahMadaIdentityRegistry:
         net_id = network_id or self.default_network_id
         signers = [to_checksum_address(s) for s in (multisig_signers or [owner_cs])]
         with self._tx() as conn:
-            existing = conn.execute("SELECT node_id FROM gip_nodes WHERE node_id = ?", (node_id,)).fetchone()
+            existing = conn.execute("SELECT * FROM gip_nodes WHERE node_id = ?", (node_id,)).fetchone()
             if existing is not None:
-                raise ValueError(f"Node '{node_id}' is already registered.")
+                if existing["owner_wallet_address"] == owner_cs and existing["node_public_key"] == node_public_key:
+                    # Idempotent registration for the same owner and Ed25519 public key
+                    return self.get_node(node_id) or {}
+                raise PermissionError(f"Node '{node_id}' is already registered to another identity or key.")
             conn.execute(
                 """
                 INSERT INTO gip_nodes (
@@ -592,10 +622,12 @@ class GajahMadaIdentityRegistry:
         descriptor: Any,
         checkpoint_dir: str,
         owner_approved: bool = False,
+        provisioning_policy: ProvisioningPolicy = ProvisioningPolicy.HYBRID,
     ) -> Dict[str, Any]:
         """
         Execute the 11-step GIP-ID -> DistributedModelRegistry provisioning workflow.
-        Authentication alone never triggers model download or execution without `owner_approved=True`.
+        Supports MANUAL, AUTOMATIC, and HYBRID (default) policies.
+        Authentication alone never triggers model download or execution without policy authorization.
         """
         # 1 & 2 & 3. Verify node identity, wallet ownership & authorization policy
         node = self.authorize_action(node_id, actor_wallet, "model:provision_plan")
@@ -606,13 +638,22 @@ class GajahMadaIdentityRegistry:
             gip_id=node_id,
         )
         # 4, 5, 6. Discover hardware, inspect manifest/readiness & generate plan
+        is_approved_release = getattr(descriptor, "readiness_status", "") in ("APPROVED", "PRODUCTION_READY")
+        effective_approved = bool(owner_approved)
+        if not effective_approved and not node["require_owner_approval"]:
+            if provisioning_policy == ProvisioningPolicy.AUTOMATIC:
+                effective_approved = True
+            elif provisioning_policy == ProvisioningPolicy.HYBRID and is_approved_release:
+                effective_approved = True
+
         plan = distributed_registry.create_installation_plan(
             descriptor,
             target_dir=checkpoint_dir,
-            owner_approved=owner_approved,
+            owner_approved=effective_approved,
         )
+        plan["provisioning_policy"] = provisioning_policy.value
         # 7. Require explicit owner approval before download/install/load
-        if node["require_owner_approval"] and not owner_approved:
+        if not effective_approved:
             raise PermissionError(
                 "OWNER_APPROVAL_REQUIRED: Wallet authentication alone cannot trigger model download or execution."
             )
@@ -629,7 +670,7 @@ class GajahMadaIdentityRegistry:
                 node_id=node_id,
                 wallet_address=actor_wallet,
                 action="MODEL_PROVISIONED" if res.get("loaded") else "MODEL_PROVISION_BLOCKED",
-                detail={"model_id": descriptor.model_id, "result": res},
+                detail={"model_id": descriptor.model_id, "policy": provisioning_policy.value, "result": res},
             )
         return {"node": node, "plan": plan, "provisioning_result": res}
 

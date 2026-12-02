@@ -49,21 +49,53 @@ document.addEventListener('DOMContentLoaded', () => {
   function getGipWallet() {
     try { return (window.sessionStorage.getItem('gm_gip_id_wallet') || '').trim(); } catch { return ''; }
   }
-  function updateGipWalletBtn() {
+  let activeWalletProvider = null;
+  let activeWalletChainId = null;
+
+  function updateGipWalletBtn(verifiedSession = null) {
     const btn = document.getElementById('btn-gip-wallet');
     const disc = document.getElementById('btn-gip-disconnect');
+    const copyBtn = document.getElementById('btn-gip-copy-addr');
     const st = document.getElementById('gip-modal-status');
-    const w = getGipWallet();
+    const w = verifiedSession ? verifiedSession.wallet_address : '';
+    const ch = verifiedSession ? verifiedSession.chain_id : activeWalletChainId;
     if (btn) {
-      btn.textContent = w ? `🦊 ${w.slice(0, 6)}..${w.slice(-4)} ✓` : '🦊 WALLET';
+      btn.textContent = w ? `🦊 ${w.slice(0, 6)}...${w.slice(-4)} ✓` : '🦊 WALLET';
       btn.style.borderColor = w ? '#4ade80' : '#38bdf8';
       btn.style.color = w ? '#bbf7d0' : '#bae6fd';
     }
     if (disc) disc.style.display = w ? 'inline-block' : 'none';
+    if (copyBtn) copyBtn.style.display = w ? 'inline-block' : 'none';
     if (st) {
       st.innerHTML = w
-        ? `Terhubung: <b style="color:#5eead4">${w}</b> (Off-chain SIWE · Zero gas fee)`
+        ? `Sesi Terverifikasi: <b style="color:#5eead4">${w.slice(0, 6)}...${w.slice(-4)}</b> · Chain #${ch || '?'} (Off-chain SIWE · Zero gas fee)`
         : 'Belum terhubung ke wallet. Menggunakan SIWE off-chain (tanpa gas fee &amp; tanpa seed phrase).';
+    }
+  }
+
+  async function verifyStoredWalletSession() {
+    const tok = getGipSession();
+    if (!tok) {
+      updateGipWalletBtn(null);
+      return null;
+    }
+    try {
+      const res = await fetch(`${API_URL}/api/v2/gip-id/session`, { headers: { 'X-GIP-ID-Session': tok } });
+      if (!res.ok) {
+        try {
+          window.sessionStorage.removeItem('gm_gip_id_session');
+          window.sessionStorage.removeItem('gm_gip_id_wallet');
+        } catch {}
+        updateGipWalletBtn(null);
+        return null;
+      }
+      const sess = await res.json();
+      activeWalletChainId = sess.chain_id;
+      updateGipWalletBtn(sess);
+      return sess;
+    } catch {
+      updateGipWalletBtn(null);
+      return null;
     }
   }
   async function loadGipNodesInModal() {
@@ -180,9 +212,19 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!vRes.ok) throw new Error(vData.detail || 'Verifikasi wallet gagal');
       window.sessionStorage.setItem('gm_gip_id_session', vData.session_token);
       window.sessionStorage.setItem('gm_gip_id_wallet', vData.wallet_address);
-      updateGipWalletBtn();
+      activeWalletProvider = provider;
+      activeWalletChainId = vData.chain_id;
+      if (typeof provider.on === 'function') {
+        provider.on('accountsChanged', () => { verifyStoredWalletSession(); });
+        provider.on('chainChanged', (newChainHex) => {
+          activeWalletChainId = parseInt(newChainHex, 16) || activeWalletChainId;
+          verifyStoredWalletSession();
+        });
+        provider.on('disconnect', () => { document.getElementById('btn-gip-disconnect')?.click(); });
+      }
+      updateGipWalletBtn(vData);
       loadGipNodesInModal();
-      if (typeof showHudToast === 'function') showHudToast(`🦊 ${walletName} terhubung (${vData.wallet_address.slice(0, 6)}..${vData.wallet_address.slice(-4)})`);
+      if (typeof showHudToast === 'function') showHudToast(`🦊 ${walletName} terhubung (${vData.wallet_address.slice(0, 6)}...${vData.wallet_address.slice(-4)})`);
     } catch (err) {
       if (st) st.textContent = `Error ${walletName}: ${err.message}`;
     }
@@ -218,29 +260,76 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  updateGipWalletBtn();
+  verifyStoredWalletSession();
   document.getElementById('btn-gip-wallet')?.addEventListener('click', () => {
     const m = document.getElementById('modal-gip-wallet');
     if (m) {
       m.classList.add('open');
       m.setAttribute('aria-hidden', 'false');
-      updateGipWalletBtn();
+      verifyStoredWalletSession();
       requestEip6963Wallets();
       setTimeout(renderDiscoveredWallets, 120);
       loadGipNodesInModal();
     }
   });
+  document.getElementById('btn-gip-copy-addr')?.addEventListener('click', async () => {
+    const w = getGipWallet();
+    if (!w) return;
+    try {
+      await navigator.clipboard.writeText(w);
+      if (typeof showHudToast === 'function') showHudToast(`📋 Alamat disalin: ${w.slice(0, 6)}...${w.slice(-4)}`);
+    } catch {}
+  });
   document.getElementById('btn-gip-scan-wallets')?.addEventListener('click', () => {
     requestEip6963Wallets();
     setTimeout(renderDiscoveredWallets, 120);
   });
-  document.getElementById('btn-gip-disconnect')?.addEventListener('click', () => {
+  document.getElementById('btn-gip-disconnect')?.addEventListener('click', async () => {
+    const tok = getGipSession();
+    if (tok) {
+      try { await fetch(`${API_URL}/api/v2/gip-id/logout`, { method: 'POST', headers: { 'X-GIP-ID-Session': tok } }); } catch {}
+    }
+    if (activeWalletProvider && typeof activeWalletProvider.disconnect === 'function') {
+      try { await activeWalletProvider.disconnect(); } catch {}
+    }
+    activeWalletProvider = null;
+    activeWalletChainId = null;
     try {
       window.sessionStorage.removeItem('gm_gip_id_session');
       window.sessionStorage.removeItem('gm_gip_id_wallet');
     } catch {}
-    updateGipWalletBtn();
+    updateGipWalletBtn(null);
     loadGipNodesInModal();
+  });
+  document.getElementById('btn-gip-walletconnect')?.addEventListener('click', async () => {
+    const st = document.getElementById('gip-modal-status');
+    try {
+      const cfg = await (await fetch(`${API_URL}/api/v2/gip-id/config`)).json();
+      if (!cfg.walletconnect_configured || !cfg.walletconnect_project_id) {
+        if (st) st.textContent = 'WalletConnect memerlukan GAJAHMADA_WALLETCONNECT_PROJECT_ID di environment server. Gunakan Browser Wallet atau Mobile App Deep Link di bawah.';
+        renderDiscoveredWallets();
+        return;
+      }
+      if (st) st.textContent = 'Menginisialisasi WalletConnect v2 (QR Pairing & Mobile Handoff)...';
+      const mod = await import('https://esm.sh/@walletconnect/ethereum-provider@2.17.3');
+      const EthereumProvider = mod.EthereumProvider || mod.default;
+      const wcProvider = await EthereumProvider.init({
+        projectId: cfg.walletconnect_project_id,
+        chains: [1],
+        optionalChains: cfg.supported_chains || [137, 8453, 42161, 10],
+        showQrModal: true,
+        metadata: {
+          name: 'GajahMada AI',
+          description: 'GIP-ID 1.1 Sovereign Node Authentication',
+          url: window.location.origin,
+          icons: [`${window.location.origin}/ui/logo.png`],
+        },
+      });
+      await wcProvider.connect();
+      await authenticateWithProvider(wcProvider, 'WalletConnect');
+    } catch (err) {
+      if (st) st.textContent = `WalletConnect dibatalkan/gagal: ${err.message}`;
+    }
   });
   document.getElementById('btn-gip-connect-metamask')?.addEventListener('click', async () => {
     requestEip6963Wallets();

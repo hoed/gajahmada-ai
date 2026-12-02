@@ -3,6 +3,7 @@ GajahMada AI — GIP-ID 1.0 Wallet Authentication & Multi-Node API Router (`/api
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 
@@ -32,8 +33,41 @@ def create_gip_id_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter
         return sess
 
     @router.get("/nonce")
+    @router.post("/nonce")
     def get_nonce(ttl_seconds: int = 300):
         return _reg().generate_nonce(ttl_seconds=ttl_seconds)
+
+    @router.get("/config")
+    def gip_id_config():
+        wc_pid = os.environ.get("GAJAHMADA_WALLETCONNECT_PROJECT_ID", "").strip()
+        return {
+            "gip_id_version": "1.1",
+            "siwe_standard": "EIP-4361",
+            "walletconnect_configured": bool(wc_pid),
+            "walletconnect_project_id": wc_pid or None,
+            "supported_chains": [1, 137, 8453, 42161, 10],
+            "gas_fee_required": False,
+        }
+
+    @router.get("/wallets")
+    def list_wallets():
+        return {"wallets": _reg().list_supported_wallets()}
+
+    @router.get("/session")
+    @router.post("/session")
+    def check_session(request: Request):
+        sess = _require_wallet_session(request)
+        return {"authenticated": True, **sess}
+
+    @router.post("/logout")
+    def logout(request: Request):
+        tok = request.headers.get("X-GIP-ID-Session", "").strip()
+        if not tok:
+            auth_hdr = request.headers.get("Authorization", "")
+            if auth_hdr.startswith("Bearer gip1-"):
+                tok = auth_hdr[7:].strip()
+        revoked = _reg().logout_session(tok)
+        return {"logged_out": True, "session_revoked": revoked}
 
     @router.post("/verify")
     def verify_wallet(payload: Dict[str, Any]):

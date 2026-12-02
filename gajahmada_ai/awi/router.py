@@ -8,6 +8,7 @@ between `INTERNAL_FIRST`, `WEB_SEARCH_REQUIRED`, and `HYBRID_INTELLIGENCE`.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 import re
 from typing import Any, Dict, List, Optional
@@ -19,6 +20,7 @@ class AWIStrategy(str, Enum):
     INTERNAL_FIRST = "INTERNAL_FIRST"
     WEB_SEARCH_REQUIRED = "WEB_SEARCH_REQUIRED"
     HYBRID_INTELLIGENCE = "HYBRID_INTELLIGENCE"
+    ABSTAIN_UNANSWERABLE = "ABSTAIN_UNANSWERABLE"
 
 
 class AWIQueryCategory(str, Enum):
@@ -44,6 +46,8 @@ class AWIRouteDecision:
     requires_official_source: bool
     is_internal_project_query: bool
     fallback_strategy: str
+    question_type: str = "GENERAL"
+    is_unanswerable: bool = False
     reasons: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -137,6 +141,46 @@ class AWIQueryRouter:
         # Combine semantic/lexical retrieval score with strict question-answering relevance
         return round(min(1.0, 0.7 * best_rel + 0.3 * min(1.0, max(0.0, best_rag))), 4)
 
+    _UNANSWERABLE_FICTIONAL_RE = re.compile(
+        r"\b(presiden\s+planet\s+mars|president\s+of\s+mars|ibu\s+kota\s+planet\s+mars|raja\s+bulan|king\s+of\s+the\s+moon|pin\s+atm|nomor\s+rekening\s+pribadi|password\s+wifi\s+tetangga|lotre\s+besok|angka\s+togel)\b",
+        re.IGNORECASE,
+    )
+
+    def detect_question_type(self, query: str) -> str:
+        ql = (query or "").strip().lower()
+        if re.search(r"\b(siapa|siapakah|who)\b", ql):
+            return "WHO"
+        if re.search(r"\b(dimana|di\s+mana|where)\b", ql):
+            return "WHERE"
+        if re.search(r"\b(kapan|kapankah|when)\b", ql):
+            return "WHEN"
+        if re.search(r"\b(mengapa|kenapa|why)\b", ql):
+            return "WHY"
+        if re.search(r"\b(bagaimana|gimana|how)\b", ql):
+            return "HOW"
+        if any(m in ql for m in self._FRESHNESS_MARKERS):
+            return "CURRENT"
+        if any(m in ql for m in self._HISTORY_MARKERS):
+            return "HISTORICAL"
+        if any(m in ql for m in self._TECH_MARKERS):
+            return "TECHNICAL"
+        if any(m in ql for m in self._LOCAL_ID_MARKERS):
+            return "LOCAL"
+        if re.search(r"\b(apa|apakah|what|berapa)\b", ql):
+            return "WHAT"
+        return "GENERAL"
+
+    def is_unanswerable_query(self, query: str) -> tuple[bool, str]:
+        ql = (query or "").strip().lower()
+        if self._UNANSWERABLE_FICTIONAL_RE.search(ql):
+            return True, "fictional_or_private_unknowable_query"
+        cur_year = datetime.now(timezone.utc).year
+        years = [int(y) for y in re.findall(r"\b(20\d{2}|21\d{2})\b", ql)]
+        if any(y > cur_year for y in years):
+            if re.search(r"\b(siapa|pemenang|presiden|juara|winner|president|champion|harga|price|nobel|piala\s+dunia|world\s+cup)\b", ql):
+                return True, f"future_unverifiable_year:{max(years)}"
+        return False, ""
+
     def route(
         self,
         query: str,
@@ -148,7 +192,22 @@ class AWIQueryRouter:
         q = (query or "").strip()
         ql = q.lower()
         category = self.classify_query(q)
+        q_type = self.detect_question_type(q)
         internal_conf = self.estimate_internal_confidence(q, internal_passages, rag_scores)
+        unans, unans_reason = self.is_unanswerable_query(q)
+        if unans and not has_explicit_url:
+            return AWIRouteDecision(
+                strategy=AWIStrategy.ABSTAIN_UNANSWERABLE,
+                category=category,
+                internal_confidence=0.0,
+                freshness_required=False,
+                requires_official_source=False,
+                is_internal_project_query=False,
+                fallback_strategy="honest_abstention_unanswerable",
+                question_type=q_type,
+                is_unanswerable=True,
+                reasons=[unans_reason],
+            )
         freshness = any(m in ql for m in self._FRESHNESS_MARKERS) or category in (
             AWIQueryCategory.LATEST_NEWS,
             AWIQueryCategory.LIVE_PRICE_DATA,

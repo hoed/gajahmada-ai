@@ -156,8 +156,17 @@ class AWISourceValidator:
         else:
             evidence_status = "SINGLE_SOURCE_CLAIM"
 
+        verification_axes = {
+            "identity_verified": False,
+            "signature_verified": False,
+            "data_integrity_verified": all(bool(s.content_hash) for s in accepted) if accepted else False,
+            "source_validated": bool(accepted),
+            "fact_corroborated": evidence_status == "VERIFIED_FACT",
+        }
+
         return {
             "evidence_status": evidence_status,
+            "verification_axes": verification_axes,
             "conflict_note": conflict_note,
             "accepted_sources": [s.to_dict() for s in accepted],
             "rejected_count": len(validated) - len(accepted),
