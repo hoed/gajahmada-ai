@@ -102,48 +102,152 @@ gajahmada/
 
 ---
 
-## Quick Start
+## Complete Installation & Operations Guide
 
-### 1. Local Control Plane (No GPU Required)
+### 1. Download & Environment Setup
+
+**Prerequisites:** Python `3.12+` (recommended), `git`, and optionally `uv` or `docker` for local PyTorch/GPU nodes.
 
 ```bash
+# 1. Clone repository
 git clone https://github.com/hoed/gajahmada-ai.git
 cd gajahmada-ai
 
+# 2. Create environment configuration (optional — edit only the keys you need)
+cp .env.example .env
+
+# 3. Create virtual environment & install core dependencies (<50 MB, CPU-only)
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
-
-./run.sh                         # Starts FastAPI on http://localhost:8000
 ```
 
-On first start, a random 256-bit admin API key is generated at `knowledge_store/admin_api.key` (`0600`). Pass `-H "X-API-Key: <key>"` or enter it via **`🔑 AUTH`** in the web UI (`sessionStorage` only) to access operator and admin endpoints.
+### 2. Run Control Plane & Authenticate (`🔑 AUTH` & `🦊 WALLET`)
 
-### 2. Optional Local PyTorch (`GNNM`) & Standalone Native Inference Node
+```bash
+./run.sh                         # Starts FastAPI on http://localhost:8000
+# Or directly with Uvicorn:
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
 
+- Open **`http://localhost:8000/`** (Home Command Interface), **`/dashboard`** (Full 8-Panel Cyberdeck), **`/chat`**, **`/brain`** (Observatory), or **`/settings`**.
+- **Admin API Key:** On first start, a 256-bit key is generated at `knowledge_store/admin_api.key` (`0600`). Pass `-H "X-API-Key: <key>"` or enter it via **`🔑 AUTH`** in the UI (`sessionStorage` only).
+- **Crypto Wallet Auth (GIP-ID 1.1):** Click **`🦊 WALLET`** in the top bar (or `/settings`) to connect via MetaMask / EIP-6963 browser extensions or WalletConnect v2 (set `GAJAHMADA_WALLETCONNECT_PROJECT_ID` in `.env` for QR pairing & mobile app handoff). Authentication uses off-chain SIWE (`EIP-4361`) with **zero gas fees** and **no seed phrase**.
+
+---
+
+### 3. Node Connection (P2P Mesh, GIP-ID Binding & Remote Inference Gateway)
+
+#### A. Connect Peer Nodes (GIP/2.0 HTTPS Mesh)
+```bash
+export ADMIN_KEY="$(cat knowledge_store/admin_api.key)"
+
+# Register a remote peer node (SSRF-validated)
+curl -X POST http://localhost:8000/api/v2/nodes/register \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $ADMIN_KEY" \
+  -d '{"node_id":"peer-node-02","endpoint":"https://peer2.example.com","role":"peer"}'
+
+# Check connected peers & node identity
+curl http://localhost:8000/node/info
+curl http://localhost:8000/node/peers
+```
+
+#### B. Bind Node Identity to Your Wallet (GIP-ID 1.1 Multi-Node)
+1. Click **`🦊 WALLET`** → connect MetaMask / WalletConnect → complete SIWE signature.
+2. In the **GIP-ID Modal**, enter your `node_id` (e.g. `node-a1`), your node's independent **Ed25519 public key** (from `GET /node/info`), choose a least-privilege role (`NODE_OWNER`, `NODE_OPERATOR`, `VALIDATOR`, `CONTRIBUTOR`, `OBSERVER`), and click **`+ REGISTER NODE`**.
+3. One wallet can own and manage multiple independent nodes (including key rotation and revocation).
+
+#### C. Connect Local GPU/CPU Node to Vercel Control Plane
+```bash
+export GAJAHMADA_INFERENCE_KEY="$(openssl rand -base64 32)"
+.venv312/bin/python scripts/run_bumblecore_inference_server.py --host 127.0.0.1 --port 8090
+
+# Expose securely over HTTPS via Cloudflare Tunnel:
+./deploy/cloudflare/start_inference_tunnel.sh
+```
+Set `GAJAHMADA_INFERENCE_URL` (tunnel HTTPS URL) and `GAJAHMADA_INFERENCE_KEY` in Vercel Environment Variables so `gajahmada.vercel.app` routes native generation to your node.
+
+---
+
+### 4. Install Models & Manage Agents
+
+#### A. Install Optional PyTorch / FAISS / Safetensors Runtime
 ```bash
 uv venv --python 3.12 .venv312
 uv pip install --python .venv312/bin/python -r requirements.txt
 uv pip install --python .venv312/bin/python torch --index-url https://download.pytorch.org/whl/cpu
 uv pip install --python .venv312/bin/python faiss-cpu safetensors
+```
 
-# Train a small local CPU reference checkpoint (~15 seconds smoke run):
+#### B. Install & Activate Models in Command Interface
+- **Local GNNM Checkpoints:** Place verified checkpoint folders (`model.pt` or `model.safetensors` + `config.json` + `tokenizer.json`) inside `./models/` (e.g., `./models/gnnm-01-tiny/`, `./models/gnnm-01-12m/`), or download from Hugging Face (`Hoedhud/GNNM_bumblecore_300m`).
+- **Optional Local GGUF Models:** Place `.gguf` files in `./models/` (requires `pip install llama-cpp-python` on local hosts).
+- **Verify & Select:** Call `GET /ai/models` or choose directly from the **Model Selector dropdown** in Command Interface (Home, Dashboard, Dialog, and `/chat`). Every selectable model (`auto`, `symbolic-rules`, GNNM checkpoints, gateway) has **AWI** enabled automatically.
+- **Distributed Model Discovery & Provisioning:** Advertise/discover signed checkpoints via `POST /api/v2/platform/models/distributed/{advertise,discover}` (provisioning requires explicit owner approval under `HYBRID` / `MANUAL` policy).
+
+#### C. Inspect & Run Autonomous Agents (`Planner`, `Researcher`, `Analyst`, `Verifier`)
+```bash
+# List available cognitive agents and scheduled tasks
+curl -H "X-API-Key: $ADMIN_KEY" http://localhost:8000/api/v2/agents/status
+
+# Run a multi-agent task through the cognitive pipeline
+curl -X POST http://localhost:8000/api/v2/agents/run \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $ADMIN_KEY" \
+  -d '{"objective":"Analisis ringkas perkembangan AI open-source Indonesia"}'
+```
+
+---
+
+### 5. Training Models (`GNNM-01-Tiny`, GKDS & `BumbleCore-300M`)
+
+```bash
+# 1. Quick CPU smoke training (~15 seconds)
 .venv312/bin/python scripts/train_gnnm.py --preset GNNM-01-Tiny --steps 80 --sft-steps 40
 
-# Or train with a local .txt / .md / .jsonl corpus directory (e.g., Markdown RAG corpus):
+# 2. Train GNNM-01-Tiny on a local corpus directory (.txt / .md / .jsonl)
 .venv312/bin/python scripts/train_gnnm.py \
   --preset GNNM-01-Tiny --corpus-dir datasets/hf_knowledge_base_md_for_rag_1 \
   --vocab-size 1024 --seq-len 128 --steps 600 --sft-steps 80 --batch-size 16 \
   --output ./models/gnnm-01-tiny
 
-# Run the authenticated BumbleCore Native Inference API locally (or expose to Vercel via Cloudflare Tunnel):
-export GAJAHMADA_INFERENCE_KEY="$(openssl rand -base64 32)"
-.venv312/bin/python scripts/run_bumblecore_inference_server.py --host 127.0.0.1 --port 8090
-# Or: ./deploy/cloudflare/start_inference_tunnel.sh
+# 3. Run full GKDS-governed split-before-tokenizer training & benchmark pipeline
+.venv312/bin/python scripts/run_gnnm_28_pipeline.py
+
+# 4. External CUDA GPU training for BumbleCore-300M (303.35M params)
+bash scripts/train_bumblecore_300m_gpu.sh
 ```
 
-For `GNNM-BumbleCore-300M` (`303.35M` params) dataset curation, external GPU pretraining, SFT, and Hugging Face export, see [docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) and [notebooks/train_bumblecore_300m_colab.ipynb](notebooks/train_bumblecore_300m_colab.ipynb).
+For Google Colab GPU training & Hugging Face export, see [notebooks/train_bumblecore_300m_colab.ipynb](notebooks/train_bumblecore_300m_colab.ipynb) and [docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md).
+
+---
+
+### 6. Knowledge Ingestion, RAG & AWI Web Intelligence
+
+- **Via Command Interface UI:**
+  - Use **`+ RAG`** modal or slash commands: `/ingest <teks pengetahuan>`, `/search <kueri>`, `/crawl <topik>`.
+  - Ask any real-time or open-domain question directly; **AWI** automatically routes between `INTERNAL_FIRST`, `WEB_SEARCH_REQUIRED`, and `HYBRID_INTELLIGENCE` and displays expandable source cards.
+- **Via REST API:**
+```bash
+# Ingest verified text into 384-d RAG & Hybrid Knowledge store
+curl -X POST http://localhost:8000/api/v2/knowledge/ingest \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $ADMIN_KEY" \
+  -d '{"title":"Dokumentasi Internal","content":"GajahMada AI menggunakan arsitektur GNNM dan GKDS.","visibility_policy":"COLLECTIVE"}'
+
+# Hybrid search (BM25 + Vector + Knowledge Graph)
+curl -X POST http://localhost:8000/api/v2/knowledge/hybrid-search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"arsitektur GNNM GKDS","top_k":5}'
+
+# Direct AWI web search & source verification
+curl -X POST http://localhost:8000/api/v2/awi/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"Siapa presiden Rusia saat ini?","max_results":4}'
+```
+- **Optional Persistent Cloud Storage (Supabase):** Run [`supabase/schema.sql`](supabase/schema.sql) and [`gajahmada_ai/storage/migrations/002_gip_id_sessions.sql`](gajahmada_ai/storage/migrations/002_gip_id_sessions.sql) in Supabase SQL Editor, then configure `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `.env`.
 
 ---
 
