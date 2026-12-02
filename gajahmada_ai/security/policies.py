@@ -29,6 +29,7 @@ class GovernancePolicy:
             "evidence_verify",
             "contradiction_check",
             "knowledge_graph_query",
+            "awi_web_search",
             "system_diagnostics",
         }
     )

@@ -237,3 +237,62 @@ def test_all_command_interface_models_have_awi_enabled(monkeypatch):
         assert d["search_performed"] is True
         assert d["awi_diagnostics"]["awi_enabled"] is True
         assert d["awi_diagnostics"]["selected_model"] in (model_id, "auto")
+
+
+def test_awi_status_includes_wikidata_and_optional_providers():
+    orch = AWIOrchestrator()
+    st = orch.status()
+    assert "wikidata_api" in st["configured_search_providers"]
+    assert "optional_api_providers" in st
+    assert set(st["optional_api_providers"].keys()) == {"brave_search", "tavily", "searxng"}
+    for v in st["optional_api_providers"].values():
+        assert isinstance(v, bool)
+
+
+def test_researcher_agent_uses_awi_on_memory_gap():
+    from gajahmada_ai.agents.base import AgentTask
+    from gajahmada_ai.agents.scheduler import AutonomousTaskScheduler
+
+    class _EmptyKG:
+        def query_entity(self, entity: str):
+            return []
+
+    class _EmptyMemory:
+        knowledge_graph = _EmptyKG()
+
+        def retrieve(self, query: str, top_k: int = 5):
+            return []
+
+    transport = _make_html_transport({
+        "https://en.wikipedia.org/wiki/Majapahit": (
+            200,
+            {"content-type": "text/html"},
+            "<html><head><title>Majapahit</title></head><body><p>Majapahit adalah kerajaan maritim besar di Nusantara yang berpusat di Jawa Timur.</p></body></html>",
+        ),
+    })
+    stub_orch = AWIOrchestrator(
+        search_engine=AWISearchEngine(
+            adapters=[
+                _StubProvider(
+                    lambda q: [
+                        SearchResult(
+                            title="Majapahit",
+                            url="https://en.wikipedia.org/wiki/Majapahit",
+                            snippet="Majapahit adalah kerajaan maritim besar di Nusantara yang berpusat di Jawa Timur.",
+                            provider="stub",
+                        )
+                    ]
+                )
+            ]
+        ),
+        crawler=AWIWebCrawler(transport=transport, resolve_dns=False),
+    )
+
+    scheduler = AutonomousTaskScheduler(memory_manager=_EmptyMemory(), cognitive_pipeline=None)
+    scheduler.awi_orchestrator = stub_orch
+    task = AgentTask(objective="Siapa pendiri dan di mana pusat Kerajaan Majapahit?")
+    step = scheduler.researcher.execute_step(task, {})
+    assert step["awi_web_used"] is True
+    assert step["records_retrieved"] >= 1
+    assert step["missing_evidence"] is False
+    assert any("Majapahit" in str(f.get("content", "")) for f in task.findings)

@@ -18,9 +18,9 @@ class ResearcherAgent(BaseAgent):
             AgentCapability(
                 agent_id="agent.researcher",
                 role="Memory & Evidence Investigator",
-                allowed_tools={"memory_search", "knowledge_graph_query"},
-                permissions={"memory:read", "knowledge:query"},
-                description="Retrieves semantic, episodic, and collective memory records with provenance.",
+                allowed_tools={"memory_search", "knowledge_graph_query", "awi_web_search"},
+                permissions={"memory:read", "knowledge:query", "awi:search"},
+                description="Retrieves semantic, episodic, collective memory and AWI web evidence with provenance.",
             )
         )
         self.sandbox = sandbox
@@ -36,6 +36,17 @@ class ResearcherAgent(BaseAgent):
             human_approved=task.human_approved,
         )
         records: List[Dict[str, Any]] = res.get("result", []) if res.get("status") == "COMPLETED" else []
+        awi_used = False
+        if not records and self.can_use_tool("awi_web_search") and "awi_web_search" in getattr(self.sandbox, "_tools", {}):
+            awi_res = self.sandbox.execute_tool(
+                tool_name="awi_web_search",
+                arguments={"query": task.objective},
+                agent_id=self.capability.agent_id,
+                human_approved=task.human_approved,
+            )
+            if awi_res.get("status") == "COMPLETED" and isinstance(awi_res.get("result"), list) and awi_res["result"]:
+                records = awi_res["result"]
+                awi_used = True
         task.findings = records
 
         for sub in task.subtasks:
@@ -46,5 +57,6 @@ class ResearcherAgent(BaseAgent):
         return {
             "agent": self.capability.agent_id,
             "records_retrieved": len(records),
+            "awi_web_used": awi_used,
             "missing_evidence": len(records) == 0,
         }

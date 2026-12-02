@@ -477,6 +477,8 @@ def ensure_initialized():
                 )
             except Exception:
                 pass
+    if agent_scheduler is not None and awi_orchestrator is not None:
+        agent_scheduler.awi_orchestrator = awi_orchestrator
 
     if training_pipeline is None:
         training_pipeline = KnowledgeToModelPipeline(

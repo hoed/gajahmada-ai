@@ -75,6 +75,29 @@ class AutonomousTaskScheduler:
                 "summary": res.summary,
             },
         )
+        self.sandbox.register_tool(
+            "awi_web_search",
+            self._run_awi_web_search_tool,
+        )
+
+    def _run_awi_web_search_tool(self, args: Dict[str, Any]) -> List[Dict[str, Any]]:
+        from gajahmada_ai.awi.orchestrator import AWIOrchestrator
+
+        awi = getattr(self, "awi_orchestrator", None) or AWIOrchestrator()
+        out = awi.answer_query(
+            str(args.get("query", "")),
+            force_web=bool(args.get("force_web", True)),
+        )
+        return [
+            {
+                "id": f"awi-{i}",
+                "content": f"{s.get('title', '')}: {s.get('excerpt', '')}".strip(": "),
+                "source": s.get("canonical_url") or s.get("source_url", "awi_web"),
+                "verification_status": s.get("verification_status", "UNVERIFIED"),
+                "source_type": s.get("source_type", "Unknown"),
+            }
+            for i, s in enumerate(out.get("sources") or [])
+        ]
 
     def submit_objective(
         self,

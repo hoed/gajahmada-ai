@@ -108,6 +108,48 @@ class WikipediaSearchAdapter(SearchProviderAdapter):
         return results[:max_results]
 
 
+class WikidataSearchAdapter(SearchProviderAdapter):
+    """Structured Wikidata Entity Search API (zero API key required)."""
+
+    name = "wikidata_api"
+
+    def search(self, query: str, max_results: int = 3, timeout: float = 6.0) -> List[SearchResult]:
+        from gajahmada_ai.knowledge.open_knowledge import clean_search_topic
+
+        topic = clean_search_topic(query) or query.strip()
+        results: List[SearchResult] = []
+        headers = {"User-Agent": "GajahMadaAWI/2.8 (+https://github.com/hoed/gajahmada-ai)"}
+        with httpx.Client(timeout=timeout, headers=headers) as client:
+            for lang in ("id", "en"):
+                resp = client.get(
+                    "https://www.wikidata.org/w/api.php",
+                    params={
+                        "action": "wbsearchentities",
+                        "search": topic,
+                        "language": lang,
+                        "format": "json",
+                        "limit": min(max_results, 2),
+                    },
+                )
+                if resp.status_code != 200:
+                    continue
+                for item in (resp.json().get("search") or [])[:2]:
+                    label = str(item.get("label") or "").strip()
+                    desc = str(item.get("description") or "").strip()
+                    qid = str(item.get("id") or "").strip()
+                    if not label or not desc:
+                        continue
+                    results.append(
+                        SearchResult(
+                            title=f"{label} (Wikidata {qid})",
+                            url=f"https://www.wikidata.org/wiki/{qid}",
+                            snippet=sanitize_web_text(f"{label}: {desc}"),
+                            provider=self.name,
+                        )
+                    )
+        return results[:max_results]
+
+
 class LiveDataSearchAdapter(SearchProviderAdapter):
     """Lightweight real-time adapter for crypto prices (CoinGecko) and weather (Open-Meteo)."""
 
@@ -325,6 +367,7 @@ class AWISearchEngine:
             TavilySearchAdapter(),
             SearXNGSearchAdapter(),
             WikipediaSearchAdapter(),
+            WikidataSearchAdapter(),
             DuckDuckGoSearchAdapter(),
         ]
         self.timeout = timeout
@@ -348,7 +391,7 @@ class AWISearchEngine:
         return round(overlap + bonus, 4)
 
     _LIVE_PROVIDER_NAMES = frozenset({
-        "wikipedia_api", "duckduckgo", "live_data", "brave_search", "tavily", "searxng"
+        "wikipedia_api", "wikidata_api", "duckduckgo", "live_data", "brave_search", "tavily", "searxng"
     })
 
     def search(

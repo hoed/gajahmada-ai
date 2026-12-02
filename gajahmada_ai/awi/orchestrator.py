@@ -48,10 +48,16 @@ class AWIOrchestrator:
         self._recent_sources: List[Dict[str, Any]] = []
 
     def status(self) -> Dict[str, Any]:
+        configured = self.search_engine.configured_providers()
         return {
             "module": "GajahMada Automatic Web Intelligence (AWI)",
             "active": True,
-            "configured_search_providers": self.search_engine.configured_providers(),
+            "configured_search_providers": configured,
+            "optional_api_providers": {
+                "brave_search": "brave_search" in configured,
+                "tavily": "tavily" in configured,
+                "searxng": "searxng" in configured,
+            },
             "recent_sources_count": len(self._recent_sources),
             "cache_ttl_seconds": self.temp_store.ttl_seconds,
             "security": {
