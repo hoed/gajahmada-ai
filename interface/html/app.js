@@ -2418,7 +2418,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.modal-close').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(document.getElementById(btn.dataset.close)));
   });
-  [elModalRag, elModalPeer, elModalChain].forEach((m) => {
+  [elModalRag, elModalPeer, elModalChain, document.getElementById('modal-gip-wallet')].forEach((m) => {
     m?.addEventListener('click', (e) => { if (e.target === m) closeModal(m); });
   });
 
