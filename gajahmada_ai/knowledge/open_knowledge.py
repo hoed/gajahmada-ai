@@ -843,6 +843,10 @@ def crawl_internet_knowledge(query: str) -> Optional[Dict[str, Any]]:
     2. Queries Wikipedia (ID & EN) for encyclopedic summaries ONLY when the article matches the user's question intent.
     3. Queries DuckDuckGo Instant Answer API for open internet results.
     """
+    import os
+
+    if os.environ.get("GAJAHMADA_AWI_OFFLINE", "").strip() == "1":
+        return None
     # 1. Weather & Temperature Intent Resolver (never return generic city history for temperature questions!)
     weather_res = resolve_weather_query(query)
     if weather_res:

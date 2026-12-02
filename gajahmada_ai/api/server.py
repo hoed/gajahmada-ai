@@ -1028,6 +1028,7 @@ async def ai_chat(req: ChatRequest, request: Request):
 
             already_answered_well = (
                 not insufficient_internal
+                and not extra_sources
                 and bool(response)
                 and _awi_rel_score(query_text, response) >= 0.65
                 and route_dec.category.value not in ("live_price_data", "latest_news")

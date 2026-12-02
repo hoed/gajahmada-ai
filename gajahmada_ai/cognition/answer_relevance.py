@@ -118,10 +118,21 @@ def _term_present(term: FocusTerm, text_lower: str, text_tokens: Sequence[str]) 
         return bool(re.search(r"\d", text_lower))
     if term.kind == "current":
         return term.term in text_lower or any(h in text_lower for h in _CURRENT_ANSWER_HINTS)
-    if term.term in text_lower:
-        return True
+    if " " in term.term:
+        if term.term in text_lower:
+            return True
+    else:
+        if re.search(rf"\b{re.escape(term.term)}\b", text_lower):
+            return True
     # partial/compound match, e.g. question "blockchain" vs answer token "chain"
-    return any(len(t) >= 5 and (t in term.term or term.term in t) and min(len(t), len(term.term)) >= 5 for t in text_tokens)
+    # Avoid false adjective/system suffix matches like "presiden" matching "presidensial"
+    return any(
+        len(t) >= 5
+        and not t.endswith(("sial", "tial", "ism", "isme"))
+        and (t in term.term or term.term in t)
+        and min(len(t), len(term.term)) >= 5
+        for t in text_tokens
+    )
 
 
 def relevance_score(question: str, answer: str, context_title: str = "") -> float:
