@@ -1,16 +1,20 @@
 """
 GajahMada AI — BumbleCore-12M-GK-v1.1 Gateway for FREE Hugging Face Spaces
-(works natively on both Gradio ZeroGPU and Gradio CPU Basic).
+(works on both Gradio CPU Basic and Gradio ZeroGPU).
 
-Uses `demo.launch(prevent_thread_lock=True)` so Hugging Face's ZeroGPU proxy
-handles port binding without conflicts, then attaches the authenticated
-BumbleCore Native Inference ASGI app for `/health` and `/v1/*`.
+Disables Gradio SSR Node proxy (`ssr_mode=False`) so `/health` and `/v1/*`
+are served directly by Python FastAPI without Node proxy interception.
 """
 from __future__ import annotations
 
 import importlib
 import os
 import threading
+
+try:
+    import spaces  # type: ignore
+except Exception:
+    spaces = None
 
 from gajahmada_ai.inference_server.app import InferenceServiceConfig, create_inference_app
 
@@ -23,17 +27,32 @@ cfg = InferenceServiceConfig.from_env()
 bumblecore_app = create_inference_app(config=cfg)
 
 gr = importlib.import_module("gradio")
+
+
+def _status_check() -> str:
+    return f"OK — model={cfg.hf_model_repo}"
+
+
+if spaces is not None:
+    _status_check = spaces.GPU(_status_check)
+
 with gr.Blocks(title="GajahMada BumbleCore-12M Gateway") as demo:
     gr.Markdown(
         "# GajahMada AI — BumbleCore-12M-GK-v1.1 Inference Gateway\n"
         f"- **Model Repo:** `{cfg.hf_model_repo}`\n"
         "- **Health Check:** `/health`\n"
         "- **API Endpoints:** `/v1/models`, `/v1/generate`, `/v1/chat/completions` "
-        "(diproteksi `GAJAHMADA_INFERENCE_KEY`)\n"
-        "- **Vercel Integration:** Set `GAJAHMADA_INFERENCE_URL` dan `GAJAHMADA_INFERENCE_KEY` di Vercel."
+        "(diproteksi `GAJAHMADA_INFERENCE_KEY`)"
     )
+    out = gr.Textbox(label="Gateway Status", value=f"Ready ({cfg.hf_model_repo})")
+    gr.Button("Check Status").click(fn=_status_check, outputs=out)
 
-demo.launch(prevent_thread_lock=True)
+demo.launch(
+    server_name="0.0.0.0",
+    server_port=int(os.environ.get("GRADIO_SERVER_PORT", "7860")),
+    ssr_mode=False,
+    prevent_thread_lock=True,
+)
 
 if getattr(demo, "app", None) is not None:
     _gradio_stack = demo.app.middleware_stack or demo.app.build_middleware_stack()
@@ -46,5 +65,6 @@ if getattr(demo, "app", None) is not None:
         return await _gradio_stack(scope, receive, send)
 
     demo.app.middleware_stack = _bumblecore_dispatch
+    print("BumbleCore-12M Gateway ASGI dispatch attached (ssr_mode=False)", flush=True)
 
 threading.Event().wait()
