@@ -11,7 +11,7 @@ app_file: app.py
 
 Vercel Serverless (`VERCEL=1`) memiliki batas bundle **50 MB (zipped) / 250 MB (unzipped)** sehingga tidak dapat memuat `torch` + bobot `BumbleCore-12M` secara langsung di dalam Lambda.
 
-Arsitektur resmi GajahMada AI menghubungkan **Vercel Control Plane** ke **BumbleCore Inference Gateway** yang berjalan di **Hugging Face Spaces (Gradio SDK · CPU Basic — 100% GRATIS, 2 vCPU, 16 GB RAM)** dan memuat otomatis checkpoint [`Hoedhud/GNNM_bumblecore_12m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m).
+Arsitektur resmi GajahMada AI menghubungkan **Vercel Control Plane** ke **BumbleCore Inference Gateway** yang berjalan di **Hugging Face Spaces (Gradio SDK · ZeroGPU Free / CPU Basic Free)** dengan `ssr_mode=False` ASGI dispatch dan memuat otomatis checkpoint [`Hoedhud/GNNM_bumblecore_12m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m) (`Apache-2.0`).
 
 ## Langkah Deploy Gratis (2 Menit)
 

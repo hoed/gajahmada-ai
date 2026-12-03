@@ -175,6 +175,34 @@ class ModelRouter:
                 maybe_reconnect()
                 gw_health = self.gateway_backend.health()
         gw_active = bool(gw_health.get("neural_inference_active"))
+        remote_model_id = str(
+            gw_health.get("model_id")
+            or getattr(self.gateway_backend.metadata, "model_id", "")
+            or ""
+        ).strip()
+
+        def _canonical_model_label(raw_id: str, *, is_remote: bool = False) -> str:
+            key = (raw_id or "").strip().lower()
+            mapping = {
+                "gnnm-01-tiny": "GNNM-Tiny-01 (984K)",
+                "gnnm-tiny-01": "GNNM-Tiny-01 (984K)",
+                "gnnm-tiny-01-gk-v1.0": "GNNM-Tiny-01-GK-v1.0-20M (984K)",
+                "gnnm-01-12m": "BumbleCore-12M-GK-v1.1 (11.24M)" if is_remote else "GNNM-BumbleCore-12M (11.24M)",
+                "bumblecore-12m": "BumbleCore-12M-GK-v1.1 (11.24M)" if is_remote else "GNNM-BumbleCore-12M (11.24M)",
+                "bumblecore-12m-gk-v1.1": "BumbleCore-12M-GK-v1.1 (11.24M)",
+                "gnnm-bumblecore-12m": "BumbleCore-12M-GK-v1.1 (11.24M)" if is_remote else "GNNM-BumbleCore-12M (11.24M)",
+                "bumblecore-300m": "GNNM-BumbleCore-300M (303M)",
+                "bumblecore-300m-card-sync": "GNNM-BumbleCore-300M (303M)",
+                "bumblecore-300m-export": "GNNM-BumbleCore-300M (303M)",
+                "gnnm-bumblecore-300m": "GNNM-BumbleCore-300M (303M)",
+            }
+            return mapping.get(key, raw_id.upper() if raw_id else "BumbleCore Gateway")
+
+        gw_label = (
+            f"{_canonical_model_label(remote_model_id, is_remote=True)} · Remote Gateway"
+            if (gw_active and remote_model_id)
+            else "BumbleCore Gateway (Remote)"
+        )
 
         models: List[Dict[str, Any]] = [
             {
@@ -197,12 +225,17 @@ class ModelRouter:
             },
             {
                 "id": "bumblecore-gateway",
-                "label": "BumbleCore Gateway (Remote)",
+                "label": gw_label,
                 "family": "BUMBLECORE",
                 "backend": "bumblecore-gateway",
+                "remote_model_id": remote_model_id or None,
                 "available": gw_active,
                 "status": "ACTIVE" if gw_active else "UNAVAILABLE",
-                "description": "Node inferensi neural jarak jauh via GAJAHMADA_INFERENCE_URL",
+                "description": (
+                    f"Model aktif: {_canonical_model_label(remote_model_id, is_remote=True)} via Remote Gateway"
+                    if (gw_active and remote_model_id)
+                    else "Node inferensi neural jarak jauh via GAJAHMADA_INFERENCE_URL"
+                ),
                 "reason": None if gw_active else "GAJAHMADA_INFERENCE_URL belum terhubung",
             },
         ]
@@ -217,12 +250,12 @@ class ModelRouter:
                 )
                 models.append({
                     "id": mid,
-                    "label": f"{mid.upper()} (Native PyTorch)",
+                    "label": f"{_canonical_model_label(mid)} (Native PyTorch)",
                     "family": "GNNM",
                     "backend": "gajahmada-native",
                     "available": avail,
                     "status": "READY" if avail else "UNAVAILABLE",
-                    "description": "Checkpoint GNNM PyTorch lokal",
+                    "description": f"Checkpoint lokal {_canonical_model_label(mid)}",
                     "reason": reason,
                 })
             elif info["kind"] == "gguf":

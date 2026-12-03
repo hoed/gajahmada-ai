@@ -648,7 +648,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('learn-versions-grid').innerHTML += `
           <div class="insp-card" style="border-color:rgba(0,229,255,0.35)">
             <div style="display:flex;justify-content:space-between;margin-bottom:5px">
-              <b style="color:var(--cyan)">BumbleCore 300M (Release ${esc(bc.release)})</b>
+              <b style="color:var(--cyan)">GNNM-BumbleCore-300M (Release ${esc(bc.release)})</b>
               ${badge(bc.lifecycle_stage)}
             </div>
             <div class="insp-kv"><span class="insp-k">Pretraining Status</span><span class="insp-v">${esc(bc.pretraining_status)}</span></div>
