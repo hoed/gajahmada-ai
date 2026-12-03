@@ -1,0 +1,107 @@
+{
+  "corpus_name": "GNNM General Knowledge Corpus",
+  "dataset_version": "1.1",
+  "preprocessing_version": "1.1.0",
+  "build_timestamp_utc": "2026-12-03T17:14:34Z",
+  "build_duration_sec": 112.87,
+  "domains_required": [
+    "economics",
+    "everyday_general_knowledge",
+    "general_health_education",
+    "geography",
+    "government_and_civics",
+    "history",
+    "language_and_linguistics",
+    "logical_and_analytical_reasoning",
+    "mathematics",
+    "science",
+    "society_and_culture",
+    "technology_and_computing"
+  ],
+  "domains_present_count": 12,
+  "domain_distribution": {
+    "geography": 3630,
+    "economics": 986,
+    "everyday_general_knowledge": 7559,
+    "science": 1171,
+    "language_and_linguistics": 2759,
+    "history": 3829,
+    "mathematics": 563,
+    "technology_and_computing": 745,
+    "society_and_culture": 862,
+    "government_and_civics": 2373,
+    "general_health_education": 664,
+    "logical_and_analytical_reasoning": 153
+  },
+  "language_distribution": {
+    "id": 17788,
+    "en": 7506
+  },
+  "source_distribution": {
+    "gajahmada_curated_gk_v1": 294,
+    "wikimedia/wikipedia:20231101.id": 17500,
+    "wikimedia/wikipedia:20231101.en": 7500
+  },
+  "license_inventory": {
+    "Apache-2.0": 294,
+    "CC-BY-SA-4.0": 25000
+  },
+  "verification_distribution": {
+    "VERIFIED": 294,
+    "PARTIALLY_VERIFIED": 25000
+  },
+  "estimated_words_by_source": {
+    "gajahmada_curated_gk_v1": 6226,
+    "wikimedia/wikipedia:20231101.id": 1155299,
+    "wikimedia/wikipedia:20231101.en": 631258
+  },
+  "estimated_words_by_domain": {
+    "geography": 243486,
+    "economics": 77823,
+    "everyday_general_knowledge": 496506,
+    "science": 81709,
+    "language_and_linguistics": 187971,
+    "history": 306939,
+    "mathematics": 38572,
+    "technology_and_computing": 52805,
+    "society_and_culture": 59721,
+    "government_and_civics": 184708,
+    "general_health_education": 51178,
+    "logical_and_analytical_reasoning": 11365
+  },
+  "fetch_telemetry": [
+    {
+      "source": "wikimedia/wikipedia:20231101.id",
+      "articles_scanned": 2491,
+      "records_collected": 17500
+    },
+    {
+      "source": "wikimedia/wikipedia:20231101.en",
+      "articles_scanned": 900,
+      "records_collected": 7500
+    }
+  ],
+  "split_statistics": {
+    "total_validated": 25294,
+    "train": 22718,
+    "validation": 1202,
+    "test": 1374,
+    "disputed_in_train": 0,
+    "benchmark_v1_1_overlap": 0
+  },
+  "dataset_hashes": {
+    "validated_v1_1_sha256": "76df59129b4613b6df53eb63e6f9741b6b2e44b7591035aa3a64a86889b3050f",
+    "train_v1_1_sha256": "7878c4553a8acffabc7a545c301cc5262938a75e709462930c0db57f93158d25",
+    "validation_v1_1_sha256": "21a200c90b3ecea759b7fe7134e6df8f54603b08083df6362ef808c76ea8e77d",
+    "test_v1_1_sha256": "672b32a411810f4bedeb278c83276f994dc163357c10c8f24285f4cb29694261"
+  },
+  "validation_report": {
+    "leakage_check": {
+      "leakage_free": true,
+      "group_overlap_count": 0,
+      "question_overlap_count": 0
+    },
+    "contradictions_in_curated_base": 0,
+    "silent_fallback_permitted": false
+  }
+}

@@ -124,6 +124,11 @@ def _term_present(term: FocusTerm, text_lower: str, text_tokens: Sequence[str]) 
     else:
         if re.search(rf"\b{re.escape(term.term)}\b", text_lower):
             return True
+        # Head-of-state / head-of-government semantic equivalence (e.g. "presiden kanada" -> "perdana menteri kanada")
+        if term.term in ("presiden", "president") and any(
+            alt in text_lower for alt in ("perdana menteri", "prime minister", "kanselir", "chancellor", "raja", "monarch")
+        ):
+            return True
     # partial/compound match, e.g. question "blockchain" vs answer token "chain"
     # Avoid false adjective/system suffix matches like "presiden" matching "presidensial"
     return any(

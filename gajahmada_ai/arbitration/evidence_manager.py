@@ -29,7 +29,10 @@ from gajahmada_ai.cognition.answer_relevance import relevance_score
 
 _OFFICIAL_DOMAINS = (".go.id", ".gov", ".gov.uk", ".mil", "bi.go.id", "bps.go.id", "ojk.go.id", "kemenkeu.go.id", "who.int", "un.org")
 _ACADEMIC_DOMAINS = (".ac.id", ".edu", "arxiv.org", "doi.org", "nature.com", "sciencedirect.com", "ieee.org", "acm.org")
-_REPUTABLE_NEWS_DOMAINS = ("reuters.com", "apnews.com", "bbc.com", "kompas.com", "tempo.co", "antaranews.com", "cnbcindonesia.com")
+_REPUTABLE_NEWS_DOMAINS = (
+    "reuters.com", "apnews.com", "bbc.com", "kompas.com", "tempo.co", "antaranews.com",
+    "cnbcindonesia.com", "wikipedia.org", "britannica.com",
+)
 
 
 def classify_source_tier(

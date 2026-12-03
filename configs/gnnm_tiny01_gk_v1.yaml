@@ -3,7 +3,7 @@ release_version: GNNM-Tiny-01-GK-v1.0
 model_profile: gnnm-01-tiny
 base_checkpoint_dir: ./models/gnnm-01-tiny
 output_dir: ./models/gnnm-tiny-01-gk-v1.0
-dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.0.json
+dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.1.json
 tokenizer_locked: true
 vocab_size: 1024
 max_seq_len: 256

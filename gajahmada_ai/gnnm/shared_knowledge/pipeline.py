@@ -138,8 +138,10 @@ def run_shared_knowledge_training(
 
     manifest_path = os.path.join(corpus_root, "manifests", f"v{manifest_version}.json")
     manifest_sha = _sha256_file(manifest_path)
-    train_rows = _load_jsonl(os.path.join(corpus_root, "train", "train.jsonl"))
-    val_rows = _load_jsonl(os.path.join(corpus_root, "validation", "validation.jsonl"))
+    train_v_path = os.path.join(corpus_root, "train", f"train_v{manifest_version}.jsonl")
+    val_v_path = os.path.join(corpus_root, "validation", f"validation_v{manifest_version}.jsonl")
+    train_rows = _load_jsonl(train_v_path if os.path.isfile(train_v_path) else os.path.join(corpus_root, "train", "train.jsonl"))
+    val_rows = _load_jsonl(val_v_path if os.path.isfile(val_v_path) else os.path.join(corpus_root, "validation", "validation.jsonl"))
 
     cfg = GNNMConfig.load(os.path.join(base_real, "config.json"))
     tok_path = os.path.join(base_real, "tokenizer.json")

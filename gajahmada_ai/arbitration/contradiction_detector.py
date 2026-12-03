@@ -30,6 +30,16 @@ _QUALIFIER_TOKENS = {
     "first", "second", "third", "fourth", "fifth", "saat", "sekarang", "terkini", "current", "now", "terakhir", "terbaru",
     "ke-1", "ke-2", "ke-3", "ke-4", "ke-5", "ke-6", "ke-7", "ke-8", "ke-9", "ke-10", "1", "2", "3", "4", "5", "6", "7", "8",
 }
+_GENERIC_ATTRIBUTE_NOUNS = {
+    "ibu", "kota", "mata", "uang", "resmi", "negara", "provinsi", "rumus", "kimia", "bahasa",
+    "lagu", "kebangsaan", "presiden", "ibukota", "capital", "city", "currency", "official", "country",
+    "planet", "gunung", "sungai", "benua", "samudra", "unsur", "satuan", "simbol", "hukum",
+}
+_MEASUREMENT_ATTRS = {
+    "jarak", "diameter", "radius", "massa", "berat", "suhu", "temperatur", "luas", "tinggi",
+    "kedalaman", "kecepatan", "volume", "populasi", "umur", "usia", "panjang", "lebar",
+    "distance", "mass", "weight", "temperature", "area", "height", "speed", "population",
+}
 
 
 def _norm_tokens(text: str) -> List[str]:
@@ -71,6 +81,12 @@ class ArbitrationContradictionDetector:
         # 1. Reuse existing deterministic negation / antonym / numeric detector
         base_hit = self._base.check_pair(id_a, text_a, id_b, text_b)
         if base_hit is not None:
+            if "Conflicting numerical value" in (base_hit.reason or ""):
+                ma = set(_norm_tokens(text_a)).intersection(_MEASUREMENT_ATTRS)
+                mb = set(_norm_tokens(text_b)).intersection(_MEASUREMENT_ATTRS)
+                if ma and mb and ma.isdisjoint(mb):
+                    base_hit = None
+        if base_hit is not None:
             return ContradictionRecord(
                 contradiction_id=base_hit.contradiction_id,
                 kind=kind,
@@ -98,8 +114,19 @@ class ArbitrationContradictionDetector:
             subj_a, obj_a, raw_obj_a = fact_a
             subj_b, obj_b, raw_obj_b = fact_b
             shared_subj = subj_a.intersection(subj_b)
-            subj_overlap = len(shared_subj) / max(1, min(len(subj_a), len(subj_b)))
-            if len(shared_subj) >= 2 and subj_overlap >= 0.65:
+            # Require identical entity identity: do NOT flag different entities that only share
+            # generic attribute nouns (e.g. "Ibu kota Prancis" vs "Ibu kota Jepang").
+            non_generic_shared = shared_subj - _GENERIC_ATTRIBUTE_NOUNS
+            diff_entities_a = (subj_a - subj_b) - _GENERIC_ATTRIBUTE_NOUNS
+            diff_entities_b = (subj_b - subj_a) - _GENERIC_ATTRIBUTE_NOUNS
+            sym_overlap = len(shared_subj) / max(1, len(subj_a.union(subj_b)))
+            same_entity = (
+                len(shared_subj) >= 2
+                and len(non_generic_shared) >= 1
+                and not (diff_entities_a and diff_entities_b)
+                and sym_overlap >= 0.70
+            )
+            if same_entity:
                 # Disjoint factual object values on the exact same subject-predicate
                 if not obj_a.intersection(obj_b):
                     subj_lbl = " ".join(sorted(shared_subj)[:4])

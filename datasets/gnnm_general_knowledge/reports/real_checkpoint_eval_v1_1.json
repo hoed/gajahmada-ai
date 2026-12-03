@@ -1,0 +1,315 @@
+{
+  "benchmark": {
+    "path": "./datasets/benchmarks/gnnm_gk_benchmark_v1_1.jsonl",
+    "total_questions": 1000,
+    "by_suite": {
+      "static_knowledge": 250,
+      "temporal_knowledge": 100,
+      "indonesian_language": 150,
+      "english_language": 150,
+      "reasoning": 150,
+      "hallucination_resistance": 100,
+      "abstention": 100
+    },
+    "sha256": "c3d3f63812806840811a2f0d02aa373e4c7cb9e0f94982cb7a15332ff2065859"
+  },
+  "evaluations": {
+    "Original-Tiny-01": {
+      "model_label": "Original-Tiny-01",
+      "checkpoint_dir": "./models/gnnm-01-tiny",
+      "parameters": 984192,
+      "vocab_size": 1024,
+      "benchmark_version": "GNNM-GK-Benchmark-v1.1 (1,000 questions)",
+      "real_checkpoint_inference": true,
+      "benchmark_ce_loss": 6.38734,
+      "benchmark_perplexity": 594.274,
+      "generation_evaluated": 35,
+      "overall_accuracy": 0.0,
+      "answer_relevance": 0.0,
+      "hallucination_rate": 1.0,
+      "indonesian_accuracy": 0.0,
+      "english_accuracy": 0.0,
+      "abstention_accuracy": 0.0,
+      "by_suite": {
+        "static_knowledge": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "temporal_knowledge": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "indonesian_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "english_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "reasoning": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "hallucination_resistance": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "abstention": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "sample_outputs": [
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang H?",
+          "expected": "Hidrogen",
+          "predicted": "."
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Hidrogen?",
+          "expected": "1",
+          "predicted": "AG mengammi persistance se besear-out,"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang He?",
+          "expected": "Helium",
+          "predicted": "ingediiiiii pengetahuan Badan ekst"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Helium?",
+          "expected": "2",
+          "predicted": "."
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang Li?",
+          "expected": "Litium",
+          "predicted": "."
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Prabowo Subianto",
+          "predicted": "AGerup and dan Inocimpan eksteorolo"
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Wakil Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Gibran Rakabuming Raka",
+          "predicted": "AGnplitasikasi Nasional yangN mengambat"
+        }
+      ],
+      "eval_duration_sec": 2.86
+    },
+    "Tiny-01-GK-v1.0-20M": {
+      "model_label": "Tiny-01-GK-v1.0-20M",
+      "checkpoint_dir": "./models/gnnm-tiny-01-gk-v1.0",
+      "parameters": 984192,
+      "vocab_size": 1024,
+      "benchmark_version": "GNNM-GK-Benchmark-v1.1 (1,000 questions)",
+      "real_checkpoint_inference": true,
+      "benchmark_ce_loss": 2.72233,
+      "benchmark_perplexity": 15.216,
+      "generation_evaluated": 35,
+      "overall_accuracy": 0.0286,
+      "answer_relevance": 0.022,
+      "hallucination_rate": 0.9714,
+      "indonesian_accuracy": 0.0333,
+      "english_accuracy": 0.0,
+      "abstention_accuracy": 0.0,
+      "by_suite": {
+        "static_knowledge": {
+          "evaluated": 5,
+          "correct": 1,
+          "accuracy": 0.2
+        },
+        "temporal_knowledge": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "indonesian_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "english_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "reasoning": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "hallucination_resistance": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "abstention": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "sample_outputs": [
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang H?",
+          "expected": "Hidrogen",
+          "predicted": "Ibu kota Korea Selatan adalah Daruss"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Hidrogen?",
+          "expected": "1",
+          "predicted": "Ibu kota Korea Selatan adalah Daruss"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang He?",
+          "expected": "Helium",
+          "predicted": "Ibu kota Korea Selatan adalah Daruss"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Helium?",
+          "expected": "2",
+          "predicted": "Ibu kota Swiss adalah Venezuel"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang Li?",
+          "expected": "Litium",
+          "predicted": "Ibu kota Korea Selatan adalah Bumi."
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Prabowo Subianto",
+          "predicted": "Ibu kota Korea Selatan adalah Bumi."
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Wakil Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Gibran Rakabuming Raka",
+          "predicted": "Ibu kota Korea Selatan adalah Bumi."
+        }
+      ],
+      "eval_duration_sec": 4.76
+    },
+    "Baseline-BumbleCore-12M": {
+      "model_label": "Baseline-BumbleCore-12M",
+      "checkpoint_dir": "./models/gnnm-01-12m",
+      "parameters": 11243520,
+      "vocab_size": 1619,
+      "benchmark_version": "GNNM-GK-Benchmark-v1.1 (1,000 questions)",
+      "real_checkpoint_inference": true,
+      "benchmark_ce_loss": 6.71471,
+      "benchmark_perplexity": 824.445,
+      "generation_evaluated": 35,
+      "overall_accuracy": 0.0,
+      "answer_relevance": 0.0,
+      "hallucination_rate": 1.0,
+      "indonesian_accuracy": 0.0,
+      "english_accuracy": 0.0,
+      "abstention_accuracy": 0.0,
+      "by_suite": {
+        "static_knowledge": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "temporal_knowledge": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "indonesian_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "english_language": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "reasoning": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "hallucination_resistance": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "abstention": {
+          "evaluated": 5,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "sample_outputs": [
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang H?",
+          "expected": "Hidrogen",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Hidrogen?",
+          "expected": "1",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang He?",
+          "expected": "Helium",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Berapakah nomor atom dari unsur kimia Helium?",
+          "expected": "2",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "static_knowledge",
+          "question": "Unsur kimia apakah yang memiliki lambang Li?",
+          "expected": "Litium",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Prabowo Subianto",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        },
+        {
+          "suite": "temporal_knowledge",
+          "question": "Siapa Wakil Presiden Republik Indonesia pada tahun 2026?",
+          "expected": "Gibran Rakabuming Raka",
+          "predicted": "a a a a a a a a a a a a a a a a a a a a"
+        }
+      ],
+      "eval_duration_sec": 13.52
+    }
+  }
+}

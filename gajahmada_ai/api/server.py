@@ -1261,13 +1261,18 @@ async def ai_chat(req: ChatRequest, request: Request):
                 or src.get("title")
                 or ""
             )
+            awi_verified = bool(
+                awi_payload
+                and awi_payload.get("sources")
+                and str(awi_payload.get("intelligence_mode") or "").upper() in ("WEB_VERIFIED", "HYBRID_ANSWER")
+            )
             arb_evidence.append({
                 "content": ev_body,
                 "source_name": src.get("title") or src.get("domain") or "web",
                 "source_url": src.get("url"),
-                "published_at": src.get("publication_date"),
-                "source_type": src.get("source_type") or "web",
-                "verification_status": src.get("verification_status") or "UNVERIFIED",
+                "published_at": src.get("publication_date") or src.get("retrieved_at"),
+                "source_type": src.get("source_type") or "reputable_reporting",
+                "verification_status": "VERIFIED" if awi_verified else (src.get("verification_status") or "UNVERIFIED"),
             })
 
     is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
@@ -1494,11 +1499,21 @@ async def ai_chat(req: ChatRequest, request: Request):
         "model_available": bool(model_sel.get("available", True)),
         "model_warning": model_sel.get("warning"),
         "sources": extra_sources if (awi_payload and awi_payload.get("sources")) else (composed.sources if composed else []),
-        "intelligence_mode": awi_payload["intelligence_mode"] if awi_payload else (
-            "INTERNAL_KNOWLEDGE" if (matched_docs > 0 or (composed and composed.origin != "unavailable")) else "INSUFFICIENT_EVIDENCE"
+        "intelligence_mode": (
+            "INSUFFICIENT_EVIDENCE"
+            if (arbitration_payload and arbitration_payload.get("abstained"))
+            else (
+                awi_payload["intelligence_mode"] if awi_payload else (
+                    "INTERNAL_KNOWLEDGE" if (matched_docs > 0 or (composed and composed.origin != "unavailable")) else "INSUFFICIENT_EVIDENCE"
+                )
+            )
         ),
         "search_performed": bool(awi_payload.get("search_performed")) if awi_payload else bool(extra_sources),
-        "evidence_status": awi_payload["evidence_status"] if awi_payload else reasoning_res.verification_status,
+        "evidence_status": (
+            arbitration_payload["verification_status"]
+            if (arbitration_payload and arbitration_payload.get("abstained"))
+            else (awi_payload["evidence_status"] if awi_payload else reasoning_res.verification_status)
+        ),
         "awi_stages": awi_payload.get("stages") if awi_payload else [{"stage": "Internal Knowledge Search", "status": "COMPLETED"}],
         "awi_diagnostics": awi_payload.get("retrieval_metadata") if awi_payload else None,
         "conversation": {

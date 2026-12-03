@@ -65,3 +65,9 @@ Thumbs.db
 
 # Generated conversational datasets (large; regenerate with scripts/prepare_prompts_chat.py)
 datasets/conversational/generated/
+
+# Large generated Shared Corpus v1.1 JSONL splits (regenerate via scripts/build_shared_corpus_v1_1.py)
+datasets/gnnm_general_knowledge/validated/*_v1.1.jsonl
+datasets/gnnm_general_knowledge/train/*_v1.1.jsonl
+datasets/gnnm_general_knowledge/validation/*_v1.1.jsonl
+datasets/gnnm_general_knowledge/test/*_v1.1.jsonl

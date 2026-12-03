@@ -3,7 +3,7 @@ release_version: BumbleCore-12M-GK-v1.0
 model_profile: gnnm-01-12m
 base_checkpoint_dir: ./models/gnnm-01-12m
 output_dir: ./models/bumblecore-12m-gk-v1.0
-dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.0.json
+dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.1.json
 tokenizer_locked: true
 vocab_size: 1619
 max_seq_len: 512

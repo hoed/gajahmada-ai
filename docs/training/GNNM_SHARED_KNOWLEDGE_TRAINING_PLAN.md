@@ -1,12 +1,11 @@
-# GNNM Shared Knowledge Training Plan (`v1.0`)
+# GNNM Shared Knowledge Training Plan (`v1.1`)
 
 ## 1. Unified Strategy
-Both `GNNM-Tiny-01` (`984,192` params) and `BumbleCore-12M` (`11,243,520` params) train on **one canonical `GNNM General Knowledge Corpus v1.0`** (`datasets/gnnm_general_knowledge/manifests/v1.0.json`) with identical group-aware `90% / 5% / 5%` splits (`train` / `validation` / `test`), while applying **model-specific curricula, sequence lengths, and learning rates** tailored to each model's capacity.
+Both `GNNM-Tiny-01` (`984,192` params) and `BumbleCore-12M` (`11,243,520` params) train on **one canonical `GNNM General Knowledge Corpus v1.1`** (`datasets/gnnm_general_knowledge/manifests/v1.1.json`, `25,294` validated records, `0` disputed in train, `0` benchmark overlap) with identical group-aware `90% / 5% / 5%` splits (`train` / `validation` / `test`), while applying **model-specific curricula, sequence lengths, and learning rates** tailored to each model's capacity.
 
-## 2. Phased Execution Roadmap
+## 2. Phased Execution Status
 1. **Phase 0 (Completed):** Hardware, architecture, tokenizer, and checkpoint audit (`docs/training/GNNM_MODEL_TRAINING_AUDIT.md`).
-2. **Phase 1–2 (Dataset Infrastructure & Corpus v1.0):** 12-domain canonical schema, modular connectors, license allowlist & quarantine, deterministic cleaning/dedup/PII/contradiction filters, entity-grouped leak-free 90/5/5 split, and SHA-256 manifest `v1.0.json`.
-3. **Phase 3 (`GNNM-Tiny-01-GK-v1.0`):** Baseline benchmark → CPT → SFT → atomic checkpoint save (`models/gnnm-tiny-01-gk-v1.0/`) → post-training benchmark.
-4. **Phase 4 (`BumbleCore-12M-GK-v1.0`):** Baseline benchmark → `--init-from` CPT → SFT → atomic checkpoint save (`models/bumblecore-12m-gk-v1.0/`) → post-training benchmark.
-5. **Phase 5 (Comparative Evaluation):** Tiny-01 vs BumbleCore-12M, before vs after training, per-domain accuracy, hallucination & abstention metrics.
-6. **Phase 6 (Controlled Integration & Rollback):** Register versioned artifacts without overwriting legacy production checkpoints; preserve U-UAAE as mandatory final authority; provide one-command rollback.
+2. **Phase 1–2 / Release GK 1.1 P0–P2 (Completed):** Fixed `1,446` false-positive contradiction flags (`→ 0`), excluded `DISPUTED` from train, expanded to `25,294` validated real records (`70.3%` ID / `29.7%` EN, `CC-BY-SA-4.0` + `Apache-2.0`), and generated `manifests/v1.1.json`.
+3. **Phase 3 / GK 1.1 P3–P4 (Completed — Experimental Baseline):** Trained `GNNM-Tiny-01-GK-v1.0-20M` (`20.14M` cumulative tokens, held-out `GK Benchmark v1.1` `ppl 594.3 → 15.2`, `0` regression vs `Original-Tiny-01`; kept experimental without standalone promotion).
+4. **Phase 4 / GK 1.1 P5 (GPU Ready):** `Baseline-BumbleCore-12M` evaluated (`ppl 824.4`); full `225M`-token GPU CPT+SFT pipeline prepared in `notebooks/train_bumblecore_12m_gk_v1_1_colab.ipynb` locked to `manifests/v1.1.json`.
+5. **Phase 5–6 (Controlled Integration & Rollback):** Original `models/gnnm-01-tiny/` and `models/gnnm-01-12m/` checkpoints remain untouched; U-UAAE remains the mandatory non-bypassable final answer authority.

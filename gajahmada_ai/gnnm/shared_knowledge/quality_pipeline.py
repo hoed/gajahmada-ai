@@ -185,10 +185,12 @@ def run_quality_pipeline(
         s.quality_score = round(min(1.0, q_score), 4)
         validated.append(s)
 
-    # 12. Intra-corpus contradiction scan (preserves distinct temporal validity windows!)
+    # 12. Intra-corpus contradiction scan (preserves distinct temporal validity windows;
+    #     excludes genuinely DISPUTED records from validated/train splits per P0 #5!)
     by_domain: Dict[str, List[KnowledgeSample]] = {}
     for s in validated:
         by_domain.setdefault(s.domain, []).append(s)
+    disputed_ids = set()
     for dom_samples in by_domain.values():
         for i in range(len(dom_samples)):
             for j in range(i + 1, min(i + 15, len(dom_samples))):
@@ -206,7 +208,24 @@ def run_quality_pipeline(
                 if hit is not None:
                     a.verification["status"] = KnowledgeVerificationState.DISPUTED.value
                     b.verification["status"] = KnowledgeVerificationState.DISPUTED.value
+                    disputed_ids.add(a.sample_id)
+                    disputed_ids.add(b.sample_id)
                     stats["contradictions_flagged"] += 1
+
+    if disputed_ids:
+        clean_validated: List[KnowledgeSample] = []
+        for s in validated:
+            if s.sample_id in disputed_ids:
+                rec = s.to_dict()
+                rec["quarantine_reason"] = "CONTRADICTION_DISPUTED"
+                quarantined.append(rec)
+                stats["quarantined_records"] += 1
+                stats["rejected_reasons"]["CONTRADICTION_DISPUTED"] = (
+                    stats["rejected_reasons"].get("CONTRADICTION_DISPUTED", 0) + 1
+                )
+            else:
+                clean_validated.append(s)
+        validated = clean_validated
 
     stats["accepted_records"] = len(validated)
     return validated, quarantined, stats
