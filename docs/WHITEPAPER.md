@@ -237,7 +237,7 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 
 ## 8. Peta Jalan Pengembangan & Batas Maturitas
 * **Beroperasi & Teruji Multi-Node Hari Ini (`v2.7.0` — 285 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
-* **Sedang Berjalan (Komputasi GPU Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` dari checkpoint awal 60-step.
+* **Sedang Berjalan (Komputasi GPU Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` (saat ini di `global_step = 760`, `26,869,760` token, `val_loss = 5.90179` melalui streaming 5 korpus Indonesia: `mc4/id`, `cc100/id`, `id_newspapers`, `Opus/id`, dan `Wiki id`).
 * **Terkunci Prasyarat / Direncanakan:** Prediksi ancaman neural Fase 5 (`PREREQUISITE_NOT_MET_3_28B_TOKENS` hingga target `3.28B` token tercapai), ekspor kuantisasi CPU siap pakai, keluarga `OPTICORE`/`TITANFORGE` (saat ini murni kalkulator analitik), serta transpor WAN `libp2p` + konsensus BFT.
 
 ---

@@ -152,6 +152,11 @@ from gajahmada_ai.gnnm.inference import GNNMInferenceEngine
 engine = GNNMInferenceEngine("./models/bumblecore-300m-export")
 print(engine.generate("Apa itu Sumpah Palapa?", max_new_tokens=64))
 ```
+
+## License & Legal Disclaimer
+- **Model & Code License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) (includes contributor patent grant).
+- **Documentation & Whitepaper:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+- **Legal Disclaimer:** Outputs from this model are provided strictly for technical informational and research reference and **do not constitute legal advice** (*bukan merupakan nasihat hukum resmi*), do not replace consultation with a licensed advocate/legal counsel, and do not establish an attorney-client relationship.
 """
 
 
