@@ -1116,6 +1116,7 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     # AWI Integration: engage when internal knowledge is insufficient or query router requires web/hybrid
     awi_payload: Optional[Dict[str, Any]] = None
+    _q_entities: List[str] = []
     if awi_orchestrator is not None and not legacy_style and dialogue_act is None and use_knowledge:
         is_exact_math = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
         if not is_exact_math:
@@ -1214,8 +1215,16 @@ async def ai_chat(req: ChatRequest, request: Request):
         })
 
     arb_evidence: List[Dict[str, Any]] = []
+    _has_web_evidence = bool(awi_payload and awi_payload.get("sources"))
+
+    def _internal_matches_query_entity(txt: str) -> bool:
+        if not (_has_web_evidence and _q_entities):
+            return True
+        tl = (txt or "").lower()
+        return any(ent in tl for ent in _q_entities)
+
     for m_rec in memory_records:
-        if isinstance(m_rec, dict) and m_rec.get("content"):
+        if isinstance(m_rec, dict) and m_rec.get("content") and _internal_matches_query_entity(str(m_rec.get("content"))):
             rec_copy = dict(m_rec)
             if rec_copy.get("source") == "sovereign_core_corpus":
                 rec_copy.setdefault("published_at", "2026-01-01")
@@ -1224,7 +1233,7 @@ async def ai_chat(req: ChatRequest, request: Request):
     for ev_item in (reasoning_res.evidence or []):
         if isinstance(ev_item, dict):
             ev_txt = str(ev_item.get("excerpt") or ev_item.get("content") or ev_item.get("snippet") or ev_item.get("text") or "").strip()
-            if ev_txt:
+            if ev_txt and _internal_matches_query_entity(ev_txt):
                 arb_evidence.append({
                     "content": ev_txt,
                     "source_name": str(ev_item.get("source") or ev_item.get("title") or "internal_verified"),
@@ -1234,7 +1243,7 @@ async def ai_chat(req: ChatRequest, request: Request):
                 })
         else:
             ev_txt = str(getattr(ev_item, "excerpt", "") or getattr(ev_item, "content", "") or "").strip()
-            if ev_txt:
+            if ev_txt and _internal_matches_query_entity(ev_txt):
                 arb_evidence.append({
                     "content": ev_txt,
                     "source_name": str(getattr(ev_item, "source", "internal_verified")),
