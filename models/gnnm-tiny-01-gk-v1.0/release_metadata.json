@@ -1,67 +1,30 @@
 {
-  "release_version": "GNNM-Tiny-01-GK-v1.0",
+  "release_version": "GNNM-Tiny-01-GK-v1.0-20M",
   "model_profile": "gnnm-01-tiny",
   "parameter_count": 984192,
   "base_checkpoint_dir": "./models/gnnm-01-tiny",
   "rollback_checkpoint_dir": "./models/gnnm-01-tiny",
   "output_dir": "./models/gnnm-tiny-01-gk-v1.0",
-  "model_sha256": "4551cce2cec2eb6c3a681ca168a9ba5153057e3866f7b9c52517f4d54080917e",
+  "model_sha256": "7e5bc2ea9ca1befa5512ede31bfe1f0536a4b078ce33ef2eac2f011fffe2eda5",
   "tokenizer_sha256": "8637db8357b5f24f47942c23fbde010e3426ea7e912465cad944f4fab8361d60",
-  "dataset_manifest_version": "1.0",
   "dataset_manifest_sha256": "118dd3b55bfbb6d1240b5760b883d0ed313e62e9eb0f49233e211964d772e37e",
-  "hardware": {
-    "is_vercel_serverless": false,
-    "training_allowed": true,
-    "cpu_cores": 4,
-    "ram_total_gb": 7.63,
-    "ram_available_gb": 4.29,
-    "disk_free_gb": 74.77,
-    "torch_available": true,
-    "cuda_available": false,
-    "gpu_name": null,
-    "vram_gb": 0.0,
-    "training_backend": "cpu"
-  },
-  "hyperparams": {
-    "batch_size": 4,
-    "grad_accum_steps": 2,
-    "seq_len": 128,
-    "cpt_lr": 0.0008,
-    "sft_lr": 0.0003,
-    "warmup_ratio": 0.1,
-    "weight_decay": 0.01,
-    "grad_clip": 1.0,
-    "precision": "fp32",
-    "checkpoint_interval": 25,
-    "validation_interval": 10,
-    "num_workers": 0,
-    "estimated_tokens_per_sec": 6500
-  },
-  "global_step": 24,
-  "tokens_seen": 8850,
-  "throughput_tokens_per_sec": 2066.3,
+  "sources": [
+    "wikimedia/wikipedia:20231101.id (65%, CC-BY-SA-4.0)",
+    "wikimedia/wikipedia:20231101.en (20%, CC-BY-SA-4.0)",
+    "GNNM General Knowledge Corpus v1.0 + GKDS curated (15%, Apache-2.0)"
+  ],
+  "prior_tokens": 592384,
+  "new_tokens_trained": 19546007,
+  "cumulative_tokens": 20138391,
+  "target_tokens": 20000000,
+  "target_reached": true,
+  "global_step": 9677,
   "baseline_val_loss": 6.08944,
-  "best_val_loss": 4.09959,
-  "best_val_perplexity": 60.316,
-  "stages": {
-    "cpt": {
-      "steps": 12,
-      "lr": 0.0008,
-      "initial_loss": 5.94528,
-      "final_loss": 4.33356,
-      "val_loss": 4.88661,
-      "grad_norm": 2.7738
-    },
-    "sft": {
-      "steps": 12,
-      "lr": 0.0003,
-      "initial_loss": 3.95554,
-      "final_loss": 4.30357,
-      "val_loss": 4.09959,
-      "grad_norm": 3.1803
-    }
-  },
-  "duration_sec": 4.283,
-  "model_license": "Apache-2.0",
-  "release_date_utc": "2026-12-03T13:56:05Z"
+  "cpt_val_loss": 2.56005,
+  "sft_val_loss": 1.39521,
+  "best_val_loss": 1.39521,
+  "best_val_perplexity": 4.036,
+  "duration_sec": 3099.87,
+  "throughput_tokens_per_sec": 6305.4,
+  "release_date_utc": "2026-12-03T14:58:21Z"
 }

@@ -9,10 +9,10 @@
 
 ## 1. Before vs. After Validation Loss (Shared Corpus v1.0 Validation Split)
 
-| Model Release | Parameters | Vocab Size (Locked) | Global Steps (CPT + SFT) | Tokens Seen | Baseline Val Loss | Post-CPT Val Loss | Best Post-SFT Val Loss | Delta Val Loss | Best Perplexity | Duration (CPU) |
+| Model Release | Parameters | Vocab Size (Locked) | Global Steps (CPT + SFT) | Cumulative Tokens | Baseline Val Loss | Post-CPT Val Loss | Best Post-SFT Val Loss | Delta Val Loss | Best Perplexity | Duration (CPU) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`GNNM-Tiny-01-GK-v1.0`** | `984,192` | `1,024` | `24` (`12 + 12`) | `8,850` | `6.08944` | `4.88661` | **`4.09959`** | **`-1.98985`** | `60.316` | `4.28s` |
-| **`BumbleCore-12M-GK-v1.0`** | `11,243,520` | `1,619` | `12` (`6 + 6`) | `2,216` | `6.64396` | `5.82847` | **`5.66031`** | **`-0.98365`** | `287.238` | `6.44s` |
+| **`GNNM-Tiny-01-GK-v1.0-20M`** | `984,192` | `1,024` | `9,677` (`9,477 + 200`) | **`20,138,391`** (`100.7%` of 20M) | `6.08944` | `2.50560` (best) | **`1.39521`** | **`-4.69423`** | **`4.036`** | `3,099.87s` (`51.7m`) |
+| **`BumbleCore-12M-GK-v1.0`** *(CPU smoke)* | `11,243,520` | `1,619` | `12` (`6 + 6`) | `~52,000` | `6.64396` | `5.82847` | **`5.66031`** | **`-0.98365`** | `287.238` | `6.44s` |
 
 ---
 
