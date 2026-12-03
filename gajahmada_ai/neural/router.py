@@ -169,11 +169,14 @@ class ModelRouter:
         torch_ready = getattr(self.native_backend, "_torch", None) is not None
         llama_ready = getattr(self.llama_backend, "_llama_cpp", None) is not None
         gw_health = self.gateway_backend.health()
-        if not gw_health.get("neural_inference_active"):
-            maybe_reconnect = getattr(self.gateway_backend, "maybe_reconnect", None)
-            if callable(maybe_reconnect):
-                maybe_reconnect()
-                gw_health = self.gateway_backend.health()
+        if (not gw_health.get("neural_inference_active")) or (not gw_health.get("loaded_models")):
+            if not gw_health.get("neural_inference_active"):
+                maybe_reconnect = getattr(self.gateway_backend, "maybe_reconnect", None)
+                if callable(maybe_reconnect):
+                    maybe_reconnect()
+            else:
+                self.gateway_backend.load_model()
+            gw_health = self.gateway_backend.health()
         gw_active = bool(gw_health.get("neural_inference_active"))
         remote_model_id = str(
             gw_health.get("model_id")
