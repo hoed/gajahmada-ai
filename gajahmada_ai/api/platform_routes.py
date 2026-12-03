@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Callable, Dict, Optional
+import time
+from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_300m_config
@@ -360,5 +363,123 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
             }
         except Exception as exc:
             return {"status": "ERROR", "report": None, "note": str(exc)}
+
+    _hf_status_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+    _HF_REPOS = (
+        ("BumbleCore-12M-GK-v1.1", "Hoedhud/GNNM_bumblecore_12m", "11.24M"),
+        ("GNNM-BumbleCore-300M", "Hoedhud/GNNM_bumblecore_300m", "303.35M"),
+    )
+    _DEFAULT_HF_SPACE_URL = "https://hoedhud-gajahmada-bumblecore-12m-gateway.hf.space"
+
+    @router.get("/bumblecore/hf-status")
+    def platform_bumblecore_hf_status(refresh: bool = Query(default=False)):
+        """Live Hugging Face Hub & Remote BumbleCore Gateway monitoring telemetry (30s TTL cache)."""
+        now = time.time()
+        if (not refresh) and _hf_status_cache["data"] is not None and (now - _hf_status_cache["ts"]) < 30.0:
+            cached = dict(_hf_status_cache["data"])
+            cached["cached"] = True
+            return cached
+
+        raw_gw_url = os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip() or _DEFAULT_HF_SPACE_URL
+        parsed_gw = urlparse(raw_gw_url)
+        safe_gw_origin = f"{parsed_gw.scheme}://{parsed_gw.netloc}" if parsed_gw.scheme in ("http", "https") and parsed_gw.netloc else _DEFAULT_HF_SPACE_URL
+        gw_health_url = safe_gw_origin.rstrip("/") + "/health"
+
+        gateway_status: Dict[str, Any] = {
+            "connected": False,
+            "load_status": "OFFLINE",
+            "gateway_origin": safe_gw_origin,
+            "space_url": "https://huggingface.co/spaces/Hoedhud/gajahmada-bumblecore-12m-gateway",
+            "ping_ms": None,
+            "model_id": None,
+            "exact_parameters": None,
+            "vocab_size": None,
+            "context_length": None,
+            "device": None,
+            "checkpoint_sha256": None,
+            "uptime_sec": None,
+            "requests_served": 0,
+            "tokens_generated_total": 0,
+            "avg_latency_ms": 0.0,
+            "error": None,
+        }
+
+        hf_models: List[Dict[str, Any]] = []
+        headers = {"User-Agent": "GajahMada-Dashboard-Monitor/1.1"}
+        hf_token = os.environ.get("HF_TOKEN", "").strip()
+        if hf_token:
+            headers["Authorization"] = f"Bearer {hf_token}"
+
+        with httpx.Client(timeout=4.5, follow_redirects=True) as client:
+            t0 = time.perf_counter()
+            try:
+                resp = client.get(gw_health_url, headers={"User-Agent": headers["User-Agent"]})
+                ping_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+                gateway_status["ping_ms"] = ping_ms
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    m_info = payload.get("model") or {}
+                    gateway_status.update({
+                        "connected": bool(payload.get("model_loaded") and payload.get("load_status") == "LOADED"),
+                        "load_status": str(payload.get("load_status") or "UNKNOWN"),
+                        "model_id": m_info.get("id"),
+                        "exact_parameters": m_info.get("exact_parameters"),
+                        "vocab_size": m_info.get("vocab_size"),
+                        "context_length": m_info.get("context_length"),
+                        "device": m_info.get("device"),
+                        "checkpoint_sha256": m_info.get("checkpoint_sha256"),
+                        "uptime_sec": payload.get("uptime_sec"),
+                        "requests_served": int(m_info.get("requests_served") or 0),
+                        "tokens_generated_total": int(m_info.get("tokens_generated_total") or 0),
+                        "avg_latency_ms": float(m_info.get("avg_latency_ms") or 0.0),
+                    })
+                else:
+                    gateway_status["load_status"] = f"HTTP_{resp.status_code}"
+                    gateway_status["error"] = f"Gateway returned HTTP {resp.status_code}"
+            except Exception as exc:
+                gateway_status["error"] = f"{type(exc).__name__}"
+
+            for display_name, repo_id, param_label in _HF_REPOS:
+                entry: Dict[str, Any] = {
+                    "display_name": display_name,
+                    "repo_id": repo_id,
+                    "params": param_label,
+                    "url": f"https://huggingface.co/{repo_id}",
+                    "online": False,
+                    "downloads": 0,
+                    "likes": 0,
+                    "last_modified": None,
+                    "license": None,
+                    "sha": None,
+                    "library_name": None,
+                }
+                try:
+                    r_hf = client.get(f"https://huggingface.co/api/models/{repo_id}", headers=headers)
+                    if r_hf.status_code == 200:
+                        j = r_hf.json()
+                        card = j.get("cardData") or {}
+                        entry.update({
+                            "online": True,
+                            "downloads": int(j.get("downloads") or 0),
+                            "likes": int(j.get("likes") or 0),
+                            "last_modified": j.get("lastModified"),
+                            "license": card.get("license") or next((t.split(":", 1)[1] for t in (j.get("tags") or []) if isinstance(t, str) and t.startswith("license:")), "apache-2.0"),
+                            "sha": str(j.get("sha") or "")[:12] or None,
+                            "library_name": j.get("library_name") or card.get("library_name"),
+                        })
+                except Exception:
+                    pass
+                hf_models.append(entry)
+
+        result = {
+            "status": "ok",
+            "checked_at_unix": round(now, 1),
+            "cached": False,
+            "gateway": gateway_status,
+            "huggingface_models": hf_models,
+        }
+        _hf_status_cache["ts"] = now
+        _hf_status_cache["data"] = result
+        return result
 
     return router

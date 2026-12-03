@@ -2049,6 +2049,18 @@
             </div>
           </div>
 
+          <div id="hf-bumblecore-monitor" style="margin-top:8px;padding:8px 9px;border-radius:6px;border:1px solid rgba(45,212,191,0.32);background:rgba(4,14,12,0.78);font-size:10px;display:flex;flex-direction:column;gap:5px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+              <span style="font-weight:700;color:#5eead4;letter-spacing:0.4px">🤗 BUMBLECORE HF MONITOR</span>
+              <div style="display:flex;align-items:center;gap:5px">
+                <span id="hf-gw-badge" class="ph-badge" style="font-size:9px;padding:1px 6px">CHECKING…</span>
+                <button type="button" class="tiny-btn" id="btn-refresh-hf-status" title="Refresh status Hugging Face &amp; Gateway" style="padding:1px 6px;font-size:9px">↻</button>
+              </div>
+            </div>
+            <div id="hf-gw-summary" style="color:#cbd5e1;font-size:9.5px;line-height:1.35">Menghubungi Hugging Face Gateway…</div>
+            <div id="hf-models-list" style="display:flex;flex-direction:column;gap:3px"></div>
+          </div>
+
           <div class="metrics-bottom-row">
             <div class="mb-info">
               <span id="mb-mode-trigger" data-interactive="true" title="Klik untuk cek status mode server">MODE: <b

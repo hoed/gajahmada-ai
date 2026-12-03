@@ -3363,9 +3363,66 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('btn-btc-refresh')?.addEventListener('click', refreshBitcoinHybridStatus);
 
+  async function fetchBumbleCoreHfStatus(forceRefresh = false) {
+    const elBadge = document.getElementById('hf-gw-badge');
+    const elSummary = document.getElementById('hf-gw-summary');
+    const elList = document.getElementById('hf-models-list');
+    if (!elBadge || !elSummary || !elList) return;
+    try {
+      const qs = forceRefresh ? '?refresh=1' : '';
+      const res = await fetch(`${API_URL}/api/v2/platform/bumblecore/hf-status${qs}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const gw = data.gateway || {};
+      const models = Array.isArray(data.huggingface_models) ? data.huggingface_models : [];
+
+      if (gw.connected) {
+        elBadge.textContent = `ONLINE · ${gw.load_status || 'LOADED'}`;
+        elBadge.className = 'ph-badge green-badge';
+        const shaShort = gw.checkpoint_sha256 ? String(gw.checkpoint_sha256).slice(0, 10) : 'n/a';
+        const paramsM = gw.exact_parameters ? `${(Number(gw.exact_parameters) / 1e6).toFixed(2)}M` : '11.24M';
+        const upMin = gw.uptime_sec != null ? `${Math.round(Number(gw.uptime_sec) / 60)}m` : '-';
+        const pingTxt = gw.ping_ms != null ? `${gw.ping_ms}ms` : '-';
+        elSummary.innerHTML =
+          `Gateway: <a href="${gw.space_url || '#'}" target="_blank" rel="noopener" style="color:#5eead4;text-decoration:underline">${gw.model_id || 'GNNM-01-12M'}</a> ` +
+          `(${paramsM} · ${gw.device || 'cpu'}) · Ping <b>${pingTxt}</b> · Up <b>${upMin}</b> · Req <b>${gw.requests_served ?? 0}</b> · SHA <code>${shaShort}</code>`;
+      } else {
+        elBadge.textContent = gw.load_status || 'OFFLINE';
+        elBadge.className = 'ph-badge';
+        elSummary.innerHTML =
+          `Gateway: <a href="${gw.space_url || '#'}" target="_blank" rel="noopener" style="color:#fbbf24;text-decoration:underline">HF Space</a> ` +
+          `(${gw.error || gw.load_status || 'unreachable'})`;
+      }
+
+      elList.innerHTML = models.map((m) => {
+        const dot = m.online ? '<span style="color:#34d399">●</span>' : '<span style="color:#f59e0b">○</span>';
+        const lic = m.license ? String(m.license).toUpperCase() : 'APACHE-2.0';
+        const dl = Number(m.downloads || 0).toLocaleString();
+        const lk = Number(m.likes || 0);
+        return (
+          `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:2px 4px;border-radius:4px;background:rgba(15,23,42,0.55)">` +
+            `<a href="${m.url}" target="_blank" rel="noopener" style="color:#e2e8f0;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${m.repo_id}">` +
+              `${dot} <b>${m.display_name}</b> <span style="color:#94a3b8">(${m.params})</span>` +
+            `</a>` +
+            `<span style="color:#94a3b8;font-size:9px;white-space:nowrap">↓${dl} · ♥${lk} · ${lic}</span>` +
+          `</div>`
+        );
+      }).join('');
+    } catch (err) {
+      elBadge.textContent = 'ERROR';
+      elBadge.className = 'ph-badge';
+      elSummary.textContent = `Gagal memuat status HF: ${err.message}`;
+    }
+  }
+
+  document.getElementById('btn-refresh-hf-status')?.addEventListener('click', () => {
+    fetchBumbleCoreHfStatus(true);
+  });
+
   // Initial Boot Sequence
   fetchNodeInfo();
   fetchSelectableModels();
+  fetchBumbleCoreHfStatus(false);
   fetchMetrics();
   fetchChain();
   refreshKnowledgeStats();
@@ -3376,4 +3433,5 @@ document.addEventListener('DOMContentLoaded', () => {
   setInterval(fetchMetrics, 2500);
   setInterval(fetchChain, 8000);
   setInterval(syncServerLogs, 4000);
+  setInterval(() => fetchBumbleCoreHfStatus(false), 60000);
 });
