@@ -7,7 +7,7 @@ GajahMada AI separates its **lightweight Python web control plane** from **heavy
 1. **No Mandatory External LLM APIs:** Conversational routing, hybrid document retrieval, 5-tier scoped SQLite memory, deterministic survival monitoring, PoI ledger accounting, and Ed25519 signing run locally without OpenAI, Gemini, or Claude keys.
 2. **Transparent Capability & Provenance Reporting:** Endpoints (`/health`, `/ai/chat`, `/api/v2/intelligence/diagnose`, `/api/v2/platform/status`, `/api/v2/survival/status`) report actual runtime state (`neural_inference_active`, `answer_origin`, `native_bumblecore_generated`, and Phase 5 `PREREQUISITE_NOT_MET_3_28B_TOKENS` status) rather than simulating converged neural generation.
 3. **Strict Four-Way State Separation:** Short-term dialogue sessions (`ConversationMemoryStore`, in-memory), ingested external documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and neural checkpoints (`./models/`) are stored and authorized independently. Live chat requests never mutate model weights, and unauthenticated chat requests never write to server memory, RAG, or the event ledger.
-4. **Analytical Presets vs. Trained Checkpoints:** Small `GNNM-01-*` checkpoints can be trained locally on CPU; `GNNM-BumbleCore-300M` (`303,350,784` parameters) has a verified GPU training/export/inference pipeline and an early experimental 60-step (`3,932,160`-token) checkpoint on Hugging Face; larger presets (`OPTICORE 1B–7B`, `TITANFORGE 30B–120B`) are **analytical parameter and VRAM/FLOPs calculators only** (`resource_estimator.py`).
+4. **Analytical Presets vs. Trained Checkpoints:** Small `GNNM-01-*` checkpoints can be trained locally on CPU (`GNNM-01-Tiny` 984K params, `GNNM-01-12M` 11.24M params); `GNNM-BumbleCore-300M` (`303,350,784` parameters) has a verified GPU training/export/inference pipeline and an active experimental `760`-step (`26,869,760`-token, `val_loss = 5.90179`) checkpoint on Hugging Face; larger presets (`OPTICORE 1B–7B`, `TITANFORGE 30B–120B`) are **analytical parameter and VRAM/FLOPs calculators only** (`resource_estimator.py`).
 
 ---
 
@@ -26,13 +26,15 @@ flowchart LR
     AWI --> ROUTER
 
     ROUTER --> QGATE["Quality Gate & Response Composer<br/>(Natural Prose + Expandable Source Cards)"]
+    QGATE --> UUAAE["U-UAAE Universal Arbitration Engine<br/>(Claim Verifier · Contradiction · 6-Dim Calibration · Final Gate)"]
 
-    AUTH --> GIPID["GIP-ID 1.0 Identity Registry<br/>MetaMask SIWE · Pure-Python secp256k1 · Ed25519 Nodes"]
+    AUTH --> GIPID["GIP-ID 1.1 Universal Wallet Identity<br/>MetaMask SIWE · WalletConnect v2 · EIP-6963 · Ed25519 Nodes"]
     AUTH --> SURV["SurvivalAgent & PoI Engine<br/>Monitor · Scout · Approval · Kill Switch"]
     SURV --> LED["Signed IntelligenceLedger & CreditLedger<br/>(Hash-Chained · Ed25519 Schema v2)"]
 ```
 
 ### Key Runtime Contracts
+- **Universal Unified Answer Arbitration Engine (`gajahmada_ai/arbitration/`):** Serves as the central final decision authority (`ACCEPT` / `REVISE` / `RETRIEVE_MORE` / `ABSTAIN`) across `GNNM-Tiny-01`, `GNNM-BumbleCore-12M`, `GNNM-BumbleCore-300M`, RAG, and AWI — enforcing independent evidence-based claim verification, contradiction detection, prompt-injection isolation, 6-dimensional confidence calibration with zero parameter-count bias, and quarantine-gated learning feedback (`arbitration_feedback.db`).
 - **Intent Routing, Model Selection & Conversation Memory (`gajahmada_ai/conversation/`, `neural/router.py`):** Classifies turns into 10 response strategies, resolves follow-up pronouns/`-nya` clitics within actor-isolated sessions, supports selectable Command Interface models (`GET /ai/models`: `auto`, `symbolic-rules`, local GNNM checkpoints, `.gguf`, or `bumblecore-gateway`), gates incoherent early-checkpoint native output (`quality.py`), and separates expandable source cards from natural paragraph responses.
 - **Automatic Web Intelligence (`gajahmada_ai/awi/`):** Routes queries across `INTERNAL_FIRST`, `WEB_SEARCH_REQUIRED`, and `HYBRID_INTELLIGENCE`; searches via pluggable adapters (`Wikipedia`, `DuckDuckGo`, `Brave`, `Tavily`, `SearXNG`); crawls with hop-by-hop SSRF/NAT64/MIME/size/`robots.txt` guards; validates source tiers (`Official`, `Government`, `Academic`, `Established News`, `Community`, `Unknown`) & cross-source conflicts; and separates ephemeral TTL evidence from GKDS-governed ingestion.
 - **Retrieval Providers & Relevance Gate (`gajahmada_ai/knowledge/`, `cognition/answer_relevance.py`):** Uses `FaissLocalProvider` when `faiss-cpu` is installed locally, falling back to pure-Python `LightweightRetrievalProvider` in minimal/serverless environments, and verifies candidate passages against query focus terms (ignoring question scaffolding such as `"nama"`/`"name"`) before answering.
@@ -64,5 +66,5 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Local Python / Server** | Local SQLite WAL (`knowledge_store/`) + optional Supabase pgvector | Optional local PyTorch (`GNNM-01-*`, `BumbleCore 300M`) & optional `faiss-cpu` | Development, self-hosted sovereign node, small CPU training |
 | **Dedicated Inference Node (Docker / Tunnel)** | Stateless checkpoint mount (`./models:/app/models:ro`, non-root `appuser`) | Authenticated `BumbleCore` Native Inference API (`Dockerfile.inference` + fail-closed Cloudflare Tunnel launcher) | Serving native `BumbleCore` over HTTPS to Vercel or remote clients |
-| **External CUDA GPU / Colab** | Google Drive / persistent volume | Full `BumbleCore 300M` streaming pretraining, SFT, & Safetensors export | Model training & checkpoint export ([`notebooks/train_bumblecore_300m_colab.ipynb`](notebooks/train_bumblecore_300m_colab.ipynb)) |
+| **External CUDA GPU / Colab** | Google Drive / persistent volume | Full `BumbleCore 300M` streaming pretraining, SFT, & Safetensors export | Model training & checkpoint export ([`notebooks/train_bumblecore_300m_id5_colab.ipynb`](notebooks/train_bumblecore_300m_id5_colab.ipynb)) |
 | **Vercel Free Serverless** | Ephemeral `/tmp` SQLite (or optional external Supabase pgvector) | No local `torch`/`faiss` (`<50 MB` bundle); connects optionally to remote BumbleCore Gateway with instant auto-fallback | Public Control Plane, Conversational UI, Brain Observatory, & Survival Status |
