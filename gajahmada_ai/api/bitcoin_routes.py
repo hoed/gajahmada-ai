@@ -34,17 +34,20 @@ from gajahmada_ai.bitcoin.wallet_adapter import BitcoinWalletAdapter
 
 
 class BitcoinChallengeRequest(BaseModel):
-    node_id: Optional[str] = Field(default=None, max_length=128)
+    node_id: str = Field(..., min_length=8, max_length=128)
+    node_ed25519_signature: str = Field(..., min_length=16, max_length=512)
     bitcoin_address: str = Field(..., min_length=14, max_length=90)
     challenge_domain: str = Field(default="gajahmada.local", max_length=128)
     proof_scheme: str = Field(default="BIP322", max_length=32)
     wallet_provider: str = Field(default="generic-bitcoin-wallet", max_length=64)
+    rebind: bool = False
 
 
 class BitcoinVerifyRequest(BaseModel):
     challenge_nonce: str = Field(..., min_length=8, max_length=128)
     signature: str = Field(..., min_length=16, max_length=1024)
     expected_domain: Optional[str] = Field(default=None, max_length=128)
+    expected_address: Optional[str] = Field(default=None, max_length=90)
 
 
 class BitcoinRevokeRequest(BaseModel):
@@ -175,22 +178,26 @@ def create_bitcoin_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRoute
     @router.post("/identity/challenge")
     def bitcoin_identity_challenge(req: BitcoinChallengeRequest):
         svc = _identity_service()
-        node_id = (req.node_id or "").strip() or _default_node_id()
         try:
             return svc.create_challenge(
-                node_id=node_id,
+                node_id=req.node_id,
+                node_ed25519_signature=req.node_ed25519_signature,
                 bitcoin_address=req.bitcoin_address,
                 challenge_domain=req.challenge_domain,
                 proof_scheme=req.proof_scheme,
                 wallet_provider=req.wallet_provider,
+                rebind=req.rebind,
             )
         except BitcoinDisabledError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail="Node ownership verification failed.") from exc
         except (ValueError, BitcoinNetworkMismatchError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except BitcoinIntegrationError as exc:
-            status = 429 if "RATE_LIMITED" in str(exc) else 400
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            msg = str(exc)
+            status = 429 if "RATE_LIMITED" in msg else (409 if "EXISTING_BINDING" in msg else 400)
+            raise HTTPException(status_code=status, detail=msg) from exc
 
     @router.post("/identity/verify")
     def bitcoin_identity_verify(req: BitcoinVerifyRequest):
@@ -200,6 +207,7 @@ def create_bitcoin_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRoute
                 challenge_nonce=req.challenge_nonce,
                 signature=req.signature,
                 expected_domain=req.expected_domain,
+                expected_address=req.expected_address,
             )
         except BitcoinDisabledError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -207,7 +215,7 @@ def create_bitcoin_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRoute
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except BitcoinIntegrationError as exc:
             msg = str(exc)
-            status = 401 if "OWNERSHIP_PROOF_INVALID" in msg else (409 if "REPLAY" in msg else 400)
+            status = 401 if "OWNERSHIP_PROOF_INVALID" in msg else (409 if ("REPLAY" in msg or "EXISTING_BINDING" in msg) else (429 if "RATE_LIMITED" in msg else 400))
             raise HTTPException(status_code=status, detail=msg) from exc
 
     @router.get("/identity/bindings")

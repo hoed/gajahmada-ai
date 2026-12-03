@@ -502,6 +502,7 @@ def ensure_initialized():
             btc_cfg,
             bitcoin_wallet_adapter,
             db_path=os.path.join(storage_dir, "bitcoin_identity.db"),
+            local_identity=identity,
         )
         bitcoin_anchoring_service = BitcoinAnchoringService(
             btc_cfg,
@@ -515,7 +516,11 @@ def ensure_initialized():
         )
 
     if federated_coordinator is None:
-        federated_coordinator = FederatedLearningCoordinator(local_identity=identity)
+        federated_coordinator = FederatedLearningCoordinator(
+            local_identity=identity,
+            db_path=os.path.join(storage_dir, "federated_learning.db"),
+            checkpoints_root=os.path.join(storage_dir, "fl_checkpoints"),
+        )
 
     if training_pipeline is None:
         training_pipeline = KnowledgeToModelPipeline(

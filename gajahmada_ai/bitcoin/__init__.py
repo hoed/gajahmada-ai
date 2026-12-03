@@ -11,6 +11,11 @@ from gajahmada_ai.bitcoin.anchoring import (
     BitcoinAnchoringService,
     build_op_return_commitment,
 )
+from gajahmada_ai.bitcoin.bip322 import (
+    decode_segwit_address,
+    encode_segwit_address,
+    verify_bip322_simple,
+)
 from gajahmada_ai.bitcoin.config import BitcoinConfig
 from gajahmada_ai.bitcoin.confirmation_tracker import ConfirmationStatus, ConfirmationTracker
 from gajahmada_ai.bitcoin.exceptions import (
@@ -24,7 +29,11 @@ from gajahmada_ai.bitcoin.exceptions import (
     BitcoinRPCTimeoutError,
 )
 from gajahmada_ai.bitcoin.gip_adapter import BitcoinGIPAdapter
-from gajahmada_ai.bitcoin.identity_binding import BitcoinIdentityBindingService
+from gajahmada_ai.bitcoin.identity_binding import (
+    BitcoinIdentityBindingService,
+    build_node_ownership_payload,
+    sign_node_ownership_request,
+)
 from gajahmada_ai.bitcoin.models import (
     BitcoinNetwork,
     BitcoinNetworkInfo,

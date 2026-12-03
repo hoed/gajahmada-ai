@@ -27,6 +27,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
 
+      - name: Run P0 Security & Cryptographic Hardening Suite (Release 2.8.4)
+        run: python -m pytest -q tests/bitcoin/ tests/learning/test_phase4_federated_learning.py tests/security/test_gip_id_1_0.py
+
       - name: Run automated test suite
         run: python -m pytest -q
 
@@ -65,6 +68,8 @@ jobs:
               ("HuggingFace Token", re.compile(r"\bhf_[A-Za-z0-9]{25,}\b")),
               ("PEM Private Key", re.compile(r"-----BEGIN (?:PRIVATE|RSA PRIVATE|EC PRIVATE|OPENSSH PRIVATE) KEY-----")),
               ("GitHub PAT", re.compile(r"\bghp_[A-Za-z0-9]{30,}\b")),
+              ("Bitcoin RPC Cookie", re.compile(r"__cookie__:[0-9a-fA-F]{16,}")),
+              ("Bitcoin BIP32 Extended Private Key", re.compile(r"\b(?:xprv|tprv|yprv|zprv)[1-9A-HJ-NP-Za-km-z]{20,}\b")),
           ]
           tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
           findings = []

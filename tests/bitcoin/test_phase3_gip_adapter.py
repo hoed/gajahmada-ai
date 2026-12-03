@@ -10,7 +10,10 @@ from fastapi.testclient import TestClient
 from gajahmada_ai.api import server
 from gajahmada_ai.bitcoin.config import BitcoinConfig
 from gajahmada_ai.bitcoin.gip_adapter import BitcoinGIPAdapter
-from gajahmada_ai.bitcoin.identity_binding import BitcoinIdentityBindingService
+from gajahmada_ai.bitcoin.identity_binding import (
+    BitcoinIdentityBindingService,
+    sign_node_ownership_request,
+)
 from gajahmada_ai.bitcoin.models import BitcoinNetwork
 from gajahmada_ai.bitcoin.wallet_adapter import BitcoinWalletAdapter
 from gajahmada_ai.network.discovery import PeerDiscoveryRegistry, PeerTrustState
@@ -63,8 +66,14 @@ def test_legacy_and_bitcoin_aware_gip_interoperability(tmp_path):
     assert res_legacy["peer"]["bitcoin_metadata"] is None
 
     # 2. Bitcoin-aware GIP/2.0 peer with verified identity binding
-    btc_peer_id = NodeIdentity()
-    ch = id_svc.create_challenge(node_id=btc_peer_id.node_id, bitcoin_address=REGTEST_ADDR)
+    btc_peer_id = NodeIdentity(key_path=str(tmp_path / "btc_peer.pem"))
+    ch = id_svc.create_challenge(
+        node_id=btc_peer_id.node_id,
+        node_ed25519_signature=sign_node_ownership_request(
+            btc_peer_id, bitcoin_network="regtest", bitcoin_address=REGTEST_ADDR
+        ),
+        bitcoin_address=REGTEST_ADDR,
+    )
     id_svc.verify_and_bind(
         challenge_nonce=ch["challenge_nonce"],
         signature=_sign(REGTEST_ADDR, ch["challenge_message"]),

@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.8.4] - 2026-12-03 — Critical Security & Federated Learning Hardening (P0-1 through P0-4)
+
+### Security
+- **P0-1 — Two-Layer Bitcoin Node Identity Ownership (`gajahmada_ai/bitcoin/identity_binding.py`, `gajahmada_ai/api/bitcoin_routes.py`):** Enforced Layer-A Ed25519 signature verification over canonical challenge request payloads (`node_id`, `bitcoin_network`, `bitcoin_address`, `challenge_domain`, `proof_scheme`, `rebind`) before issuing Bitcoin challenges, preventing arbitrary `node_id` hijacking. Blocked silent wallet replacement (`409 Conflict`) unless explicitly requested with an Ed25519-signed `rebind=True` and preserved full replacement history.
+- **P0-2 — Real Production BIP-322 Simple Verifier (`gajahmada_ai/bitcoin/bip322.py`, `gajahmada_ai/bitcoin/wallet_adapter.py`):** Implemented pure-Python BIP-322 Simple cryptographic verification for `P2WPKH` (SegWit v0 BIP-143 + ECDSA secp256k1) and `P2TR` (Taproot BIP-341 + BIP-340 Schnorr) with pure-Python RIPEMD-160 fallback, wired directly into production `BitcoinWalletAdapter` and `server.py`. Explicitly rejected unsupported `P2WSH`/`P2SH` scripts (fail closed).
+- **P0-3 — Atomic Nonce Lifecycle (`gajahmada_ai/bitcoin/identity_binding.py`):** Separated challenge verification into independent SQLite WAL `BEGIN IMMEDIATE` transactions (`CREATED -> PROCESSING -> CONSUMED | FAILED | EXPIRED`) so failed verification never rolls back nonce consumption, concurrent replay races are atomically blocked, and expired challenges can be swept via `cleanup_expired_challenges()`.
+- **P0-4 — Persistent Federated Learning, Real Checkpoint Updates & Signed Governance (`gajahmada_ai/learning/federated.py`, `gajahmada_ai/api/server.py`):** Added SQLite WAL persistence (`federated_learning.db`), Trusted Participant Registry with poisoning quarantine, real BumbleCore/GNNM checkpoint weight-delta application (`model.pt` / `weights.json` + SHA-256 + forward-pass smoke test), Ed25519-signed operator approvals (`sign_operator_approval`), and real checkpoint rollback verifying restored SHA-256.
+- **Database Migration & CI Hardening:** Added `gajahmada_ai/storage/migrations/003_bitcoin_identity_and_federated_learning.sql`, dedicated Release 2.8.4 P0 test suite (`tests/bitcoin/test_release_284_p0_hardening.py`), Bitcoin secret-leak patterns in `.github/workflows/ci.yml`, and full security report (`docs/RELEASE_2_8_4_SECURITY_REPORT.md`).
+
+---
+
 ## [2.8.3] - 2026-12-03 — Hybrid Bitcoin Intelligence Network, Apache-2.0 Legal-Tech Licensing & BumbleCore 5-Dataset Indonesian Continuation
 
 ### Added

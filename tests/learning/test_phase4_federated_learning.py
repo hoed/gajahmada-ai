@@ -14,12 +14,14 @@ Covers all Section 13E requirements:
 """
 from __future__ import annotations
 
+import json
 import pytest
 
 from gajahmada_ai.learning.federated import (
     FederatedLearningCoordinator,
     FederatedParticipantUpdate,
     FederatedRoundConfig,
+    sign_operator_approval,
 )
 from gajahmada_ai.security.crypto import NodeIdentity
 
@@ -47,7 +49,16 @@ def test_valid_federated_round_robust_aggregation_approval_and_rollback(tmp_path
     p1 = NodeIdentity(key_path=str(tmp_path / "p1.pem"))
     p2 = NodeIdentity(key_path=str(tmp_path / "p2.pem"))
     p3 = NodeIdentity(key_path=str(tmp_path / "p3.pem"))
-    coord = FederatedLearningCoordinator(local_identity=NodeIdentity(key_path=str(tmp_path / "coord.pem")), enabled=True)
+    op = NodeIdentity(key_path=str(tmp_path / "op.pem"))
+    base_dir = tmp_path / "base_w"
+    base_dir.mkdir()
+    (base_dir / "weights.json").write_text(json.dumps({"layer0": [0.0, 0.0]}), encoding="utf-8")
+    coord = FederatedLearningCoordinator(
+        local_identity=NodeIdentity(key_path=str(tmp_path / "coord.pem")),
+        db_path=str(tmp_path / "fl1.db"),
+        checkpoints_root=str(tmp_path / "ckpts1"),
+        enabled=True,
+    )
     cfg = FederatedRoundConfig(
         base_model_id="bumblecore-300m",
         model_architecture_hash=ARCH_HASH,
@@ -58,6 +69,8 @@ def test_valid_federated_round_robust_aggregation_approval_and_rollback(tmp_path
         max_eval_loss=5.5,
         min_eval_score=0.70,
         eligible_node_ids={p1.node_id, p2.node_id, p3.node_id},
+        base_checkpoint_dir=str(base_dir),
+        authorized_approver_ids={op.node_id},
     )
     rnd = coord.start_round(cfg, round_id="fl-r1")
     assert rnd["state"] == "OPEN"
@@ -91,16 +104,22 @@ def test_valid_federated_round_robust_aggregation_approval_and_rollback(tmp_path
     ev = coord.evaluate_candidate("fl-r1", eval_loss=4.85, eval_score=0.78)
     assert ev["state"] == "EVAL_PASSED"
 
-    # Promotion requires explicit human approver
+    # Promotion requires explicit signed human approver
     with pytest.raises(PermissionError):
-        coord.approve_and_promote("fl-r1", approver_id="")
+        coord.approve_and_promote("fl-r1", approver_id="", approval_signature="")
 
-    prom = coord.approve_and_promote("fl-r1", approver_id="operator-hoed", reason="Benchmarks improved")
+    op_sig = sign_operator_approval(
+        op,
+        round_id="fl-r1",
+        candidate_checkpoint_sha256=agg["candidate_checkpoint_sha256"],
+        evaluation_report_sha256=ev["evaluation"]["report_sha256"],
+    )
+    prom = coord.approve_and_promote("fl-r1", approver_id=op.node_id, approval_signature=op_sig, reason="Benchmarks improved")
     assert prom["status"] == "PROMOTED"
     assert coord.status()["active_promoted_round_id"] == "fl-r1"
 
     # Rollback restores previous state (None -> base model)
-    rb = coord.rollback_promotion(operator_id="operator-hoed", reason="Post-deploy regression check")
+    rb = coord.rollback_promotion(operator_id=op.node_id, reason="Post-deploy regression check")
     assert rb["status"] == "ROLLED_BACK"
     assert rb["active_promoted_round_id"] is None
 
@@ -187,4 +206,4 @@ def test_rejects_incompatible_poisoned_malicious_and_failed_eval(tmp_path):
     ev = coord.evaluate_candidate("fl-eval-fail", eval_loss=6.5, eval_score=0.50)
     assert ev["state"] == "EVAL_FAILED"
     with pytest.raises(RuntimeError, match="EVAL_FAILED"):
-        coord.approve_and_promote("fl-eval-fail", approver_id="operator-hoed")
+        coord.approve_and_promote("fl-eval-fail", approver_id="operator-hoed", approval_signature="dummy_sig_blocked_by_state")

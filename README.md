@@ -7,14 +7,14 @@
 **Sovereign Hybrid Knowledge, Conversational Intelligence, Survival Layer & Experimental `GNNM` Transformer**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v2.8.3](https://img.shields.io/badge/Release-v2.8.3-cyan.svg)](CHANGELOG.md)
+[![Release: v2.8.4](https://img.shields.io/badge/Release-v2.8.4-cyan.svg)](CHANGELOG.md)
 [![Tests: 356 Passed](https://img.shields.io/badge/Tests-356%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 
-[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [Security Report 2.8.4](docs/RELEASE_2_8_4_SECURITY_REPORT.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 

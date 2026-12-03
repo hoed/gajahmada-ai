@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from gajahmada_ai.bitcoin.bip322 import verify_bip322_simple
 from gajahmada_ai.bitcoin.config import BitcoinConfig
 from gajahmada_ai.bitcoin.exceptions import (
     BitcoinDisabledError,
@@ -83,9 +84,10 @@ def validate_address_for_network(address: str, expected_network: BitcoinNetwork)
 def supported_proof_schemes(address_type: str) -> Tuple[str, ...]:
     """Return supported message-signing schemes for a given Bitcoin address type."""
     if address_type == "P2PKH":
-        return ("BIP322", "BITCOIN_SIGNED_MESSAGE")
-    if address_type in ("P2WPKH", "P2SH", "P2TR", "P2WSH"):
+        return ("BITCOIN_SIGNED_MESSAGE",)
+    if address_type in ("P2WPKH", "P2TR"):
         return ("BIP322",)
+    # P2WSH / P2SH require full script/witness validation not yet enabled -> explicitly unsupported
     return ()
 
 
@@ -132,6 +134,8 @@ class BitcoinWalletAdapter:
             "wallet_available": isinstance(wallet_info, dict),
             "wallet_name": str(wallet_info.get("walletname")) if isinstance(wallet_info, dict) and wallet_info.get("walletname") else None,
             "supported_schemes": ["BIP322", "BITCOIN_SIGNED_MESSAGE"],
+            "supported_bip322_address_types": ["P2WPKH", "P2TR"],
+            "production_bip322_verifier": "pure_python_bip322_simple" if self._proof_verifier is None else "custom_injected",
             "custody_mode": "NON_CUSTODIAL_PROOF_ONLY",
         }
 
@@ -164,7 +168,7 @@ class BitcoinWalletAdapter:
         if not signature or len(signature.strip()) < 16 or not message:
             return False, "Missing or malformed signature/message."
 
-        # 1. Audited pluggable verifier (BIP-322 / hardware wallet / external verifier)
+        # 1. Explicit custom verifier (e.g., hardware/external audited verifier or isolated unit tests)
         if self._proof_verifier is not None:
             try:
                 ok = bool(self._proof_verifier(address.strip(), message, signature.strip(), scheme))
@@ -172,7 +176,16 @@ class BitcoinWalletAdapter:
             except Exception as exc:
                 return False, f"VERIFIER_ERROR:{type(exc).__name__}"
 
-        # 2. Bitcoin Core `verifymessage` RPC fallback (legacy P2PKH / BITCOIN_SIGNED_MESSAGE only)
+        # 2. Production BIP-322 Simple verifier (P2WPKH SegWit v0 & P2TR Taproot v1)
+        if scheme == "BIP322" and addr_type in ("P2WPKH", "P2TR"):
+            return verify_bip322_simple(
+                address.strip(),
+                message,
+                signature.strip(),
+                expected_network=self.config.network,
+            )
+
+        # 3. Bitcoin Core `verifymessage` RPC fallback (legacy P2PKH / BITCOIN_SIGNED_MESSAGE only)
         if scheme == "BITCOIN_SIGNED_MESSAGE" and addr_type == "P2PKH" and self.rpc is not None:
             try:
                 res = self.rpc.call("verifymessage", [address.strip(), signature.strip(), message])
@@ -180,4 +193,4 @@ class BitcoinWalletAdapter:
             except BitcoinIntegrationError as exc:
                 return False, f"RPC_VERIFY_FAILED:{exc}"
 
-        return False, f"NO_AUDITED_VERIFIER_CONFIGURED_FOR_{scheme}"
+        return False, f"UNSUPPORTED_PROOF_SCHEME_OR_ADDRESS_TYPE:{scheme}:{addr_type}"
