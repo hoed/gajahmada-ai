@@ -1290,7 +1290,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             from gajahmada_ai.knowledge.world_facts import get_world_knowledge_corpus as _build_wf
 
             wf_match = _sel_wf(query_text, _build_wf())
-            if wf_match:
+            if wf_match and _internal_matches_query_entity(wf_match):
                 arb_evidence.append({
                     "content": wf_match,
                     "source_name": "sovereign_world_facts",
