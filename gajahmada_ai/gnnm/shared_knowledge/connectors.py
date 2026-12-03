@@ -8,6 +8,7 @@ and license metadata (zero fabricated URLs or fake verification states).
 """
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import json
 import os
@@ -73,7 +74,7 @@ def load_records_from_file(path: str, *, default_source: Optional[Dict[str, Any]
     elif ext == ".parquet":
         if importlib.util.find_spec("pyarrow") is None:
             raise RuntimeError("Parquet loading requires optional 'pyarrow' dependency.")
-        import pyarrow.parquet as pq  # type: ignore
+        pq = importlib.import_module("pyarrow.parquet")
 
         table = pq.read_table(path)
         for rec in table.to_pylist():

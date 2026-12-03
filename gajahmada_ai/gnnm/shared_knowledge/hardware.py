@@ -8,6 +8,7 @@ precision, and workers to actual CPU / CUDA hardware.
 """
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 import shutil
@@ -40,7 +41,7 @@ def inspect_training_hardware(work_dir: str = ".") -> Dict[str, Any]:
     vram_gb = 0.0
     backend = "unavailable"
     if torch_avail:
-        import torch
+        torch = importlib.import_module("torch")
 
         cuda_avail = bool(torch.cuda.is_available())
         if cuda_avail:

@@ -12,6 +12,7 @@ Non-negotiable guarantees:
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import math
 import os
@@ -77,8 +78,8 @@ def _encode_corpus_batches(
 
 
 def _eval_validation_loss(model: Any, val_seqs: List[List[int]], pad_id: int, device: str) -> float:
-    import torch
-    import torch.nn.functional as F
+    torch = importlib.import_module("torch")
+    F = importlib.import_module("torch.nn.functional")
 
     if not val_seqs:
         return float("nan")
@@ -125,8 +126,8 @@ def run_shared_knowledge_training(
     if base_real == out_real:
         raise ValueError("Refusing to overwrite base production checkpoint directory!")
 
-    import torch
-    import torch.nn.functional as F
+    torch = importlib.import_module("torch")
+    F = importlib.import_module("torch.nn.functional")
     from gajahmada_ai.gnnm.config import GNNMConfig
     from gajahmada_ai.gnnm.model import GNNMTransformer
     from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
