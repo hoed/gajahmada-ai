@@ -1160,9 +1160,14 @@ async def ai_chat(req: ChatRequest, request: Request):
             if route_dec.strategy.value != "ABSTAIN_UNANSWERABLE" and not already_answered_well and (
                 insufficient_internal or route_dec.strategy.value in ("WEB_SEARCH_REQUIRED", "HYBRID_INTELLIGENCE")
             ):
+                _filtered_internal = (
+                    [p for p in internal_passages if any(e in p.lower() for e in _q_entities)]
+                    if _q_entities
+                    else internal_passages
+                )
                 awi_res = awi_orchestrator.answer_query(
                     query_text,
-                    internal_passages=internal_passages,
+                    internal_passages=_filtered_internal,
                     model_router=engine.router if engine else None,
                     preferred_backend=model_sel.get("preferred_backend"),
                     selected_model=model_sel.get("effective_model"),
@@ -1352,7 +1357,8 @@ async def ai_chat(req: ChatRequest, request: Request):
             "validated": True,
         }
     elif (
-        composed is not None
+        not _has_web_evidence
+        and composed is not None
         and composed.origin in ("rule_knowledge", "rule_based_fallback")
         and reasoning_res.verification_status in ("VERIFIED", "MODEL_ASSESSED")
         and response
