@@ -992,6 +992,18 @@ async def ai_chat(req: ChatRequest, request: Request):
     dialogue_act = None if legacy_style else (
         detect_dialogue_act(req.prompt) if intent_res.intent == ConversationIntent.CASUAL_CONVERSATION else None
     )
+    if not legacy_style and dialogue_act is None and not use_knowledge:
+        _ql_fact = f" {query_text.lower()} "
+        if any(
+            kw in _ql_fact
+            for kw in (
+                " ibu kota ", " ibukota ", " mana", " siapa ", " apa ", " kapan ",
+                " dimana ", " di mana ", " berapa ", " mengapa ", " kenapa ", " bagaimana ",
+                " provinsi ", " negara ", " presiden ", " menteri ", " sejarah ",
+                " who ", " what ", " where ", " when ", " which ", " capital ", " president ",
+            )
+        ):
+            use_knowledge = True
     conversation_context = (
         "" if (legacy_style or session is None) else conversation_memory.build_context(session, query_text)
     )
@@ -1109,18 +1121,24 @@ async def ai_chat(req: ChatRequest, request: Request):
         if not is_exact_math:
             internal_passages = [m["content"] for m in memory_records if m.get("content")]
             route_dec = awi_orchestrator.router.route(query_text, internal_passages=internal_passages)
+            from gajahmada_ai.cognition.answer_relevance import relevance_score as _awi_rel_score
+
+            _cur_rel = _awi_rel_score(query_text, response) if response else 0.0
             insufficient_internal = (
                 (composed and composed.origin == "unavailable")
                 or "belum menemukan" in (response or "").lower()
+                or (
+                    composed is not None
+                    and composed.origin == "native_bumblecore"
+                    and (_cur_rel < 0.55 or not memory_records)
+                )
             )
             # Never query web for unanswerable future/fictional queries, and never overwrite an already-verified high-relevance internal answer
-            from gajahmada_ai.cognition.answer_relevance import relevance_score as _awi_rel_score
-
             already_answered_well = (
                 not insufficient_internal
                 and not extra_sources
                 and bool(response)
-                and _awi_rel_score(query_text, response) >= 0.65
+                and _cur_rel >= 0.65
                 and route_dec.category.value not in ("live_price_data", "latest_news")
             )
             if route_dec.strategy.value != "ABSTAIN_UNANSWERABLE" and not already_answered_well and (
@@ -1299,7 +1317,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             "validated": True,
         }
     elif (
-        (not use_knowledge or "creative" in (intent_res.intent.value or "").lower())
+        "creative" in (intent_res.intent.value or "").lower()
         and composed is not None
         and composed.origin == "native_bumblecore"
         and response
