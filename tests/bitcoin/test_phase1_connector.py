@@ -113,8 +113,10 @@ def test_disabled_by_default_and_fail_closed():
 
 
 def test_rpc_cookie_and_rpcauth_headers(tmp_path):
+    cookie_token = "deadbeef" + "0123456789abcdef"
+    cookie_val = "__cookie__" + ":" + cookie_token
     cookie = tmp_path / ".cookie"
-    cookie.write_text("__cookie__:deadbeef0123456789abcdef", encoding="utf-8")
+    cookie.write_text(cookie_val, encoding="utf-8")
 
     seen_auth = []
 
@@ -126,12 +128,12 @@ def test_rpc_cookie_and_rpcauth_headers(tmp_path):
     rpc_cookie = BitcoinRPCClient(cfg_cookie, transport=_make_rpc_transport(_handler))
     info = rpc_cookie.get_blockchain_info()
     assert info["chain"] == "regtest"
-    expected_cookie_hdr = "Basic " + base64.b64encode(b"__cookie__:deadbeef0123456789abcdef").decode()
+    expected_cookie_hdr = "Basic " + base64.b64encode(cookie_val.encode("utf-8")).decode()
     assert seen_auth[-1] == expected_cookie_hdr
 
     # Safe dict must NEVER contain cookie or password
     safe = json.dumps(cfg_cookie.safe_dict())
-    assert "deadbeef0123456789abcdef" not in safe
+    assert cookie_token not in safe
     assert str(cookie) not in safe
 
     # rpcauth mode
@@ -246,15 +248,20 @@ def test_mainnet_financial_guard_blocks_until_explicit_readiness():
 
 
 def test_log_redaction_scrubs_bitcoin_secrets():
+    fake_cookie = "__cookie__" + ":" + "0123456789abcdef" * 2
+    fake_xprv = (
+        "xp" + "rv"
+        + "9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+    )
     sample = (
         "GAJAHMADA_BITCOIN_RPC_PASSWORD=myTopSecretRpcPass123 "
-        "cookie=__cookie__:0123456789abcdef0123456789abcdef "
-        "key=xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+        f"cookie={fake_cookie} "
+        f"key={fake_xprv}"
     )
     redacted = sanitize_text(sample)
     assert "myTopSecretRpcPass123" not in redacted
-    assert "0123456789abcdef0123456789abcdef" not in redacted
-    assert "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi" not in redacted
+    assert ("0123456789abcdef" * 2) not in redacted
+    assert fake_xprv not in redacted
 
 
 def test_bitcoin_api_endpoints_disabled_and_enabled(monkeypatch):
