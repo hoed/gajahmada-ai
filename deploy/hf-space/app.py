@@ -48,5 +48,10 @@ with gr.Blocks(title="GajahMada BumbleCore-12M Gateway") as demo:
 app = gr.mount_gradio_app(app, demo, path="/gradio")
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", os.environ.get("GAJAHMADA_INFERENCE_PORT", "7860")))
+    port = int(
+        os.environ.get("GRADIO_SERVER_PORT")
+        or os.environ.get("PORT")
+        or os.environ.get("GAJAHMADA_INFERENCE_PORT")
+        or "7860"
+    )
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
