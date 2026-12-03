@@ -13,8 +13,14 @@ from __future__ import annotations
 import secrets
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from gajahmada_ai.arbitration.final_authority import (
+    enforce_final_answer,
+    stream_authorized_answer,
+    verify_response_consistency,
+)
 from gajahmada_ai.arbitration.universal_engine import UniversalArbitrationEngine
 
 
@@ -68,16 +74,43 @@ def create_arbitration_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
     @router.post("/arbitrate")
     def arbitrate_answers(req: ArbitrateRequest):
         eng = _engine()
-        res = eng.arbitrate(
+        fin = enforce_final_answer(
             query=req.query,
             candidates=req.candidates,
             evidence=req.evidence,
+            engine=eng,
+            endpoint="/api/v2/arbitration/arbitrate",
             retrieval_context={
                 "allow_adaptive_retrieval": req.allow_adaptive_retrieval,
                 "max_attempts": req.max_attempts,
             },
         )
-        return res.to_dict()
+        verify_response_consistency(
+            fin,
+            delivered_text=fin.final_answer,
+            expected_request_id=fin.request_id,
+        )
+        resp = fin.to_contract_dict()
+        resp["final_answer"] = fin.final_answer
+        return resp
+
+    @router.post("/stream")
+    def stream_arbitrated_answer(req: ArbitrateRequest):
+        eng = _engine()
+        return StreamingResponse(
+            stream_authorized_answer(
+                query=req.query,
+                candidates=req.candidates,
+                evidence=req.evidence,
+                engine=eng,
+                endpoint="/api/v2/arbitration/stream",
+                retrieval_context={
+                    "allow_adaptive_retrieval": req.allow_adaptive_retrieval,
+                    "max_attempts": req.max_attempts,
+                },
+            ),
+            media_type="text/event-stream",
+        )
 
     @router.get("/feedback/summary")
     def feedback_summary(x_api_key: Optional[str] = Header(default=None)):

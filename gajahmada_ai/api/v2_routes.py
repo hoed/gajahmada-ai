@@ -2,6 +2,10 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from gajahmada_ai.arbitration.final_authority import (
+    enforce_final_answer,
+    verify_response_consistency,
+)
 from gajahmada_ai.blockchain.chain import LedgerEventType
 from gajahmada_ai.knowledge.interfaces import KnowledgeAccessContext
 from gajahmada_ai.memory.authorization import MemoryAuthorizationService
@@ -224,7 +228,55 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                 identity,
                 metadata={"reasoning_id": result.reasoning_id, "epistemic_status": epistemic_status.value},
             )
-        return result.model_dump()
+        # Mandatory U-UAAE Final Response Authority for /api/v2/intelligence/ask & /api/v2/reasoning
+        arb_eng = rt.get("arbitration_engine")
+        is_exact_math = bool((result.capabilities_used or {}).get("symbolic_used_in_this_call"))
+        v2_ev = list(retrieved or [])
+        for ev_item in (result.evidence or []):
+            if isinstance(ev_item, dict) and (ev_item.get("content") or ev_item.get("snippet")):
+                v2_ev.append(ev_item)
+            elif hasattr(ev_item, "content") and getattr(ev_item, "content", ""):
+                v2_ev.append({
+                    "content": str(getattr(ev_item, "content")),
+                    "source_name": str(getattr(ev_item, "source", "internal_verified")),
+                    "source_type": "trusted_dataset",
+                    "verification_status": "VERIFIED",
+                })
+        det_pol = (
+            {
+                "kind": "symbolic_math",
+                "expression": req.objective,
+                "method": "ast_symbolic_reasoner",
+                "result": result.conclusion,
+                "validated": True,
+            }
+            if is_exact_math
+            else None
+        )
+        fin = enforce_final_answer(
+            query=req.objective,
+            candidates=[{
+                "candidate_id": f"v2-{result.reasoning_id}",
+                "model_id": (result.capabilities_used or {}).get("selected_model") or "gajahmada-cognitive",
+                "answer_text": result.conclusion,
+                "source_type": "cognitive_pipeline",
+            }],
+            evidence=v2_ev,
+            engine=arb_eng,
+            endpoint=str(request.url.path),
+            retrieval_context={"allow_adaptive_retrieval": False},
+            deterministic_policy=det_pol,
+        )
+        out = result.model_dump()
+        if not fin.shadow_mode:
+            out["conclusion"] = fin.final_answer
+            verify_response_consistency(
+                fin,
+                delivered_text=out["conclusion"],
+                expected_request_id=fin.request_id,
+            )
+        out["arbitration"] = fin.to_contract_dict()
+        return out
 
     # ─── 2. /api/v2/reasoning (Internal Operational Endpoints — Authenticated) ──
     @router.get("/reasoning")

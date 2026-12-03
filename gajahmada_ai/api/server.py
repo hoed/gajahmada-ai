@@ -53,6 +53,10 @@ from gajahmada_ai.api.awi_routes import create_awi_router
 from gajahmada_ai.api.bitcoin_routes import create_bitcoin_router
 from gajahmada_ai.api.arbitration_routes import create_arbitration_router
 from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
+from gajahmada_ai.arbitration.final_authority import (
+    enforce_final_answer,
+    verify_response_consistency,
+)
 from gajahmada_ai.arbitration.retrieval_controller import AdaptiveRetrievalController
 from gajahmada_ai.arbitration.universal_engine import UniversalArbitrationEngine
 from gajahmada_ai.api.gip_id_routes import create_gip_id_router
@@ -1138,6 +1142,7 @@ async def ai_chat(req: ChatRequest, request: Request):
                             "title": s.get("title", s.get("domain", "Sumber")),
                             "url": s.get("canonical_url") or s.get("source_url", ""),
                             "domain": s.get("domain", ""),
+                            "snippet": s.get("snippet") or s.get("excerpt") or s.get("content") or s.get("text") or "",
                             "publication_date": s.get("publication_date"),
                             "retrieved_at": s.get("retrieved_at"),
                             "source_type": s.get("source_type", "Unknown"),
@@ -1152,79 +1157,119 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     is_priv_caller = _is_privileged_actor(actor_info)
 
-    # ── Universal Unified Answer Arbitration Engine (U-UAAE) Final Authority Gate ──
-    arbitration_payload: Optional[Dict[str, Any]] = None
-    if arbitration_engine is not None and not legacy_style:
-        arb_candidates: List[Dict[str, Any]] = []
-        active_mid = (
-            (reasoning_res.capabilities_used or {}).get("selected_model")
-            or model_sel.get("effective_model")
-            or "gajahmada-hybrid"
-        )
-        if response and response.strip():
-            arb_candidates.append({
-                "model_id": str(active_mid),
-                "answer_text": response,
-                "source_type": "awi_fused" if (awi_payload and awi_payload.get("sources")) else "cognitive_pipeline",
-            })
-        if awi_payload and awi_payload.get("answer") and awi_payload.get("answer") != response:
-            arb_candidates.append({
-                "model_id": "awi-web-intelligence",
-                "answer_text": str(awi_payload.get("answer")),
-                "source_type": "awi_web",
-            })
-        arb_evidence: List[Dict[str, Any]] = list(memory_records)
-        for src in extra_sources:
-            if isinstance(src, dict):
+    # ── Universal Unified Answer Arbitration Engine (U-UAAE) Mandatory Final Authority ──
+    # NO ARBITRATION — NO ANSWER. Applies to ALL paths including legacy_style, dialogue, and symbolic math.
+    arb_candidates: List[Dict[str, Any]] = []
+    active_mid = (
+        (reasoning_res.capabilities_used or {}).get("selected_model")
+        or model_sel.get("effective_model")
+        or "gajahmada-hybrid"
+    )
+    if response and response.strip():
+        arb_candidates.append({
+            "candidate_id": f"cand-primary-{int(start * 1000)}",
+            "model_id": str(active_mid),
+            "answer_text": response,
+            "source_type": "awi_fused" if (awi_payload and awi_payload.get("sources")) else "cognitive_pipeline",
+        })
+    if awi_payload and awi_payload.get("answer") and awi_payload.get("answer") != response:
+        arb_candidates.append({
+            "candidate_id": f"cand-awi-{int(start * 1000)}",
+            "model_id": "awi-web-intelligence",
+            "answer_text": str(awi_payload.get("answer")),
+            "source_type": "awi_web",
+        })
+
+    arb_evidence: List[Dict[str, Any]] = list(memory_records)
+    for ev_item in (reasoning_res.evidence or []):
+        if isinstance(ev_item, dict):
+            ev_txt = str(ev_item.get("content") or ev_item.get("snippet") or ev_item.get("text") or "").strip()
+            if ev_txt:
                 arb_evidence.append({
-                    "content": src.get("snippet") or src.get("title") or "",
-                    "source_name": src.get("title") or src.get("domain") or "web",
-                    "source_url": src.get("url"),
-                    "published_at": src.get("publication_date"),
-                    "source_type": src.get("source_type") or "web",
-                    "verification_status": src.get("verification_status") or "UNVERIFIED",
+                    "content": ev_txt,
+                    "source_name": str(ev_item.get("source") or ev_item.get("title") or "internal_verified"),
+                    "source_type": str(ev_item.get("source_type") or "trusted_dataset"),
+                    "verification_status": str(ev_item.get("verification_status") or "VERIFIED"),
                 })
-        # Include verified symbolic/exact math or dialogue_act grounding so U-UAAE recognizes deterministic proof
-        is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
-        if is_exact_math_call or dialogue_act is not None:
+        elif hasattr(ev_item, "content") and getattr(ev_item, "content", ""):
             arb_evidence.append({
-                "content": response,
-                "source_name": "symbolic_exact_reasoner" if is_exact_math_call else "dialogue_act_handler",
-                "source_type": "primary_official",
+                "content": str(getattr(ev_item, "content")),
+                "source_name": str(getattr(ev_item, "source", "internal_verified")),
+                "source_type": "trusted_dataset",
                 "verification_status": "VERIFIED",
             })
-        arb_res = arbitration_engine.arbitrate(
-            query=query_text,
-            candidates=arb_candidates,
-            evidence=arb_evidence,
-            model_context={"requested_model": req.model or "auto"},
-            retrieval_context={"allow_adaptive_retrieval": False},
-        )
-        arbitration_payload = {
-            "request_id": arb_res.request_id,
-            "authorized_by": arb_res.authorized_by,
-            "outcome": arb_res.outcome.value,
-            "selected_model_id": arb_res.selected_model_id,
-            "contributing_models": arb_res.contributing_models,
-            "verification_status": arb_res.verification_status,
-            "confidence": arb_res.confidence.to_dict(),
-            "abstained": arb_res.abstained,
-            "disagreement_detected": arb_res.disagreement_detected,
-            "provenance": arb_res.provenance,
+    for src in extra_sources:
+        if isinstance(src, dict):
+            ev_body = (
+                src.get("snippet")
+                or (awi_payload.get("answer", "") if (awi_payload and awi_payload.get("sources")) else "")
+                or src.get("title")
+                or ""
+            )
+            arb_evidence.append({
+                "content": ev_body,
+                "source_name": src.get("title") or src.get("domain") or "web",
+                "source_url": src.get("url"),
+                "published_at": src.get("publication_date"),
+                "source_type": src.get("source_type") or "web",
+                "verification_status": src.get("verification_status") or "UNVERIFIED",
+            })
+
+    is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
+    det_policy: Optional[Dict[str, Any]] = None
+    if is_exact_math_call:
+        det_policy = {
+            "kind": "symbolic_math",
+            "expression": query_text,
+            "method": "ast_symbolic_reasoner",
+            "result": response,
+            "validated": True,
         }
-        # Enforce U-UAAE final authority on unanswerable/contradicted factual queries
-        if (
-            not is_exact_math_call
-            and dialogue_act is None
-            and arb_res.abstained
-            and arb_res.provenance.get("query_complexity") == "UNANSWERABLE"
-        ):
-            response = arb_res.final_answer
-        if is_priv_caller and arbitration_engine.feedback_store is not None:
-            try:
-                arbitration_engine.feedback_store.record_arbitration(arb_res)
-            except Exception:
-                pass
+    elif dialogue_act is not None:
+        det_policy = {
+            "kind": "dialogue_act",
+            "act": str(dialogue_act),
+            "reply_text": response,
+            "validated": True,
+        }
+
+    def _audit_uuaae(audit_rec: Dict[str, Any]) -> None:
+        record_log(
+            "arbitration.uuaae",
+            "WARN" if audit_rec.get("error_code") else "INFO",
+            f"U-UAAE {audit_rec.get('endpoint')} decision={audit_rec.get('decision')} "
+            f"authorized={audit_rec.get('authorized')} req={audit_rec.get('request_id')} "
+            f"final_hash={str(audit_rec.get('final_answer_hash', ''))[:12]}",
+            event="uuaae.finalization",
+            metadata=audit_rec,
+        )
+
+    fin_res = enforce_final_answer(
+        query=query_text,
+        candidates=arb_candidates,
+        evidence=arb_evidence,
+        engine=arbitration_engine,
+        endpoint="/ai/chat",
+        model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
+        retrieval_context={"allow_adaptive_retrieval": False},
+        deterministic_policy=det_policy,
+        legacy_path_invoked=legacy_style,
+        audit_callback=_audit_uuaae,
+    )
+    if not fin_res.shadow_mode:
+        response = fin_res.final_answer
+        verify_response_consistency(
+            fin_res,
+            delivered_text=response,
+            expected_request_id=fin_res.request_id,
+        )
+    arbitration_payload = fin_res.to_contract_dict()
+
+    if is_priv_caller and arbitration_engine is not None and arbitration_engine.feedback_store is not None and fin_res.raw_arbitration is not None:
+        try:
+            arbitration_engine.feedback_store.record_arbitration(fin_res.raw_arbitration)
+        except Exception:
+            pass
 
     # Closed-loop Experience Extraction & Bounded Strategy Adaptation (Privileged Operators Only)
     learning_outcome = (

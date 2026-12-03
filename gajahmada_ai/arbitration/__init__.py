@@ -9,6 +9,13 @@ from gajahmada_ai.arbitration.confidence_calibrator import UniversalConfidenceCa
 from gajahmada_ai.arbitration.contradiction_detector import ArbitrationContradictionDetector
 from gajahmada_ai.arbitration.evidence_manager import EvidenceManager
 from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
+from gajahmada_ai.arbitration.final_authority import (
+    FinalizationIntegrityError,
+    FinalizationResult,
+    enforce_final_answer,
+    stream_authorized_answer,
+    verify_response_consistency,
+)
 from gajahmada_ai.arbitration.model_adapter import (
     BumbleCore12MAdapter,
     BumbleCore300MAdapter,
@@ -48,6 +55,8 @@ __all__ = [
     "EvidenceItem",
     "EvidenceManager",
     "FinalArbitratedResponse",
+    "FinalizationIntegrityError",
+    "FinalizationResult",
     "FutureModelAdapter",
     "GNNMTiny01Adapter",
     "IntelligentModelRouter",
@@ -62,5 +71,8 @@ __all__ = [
     "UniversalConfidenceCalibrator",
     "UniversalModelAdapter",
     "UniversalModelRegistry",
+    "enforce_final_answer",
     "extract_atomic_claims",
+    "stream_authorized_answer",
+    "verify_response_consistency",
 ]
