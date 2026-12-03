@@ -1,22 +1,16 @@
 """
-GajahMada AI — BumbleCore-12M-GK-v1.1 Gateway for FREE Hugging Face Spaces (Gradio SDK, CPU Basic).
+GajahMada AI — BumbleCore-12M-GK-v1.1 Gateway for FREE Hugging Face Spaces
+(works natively on both Gradio ZeroGPU and Gradio CPU Basic).
 
-Serves BOTH:
-  1. Authenticated BumbleCore Native Inference API at root:
-       GET  /health
-       GET  /v1/models
-       POST /v1/generate
-       POST /v1/chat/completions
-     (connects directly to Vercel via GAJAHMADA_INFERENCE_URL + GAJAHMADA_INFERENCE_KEY)
-  2. Lightweight Gradio status UI at /gradio (root / redirects to /gradio).
+Uses `demo.launch(prevent_thread_lock=True)` so Hugging Face's ZeroGPU proxy
+handles port binding without conflicts, then attaches the authenticated
+BumbleCore Native Inference ASGI app for `/health` and `/v1/*`.
 """
 from __future__ import annotations
 
 import importlib
 import os
-
-from fastapi.responses import RedirectResponse
-import uvicorn
+import threading
 
 from gajahmada_ai.inference_server.app import InferenceServiceConfig, create_inference_app
 
@@ -26,13 +20,7 @@ os.environ.setdefault("GAJAHMADA_INFERENCE_DEVICE", "cpu")
 os.environ.setdefault("GAJAHMADA_INFERENCE_PRECISION", "fp32")
 
 cfg = InferenceServiceConfig.from_env()
-app = create_inference_app(config=cfg)
-
-
-@app.get("/", include_in_schema=False)
-def _root_redirect():
-    return RedirectResponse(url="/gradio")
-
+bumblecore_app = create_inference_app(config=cfg)
 
 gr = importlib.import_module("gradio")
 with gr.Blocks(title="GajahMada BumbleCore-12M Gateway") as demo:
@@ -45,13 +33,18 @@ with gr.Blocks(title="GajahMada BumbleCore-12M Gateway") as demo:
         "- **Vercel Integration:** Set `GAJAHMADA_INFERENCE_URL` dan `GAJAHMADA_INFERENCE_KEY` di Vercel."
     )
 
-app = gr.mount_gradio_app(app, demo, path="/gradio")
+demo.launch(prevent_thread_lock=True)
 
-if __name__ == "__main__":
-    port = int(
-        os.environ.get("GRADIO_SERVER_PORT")
-        or os.environ.get("PORT")
-        or os.environ.get("GAJAHMADA_INFERENCE_PORT")
-        or "7860"
-    )
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="info")
+if getattr(demo, "app", None) is not None:
+    _gradio_stack = demo.app.middleware_stack or demo.app.build_middleware_stack()
+
+    async def _bumblecore_dispatch(scope, receive, send):
+        if scope.get("type") == "http":
+            path = scope.get("path", "")
+            if path == "/health" or path.startswith("/v1/"):
+                return await bumblecore_app(scope, receive, send)
+        return await _gradio_stack(scope, receive, send)
+
+    demo.app.middleware_stack = _bumblecore_dispatch
+
+threading.Event().wait()
