@@ -121,7 +121,7 @@ tags:
 
 # {cfg.name} (`{repo_id}`)
 
-**Full Name:** GajahMada GNNM BumbleCore 300M (Release 2.6)  
+**Full Name:** GajahMada GNNM BumbleCore 300M (Release 2.8.2)  
 **Source Repository:** [github.com/hoed/gajahmada-ai](https://github.com/hoed/gajahmada-ai) · **Live Control Plane:** [gajahmada.vercel.app](https://gajahmada.vercel.app/)  
 **Architecture:** Custom Native GNNM Decoder-Only Transformer (`Pre-Norm RMSNorm + RoPE + GQA + SwiGLU + Gradient Checkpointing`, **NOT** standard Hugging Face `transformers` AutoModel format — load with `gajahmada_ai.gnnm.inference.GNNMInferenceEngine`).
 
@@ -131,7 +131,7 @@ tags:
 - **Vocabulary Size / Context Length:** `{cfg.vocab_size:,}` (`gnnm-bpe-v1` lossless byte-level BPE) / `{cfg.max_seq_len}`
 - **Artifact Formats:** `model.safetensors` + native `model.pt` (`max_logit_diff = 0.0` verified parity; excludes optimizer state)
 
-## Dataset Governance & Corpus Mix (Release 2.6)
+## Dataset Governance & Corpus Mix (Release 2.8.2)
 Curated through the 13-module **GNNM Hugging Face Dataset Acquisition & Governance Pipeline** (`gajahmada_ai/gnnm/data/huggingface/`):
 - **Fail-Closed Governance:** 6-tier license classification, sealed `ReviewerApprovalEvidence`, 9-state SQLite WAL `HuggingFaceDatasetRegistry` (`READY_FOR_TRAINING` gate), Unicode NFC + PII redaction, quality filtering, and SHA-256 + 64-bit SimHash cross-split deduplication.
 - **Target Pretraining Mix (`3,276,800,000` tokens, 55% single-source dominance cap):** Indonesian (`40%`), Multilingual EN/MS/JV/SU (`20%`), Logical & Mathematical Reasoning (`15%`), Encyclopedia & Factual Knowledge (`15%`), and Programming Python/JS/TS/C++/SQL (`10%`).
@@ -305,7 +305,7 @@ def export_inference_artifact(
     val_metrics = (training_metadata or {}).get("validation_metrics") or {}
     manifest = {
         "format": "custom_gnnm_native",
-        "release": "bumblecore-2.6",
+        "release": "bumblecore-2.8.2",
         "transformers_auto_compatible": False,
         "safetensors_exported": safetensors_used,
         "exported_at": datetime.now(timezone.utc).isoformat(),
