@@ -1,0 +1,23 @@
+{
+  "quality": {
+    "input_records": 294,
+    "accepted_records": 294,
+    "quarantined_records": 0,
+    "rejected_reasons": {},
+    "exact_duplicates_removed": 0,
+    "near_duplicates_removed": 0,
+    "contradictions_flagged": 1446
+  },
+  "leakage": {
+    "leakage_free": true,
+    "group_overlap_count": 0,
+    "question_overlap_count": 0
+  },
+  "splits": {
+    "total_validated": 294,
+    "train": 272,
+    "validation": 11,
+    "test": 11,
+    "quarantined": 0
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "corpus_name": "GNNM General Knowledge Corpus",
+  "dataset_version": "1.0",
+  "preprocessing_version": "1.0.0",
+  "build_timestamp_utc": "2026-12-03T13:55:34Z",
+  "domains_required": [
+    "economics",
+    "everyday_general_knowledge",
+    "general_health_education",
+    "geography",
+    "government_and_civics",
+    "history",
+    "language_and_linguistics",
+    "logical_and_analytical_reasoning",
+    "mathematics",
+    "science",
+    "society_and_culture",
+    "technology_and_computing"
+  ],
+  "domains_present_count": 12,
+  "domain_distribution": {
+    "geography": 102,
+    "economics": 24,
+    "everyday_general_knowledge": 76,
+    "science": 62,
+    "language_and_linguistics": 4,
+    "history": 4,
+    "mathematics": 4,
+    "technology_and_computing": 4,
+    "society_and_culture": 3,
+    "government_and_civics": 3,
+    "general_health_education": 3,
+    "logical_and_analytical_reasoning": 5
+  },
+  "language_distribution": {
+    "id": 288,
+    "en": 6
+  },
+  "source_list": [
+    "gajahmada_curated_gk_v1"
+  ],
+  "license_inventory": {
+    "Apache-2.0": 294
+  },
+  "split_statistics": {
+    "total_validated": 294,
+    "train": 272,
+    "validation": 11,
+    "test": 11,
+    "quarantined": 0
+  },
+  "dataset_hashes": {
+    "raw_sha256": "271894ee61624681053c147d47b335076e2746100c6ed1a4f1902a16dd74559b",
+    "validated_sha256": "d096086ad55025a7444c95ee97e70e82480bb42e37ae35e910113ccae9df2b91",
+    "train_sha256": "9cddb4412ac4cc877df7b1179d35f8087222b2fb51d1f0bacf987f9661a9cbe7",
+    "validation_sha256": "133c8f5dad6d67d7c71f3fc4913b545bb79e38c9775c499edacf4acc0a0bc238",
+    "test_sha256": "26fb2bfc5462be4948a6f58c0035d86ffa765f673bacdca13fd1061eed2e53b4",
+    "quarantine_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "deduplication_report": {
+    "exact_duplicates_removed": 0,
+    "near_duplicates_removed": 0
+  },
+  "validation_report": {
+    "quality_stats": {
+      "input_records": 294,
+      "accepted_records": 294,
+      "quarantined_records": 0,
+      "rejected_reasons": {},
+      "exact_duplicates_removed": 0,
+      "near_duplicates_removed": 0,
+      "contradictions_flagged": 1446
+    },
+    "leakage_check": {
+      "leakage_free": true,
+      "group_overlap_count": 0,
+      "question_overlap_count": 0
+    }
+  }
+}

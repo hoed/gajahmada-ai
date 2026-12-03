@@ -1,0 +1,31 @@
+# GNNM-Tiny-01 Shared Knowledge Training Configuration (v1.0)
+release_version: GNNM-Tiny-01-GK-v1.0
+model_profile: gnnm-01-tiny
+base_checkpoint_dir: ./models/gnnm-01-tiny
+output_dir: ./models/gnnm-tiny-01-gk-v1.0
+dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.0.json
+tokenizer_locked: true
+vocab_size: 1024
+max_seq_len: 256
+curriculum:
+  style: compact_general_knowledge
+  priorities:
+    - language_and_linguistics
+    - geography
+    - history
+    - science
+    - mathematics
+    - everyday_general_knowledge
+    - logical_and_analytical_reasoning
+training:
+  seed: 42
+  cpt_lr: 0.0008
+  sft_lr: 0.0003
+  weight_decay: 0.01
+  grad_clip: 1.0
+  warmup_ratio: 0.1
+  cpu_seq_len: 128
+  gpu_seq_len: 256
+rollback:
+  preserve_base_checkpoint: true
+  rollback_target: ./models/gnnm-01-tiny

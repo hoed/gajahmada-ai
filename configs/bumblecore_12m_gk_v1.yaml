@@ -1,0 +1,36 @@
+# BumbleCore-12M Shared Knowledge Training Configuration (v1.0)
+release_version: BumbleCore-12M-GK-v1.0
+model_profile: gnnm-01-12m
+base_checkpoint_dir: ./models/gnnm-01-12m
+output_dir: ./models/bumblecore-12m-gk-v1.0
+dataset_manifest: ./datasets/gnnm_general_knowledge/manifests/v1.0.json
+tokenizer_locked: true
+vocab_size: 1619
+max_seq_len: 512
+curriculum:
+  style: expanded_contextual_reasoning
+  priorities:
+    - language_and_linguistics
+    - geography
+    - history
+    - science
+    - mathematics
+    - technology_and_computing
+    - economics
+    - society_and_culture
+    - government_and_civics
+    - general_health_education
+    - everyday_general_knowledge
+    - logical_and_analytical_reasoning
+training:
+  seed: 42
+  cpt_lr: 0.0005
+  sft_lr: 0.0002
+  weight_decay: 0.02
+  grad_clip: 1.0
+  warmup_ratio: 0.1
+  cpu_seq_len: 128
+  gpu_seq_len: 512
+rollback:
+  preserve_base_checkpoint: true
+  rollback_target: ./models/gnnm-01-12m

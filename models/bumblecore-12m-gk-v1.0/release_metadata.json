@@ -1,0 +1,67 @@
+{
+  "release_version": "BumbleCore-12M-GK-v1.0",
+  "model_profile": "gnnm-01-12m",
+  "parameter_count": 11243520,
+  "base_checkpoint_dir": "./models/gnnm-01-12m",
+  "rollback_checkpoint_dir": "./models/gnnm-01-12m",
+  "output_dir": "./models/bumblecore-12m-gk-v1.0",
+  "model_sha256": "7b2b65c943c32200ae946cdacf78f8a74f11b31b12278cb079f5877813196750",
+  "tokenizer_sha256": "bbe62059ee06e1e6f348425c5d5fad788a321ba621c82c1fdd3e40aaae3a0014",
+  "dataset_manifest_version": "1.0",
+  "dataset_manifest_sha256": "118dd3b55bfbb6d1240b5760b883d0ed313e62e9eb0f49233e211964d772e37e",
+  "hardware": {
+    "is_vercel_serverless": false,
+    "training_allowed": true,
+    "cpu_cores": 4,
+    "ram_total_gb": 7.63,
+    "ram_available_gb": 4.27,
+    "disk_free_gb": 74.77,
+    "torch_available": true,
+    "cuda_available": false,
+    "gpu_name": null,
+    "vram_gb": 0.0,
+    "training_backend": "cpu"
+  },
+  "hyperparams": {
+    "batch_size": 2,
+    "grad_accum_steps": 4,
+    "seq_len": 128,
+    "cpt_lr": 0.0005,
+    "sft_lr": 0.0002,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.02,
+    "grad_clip": 1.0,
+    "precision": "fp32",
+    "checkpoint_interval": 25,
+    "validation_interval": 10,
+    "num_workers": 0,
+    "estimated_tokens_per_sec": 1200
+  },
+  "global_step": 12,
+  "tokens_seen": 2216,
+  "throughput_tokens_per_sec": 344.0,
+  "baseline_val_loss": 6.64396,
+  "best_val_loss": 5.66031,
+  "best_val_perplexity": 287.238,
+  "stages": {
+    "cpt": {
+      "steps": 6,
+      "lr": 0.0005,
+      "initial_loss": 6.67678,
+      "final_loss": 5.39421,
+      "val_loss": 5.82847,
+      "grad_norm": 2.7381
+    },
+    "sft": {
+      "steps": 6,
+      "lr": 0.0002,
+      "initial_loss": 5.40333,
+      "final_loss": 5.0715,
+      "val_loss": 5.66031,
+      "grad_norm": 2.7855
+    }
+  },
+  "duration_sec": 6.442,
+  "model_license": "Apache-2.0",
+  "release_date_utc": "2026-12-03T13:56:16Z"
+}
