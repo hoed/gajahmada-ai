@@ -1257,13 +1257,13 @@ async def ai_chat(req: ChatRequest, request: Request):
                     "verification_status": str(getattr(ev_item, "verification_status", "VERIFIED")),
                 })
     # Also include matched curated sovereign/world-fact corpus hits when cognitive_pipeline answered from them
-    if engine is not None and not arb_evidence and (composed is None or composed.origin not in ("unavailable",)):
+    if engine is not None and not arb_evidence and not _has_web_evidence and (composed is None or composed.origin not in ("unavailable",)):
         try:
             if rag is not None and use_knowledge:
                 q_emb2 = engine.create_embedding(query_text)
                 if q_emb2:
                     for doc in rag.search(q_emb2, k=3, query_text=query_text):
-                        if doc and not _is_user_qa_entry(doc):
+                        if doc and not _is_user_qa_entry(doc) and _internal_matches_query_entity(doc):
                             arb_evidence.append({
                                 "content": doc,
                                 "source_name": "sovereign_core_corpus",
