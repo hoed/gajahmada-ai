@@ -973,8 +973,12 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     # ── Conversational layer: session, intent, follow-up resolution ─────────
     legacy_style = req.response_style == "legacy"
-    session_key = conversation_memory.make_key(
-        (actor_info or {}).get("actor", "anonymous"), req.session_id or request.headers.get("x-session-id")
+    _raw_actor = (actor_info or {}).get("actor", "anonymous")
+    _explicit_sid = req.session_id or request.headers.get("x-session-id")
+    session_key = (
+        conversation_memory.make_key(_raw_actor, _explicit_sid)
+        if (_explicit_sid or _raw_actor != "anonymous")
+        else None
     )
     session: Optional[ConversationSession] = (
         conversation_memory.get_or_create(session_key) if (session_key and not legacy_style) else None

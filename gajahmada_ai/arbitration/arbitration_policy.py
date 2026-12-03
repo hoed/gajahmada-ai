@@ -20,6 +20,7 @@ Immutable Policy Principle:
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Dict, List, Optional, Tuple
 
 from gajahmada_ai.arbitration.schemas import (
@@ -244,6 +245,65 @@ class UniversalArbitrationPolicy:
             )
 
         # 8. REVISE gate: if we have verified claims (from winning or multi-model candidates) while stripping unsupported/contradicted claims
+        def _extract_best_evidence_answer() -> Optional[str]:
+            if not clean_ev:
+                return None
+            q_low = (query_analysis.query or "").lower()
+            stop = {
+                "siapa", "mana", "berapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa",
+                "adalah", "yang", "dari", "untuk", "dengan", "tentang", "nama", "pada", "saat",
+                "ini", "sekarang", "what", "where", "when", "which", "who", "the", "and", "for",
+            }
+            q_toks = [w for w in re.findall(r"[a-z0-9]{3,}", q_low) if w not in stop]
+            if not q_toks:
+                return None
+            best_score = 0.0
+            best_sent: Optional[str] = None
+            for ev_item in clean_ev:
+                rel_w = float(getattr(ev_item, "reliability_score", 0.7) or 0.7)
+                raw = re.sub(r"\s+", " ", (ev_item.content or "")).strip()
+                # Strip Wikipedia navigation boilerplate prefixes
+                raw = re.sub(r"^(?:Lompat ke isi|Dari Wikipedia bahasa Indonesia, ensiklopedia bebas|Jump to content)\s*", "", raw, flags=re.I)
+                raw = re.sub(r"^Dari Wikipedia bahasa Indonesia, ensiklopedia bebas\s*", "", raw, flags=re.I)
+                sents = re.split(r"(?<=[.!?])\s+", raw)
+                for s in sents:
+                    s_clean = s.strip()
+                    if len(s_clean) < 28 or len(s_clean) > 420:
+                        continue
+                    s_low = s_clean.lower()
+                    # Skip navigation/title-only fragments without a verb or factual copula
+                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula")):
+                        continue
+                    hits = sum(1 for t in q_toks if t in s_low)
+                    if hits == 0:
+                        continue
+                    cov = hits / len(q_toks)
+                    # Bonus for definitional/factual sentences ("adalah", "merupakan", "ibu kota", "penemu", "presiden")
+                    fact_bonus = 0.25 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ")) else 0.0
+                    # Penalty for truncated sentences not ending in punctuation
+                    punct_bonus = 0.1 if s_clean[-1] in ".!?" else -0.15
+                    sc = cov * 0.75 + rel_w * 0.15 + fact_bonus + punct_bonus
+                    if sc > best_score and cov >= 0.34:
+                        best_score = sc
+                        best_sent = s_clean
+            return best_sent if best_score >= 0.45 else None
+
+        ev_answer = _extract_best_evidence_answer()
+        vc_joined = " ".join(verified_claims).strip()
+        # If candidate verified claims are empty or just a short/truncated fragment (<40 chars), prefer the complete verified evidence sentence!
+        if ev_answer and (not verified_claims or len(vc_joined) < 40 or not vc_joined.endswith((".", "!", "?"))):
+            reasons.append("REVISED_WITH_VERIFIED_EVIDENCE_GROUNDING")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.REVISE,
+                selected_candidate=best_cand if not best_eval.disqualified else None,
+                selected_evaluation=best_eval if not best_eval.disqualified else None,
+                synthesized_claims=[ev_answer],
+                contributing_models=contrib_models or ["evidence-verified-grounding"],
+                verification_status="VERIFIED_BY_EVIDENCE",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
         if verified_claims and (not best_eval.disqualified or len(verified_claims) > 0):
             reasons.append("REVISED_STRIPPING_UNSUPPORTED_OR_CONTRADICTED_CLAIMS")
             return PolicyDecision(
