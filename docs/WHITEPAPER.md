@@ -126,8 +126,8 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 ---
 
 ## 8. Technical Roadmap & Maturity Boundaries
-* **Operational & Multi-Node Verified Today (`v2.7.0` — 285 Automated Tests Passing):** FastAPI Control Plane, Conversational Intelligence Layer, Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
-* **In Progress (External GPU Compute):** Full `3.28B`-token pretraining and bilingual SFT convergence of `GNNM-BumbleCore-300M` from the initial 60-step experimental checkpoint.
+* **Operational & Multi-Node Verified Today (`v2.8.4`):** FastAPI Control Plane, Conversational Intelligence Layer, Universal Unified Answer Arbitration Engine (U-UAAE), Automatic Web Intelligence (AWI), Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, GIP-ID 1.1 Universal Wallet Auth, Hybrid Bitcoin & Persistent FL Hardening, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
+* **In Progress (External GPU Compute):** Full `3.28B`-token pretraining and bilingual SFT convergence of `GNNM-BumbleCore-300M` from the active `760`-step (`26,869,760`-token, `val_loss = 5.90179`) experimental checkpoint.
 * **Gated / Planned:** Phase 5 neural threat forecasting (`PREREQUISITE_NOT_MET_3_28B_TOKENS` until `3.28B` convergence), turnkey quantized CPU serving, analytical-only `OPTICORE`/`TITANFORGE` families, and future `libp2p` WAN + BFT consensus transport.
 
 ---

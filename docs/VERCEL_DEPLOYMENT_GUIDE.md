@@ -9,7 +9,7 @@
 ## 1. Vercel Plan & Serverless Constraints
 - **Vercel Hobby (Free)** is intended for personal and non-commercial deployments; upgrade or self-host for commercial workloads.
 - **Serverless Constraints Respected:**
-- **Lambda Size & Dependencies:** Lambda size kept well under `50 MB` (`requirements.txt` and `requirements-vercel.txt` exclude `torch`, `faiss-cpu`, `llama-cpp-python`, and `ecdsa`; GIP-ID 1.0 Keccak-256 + `secp256k1` and AWI run in pure Python).
+- **Lambda Size & Dependencies:** Lambda size kept well under `50 MB` (`requirements.txt` and `requirements-vercel.txt` exclude `torch`, `faiss-cpu`, `llama-cpp-python`, and `ecdsa`; GIP-ID 1.1 Keccak-256 + `secp256k1`, BIP-322 Simple, U-UAAE, and AWI run in pure Python).
   - Fast cold-start initialization (`skip_contradiction_scan=True` during trusted bootstrap seeding and DNS `OSError`-resilient gateway probing complete cold starts in `~1.4–2.5s`, well below the 10-second serverless timeout).
   - Filesystem writes inside `/tmp` are **ephemeral** unless optional external Supabase (`pgvector`) is configured.
 

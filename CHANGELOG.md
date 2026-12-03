@@ -14,6 +14,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **P0-4 — Persistent Federated Learning, Real Checkpoint Updates & Signed Governance (`gajahmada_ai/learning/federated.py`, `gajahmada_ai/api/server.py`):** Added SQLite WAL persistence (`federated_learning.db`), Trusted Participant Registry with poisoning quarantine, real BumbleCore/GNNM checkpoint weight-delta application (`model.pt` / `weights.json` + SHA-256 + forward-pass smoke test), Ed25519-signed operator approvals (`sign_operator_approval`), and real checkpoint rollback verifying restored SHA-256.
 - **Database Migration & CI Hardening:** Added `gajahmada_ai/storage/migrations/003_bitcoin_identity_and_federated_learning.sql`, dedicated Release 2.8.4 P0 test suite (`tests/bitcoin/test_release_284_p0_hardening.py`), Bitcoin secret-leak patterns in `.github/workflows/ci.yml`, and full security report (`docs/RELEASE_2_8_4_SECURITY_REPORT.md`).
 
+### Added
+- **Universal Unified Answer Arbitration Engine (U-UAAE, `gajahmada_ai/arbitration/`, `gajahmada_ai/api/arbitration_routes.py`):**
+  - Central non-bypassable answer verification & final decision authority (`ACCEPT`/`REVISE`/`RETRIEVE_MORE`/`ABSTAIN`) across `GNNM-Tiny-01`, `GNNM-BumbleCore-12M`, `GNNM-BumbleCore-300M` (extensible to `OPTICORE`, `TITANFORGE`, `NEUROX`, `CODESTRIKE`), RAG, and AWI.
+  - Added model-specific adapters, resource-aware `IntelligentModelRouter` (Scenarios A/B/C/D), independent claim verification, contradiction detection, 6-dimensional confidence calibration (zero parameter-count bias), prompt-injection isolation, quarantine-gated SQLite WAL feedback (`arbitration_feedback.db`), UI model/arbitration badges (`app.js`, `platform.js`, `index.html`), 17-scenario test suite (`tests/arbitration/test_uuaae_suite.py`), and a 1,000-question Indonesian Universal Benchmark (`docs/U_UAAE_ARCHITECTURE_AND_BENCHMARK_REPORT.md`).
+
 ---
 
 ## [2.8.3] - 2026-12-03 — Hybrid Bitcoin Intelligence Network, Apache-2.0 Legal-Tech Licensing & BumbleCore 5-Dataset Indonesian Continuation
