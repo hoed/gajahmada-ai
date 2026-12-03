@@ -3,7 +3,13 @@ from setuptools import find_packages, setup
 setup(
     name="gajahmada-ai",
     version="2.0.0",
+    license="Apache-2.0",
     description="GajahMada — Sovereign Decentralized Node & Web3 AI Architecture",
+    classifiers=[
+        "License :: OSI Approved :: Apache Software License",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.12",
+    ],
     packages=find_packages(),
     install_requires=[
         "fastapi>=0.103.0",

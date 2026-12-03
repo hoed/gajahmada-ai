@@ -236,7 +236,7 @@ def generate_gnnm_tiny_model_card(
     )
     return (
         f"---\n"
-        f"license: mit\n"
+        f"license: apache-2.0\n"
         f"language:\n  - id\n  - en\n"
         f"library_name: gajahmada-gnnm\n"
         f"tags:\n  - gajahmada\n  - gnnm\n  - experimental-tiny\n  - rag-hybrid\n---\n\n"

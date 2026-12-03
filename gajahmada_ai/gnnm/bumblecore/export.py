@@ -102,7 +102,7 @@ def generate_hf_model_card(
     )
 
     return f"""---
-license: mit
+license: apache-2.0
 language:
   - id
   - en
@@ -165,7 +165,7 @@ REQUIRED_MODEL_CARD_SECTIONS = (
 
 def validate_hf_model_card(
     readme_text: str,
-    expected_license: str = "mit",
+    expected_license: str = "apache-2.0",
     expected_training_status: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Validate Hugging Face Model Card frontmatter, license, required sections, and honest status labeling."""
@@ -491,7 +491,7 @@ def scan_export_directory_recursive(export_dir: str) -> Dict[str, Any]:
     }
 
 
-def validate_export_bundle(export_dir: str, expected_license: str = "mit") -> Dict[str, Any]:
+def validate_export_bundle(export_dir: str, expected_license: str = "apache-2.0") -> Dict[str, Any]:
     """
     Comprehensive pre-upload bundle validation:
     - Recursive safety scan & allowlist enforcement

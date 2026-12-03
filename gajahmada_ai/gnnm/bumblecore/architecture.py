@@ -84,7 +84,7 @@ class BumbleCoreConfig(GNNMConfig):
             "parameter_millions": round(bd["total_parameters"] / 1e6, 2),
             "within_300m_target": BUMBLECORE_300M_TARGET_MIN <= bd["total_parameters"] <= BUMBLECORE_300M_TARGET_MAX,
             "parameter_breakdown": bd,
-            "license": "MIT",
+            "license": "Apache-2.0",
         }
 
 

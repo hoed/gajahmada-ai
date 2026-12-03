@@ -244,3 +244,22 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 
 ## 9. Penutup & Tata Kelola
 GajahMada AI meletakkan fondasi rekayasa yang jujur, terukur, dan dapat diverifikasi untuk **infrastruktur AI berdaulat di Indonesia**—memadukan percakapan alami, pengetahuan terlacak, audit kriptografis, dan ketahanan terdistribusi di bawah kendali manusia sepenuhnya. Kontribusi terbuka melalui `https://github.com/hoed/gajahmada-ai`.
+
+---
+
+## 10. Lisensi & Penafian Hukum (License & Legal Disclaimer)
+
+### 10.1 Struktur Lisensi Terpisah
+1. **Kode Sumber (`Apache-2.0`):** Seluruh kode sumber perangkat lunak dalam repositori `gajahmada-ai` dilisensikan di bawah **[Apache License, Version 2.0](../LICENSE)** disertai berkas atribusi **[NOTICE](../NOTICE)**. Lisensi Apache 2.0 secara eksplisit menyertakan **hibah paten kontributor (*express patent grant*, Pasal 3)** serta klausul proteksi defensif atas sengketa paten bagi seluruh pengguna dan kontributor.
+2. **Dokumentasi, Whitepaper & Aset Non-Kode (`CC BY 4.0`):** Seluruh dokumentasi teknis, naskah arsitektur `WHITEPAPER.md`, diagram, dan materi non-kode dilisensikan di bawah **[Creative Commons Attribution 4.0 International (CC BY 4.0)](../LICENSE-DOCS)**.
+3. **Dataset & Korpus Hukum (`datasets/LICENSE-DATA.md`):**
+   - **Teks Regulasi Publik & Data Resmi Negara** (Undang-Undang, Peraturan Pemerintah, putusan pengadilan, JDIH, `data.go.id`): berstatus **Domain Publik / CC0 1.0** (selaras dengan Pasal 43 huruf a UU No. 28 Tahun 2014 tentang Hak Cipta).
+   - **Hasil Kurasi, Anotasi, Prompt & Benchmark GajahMada AI:** dilisensikan di bawah **CC BY 4.0**.
+   - **Korpus Pihak Ketiga / Upstream:** tetap tunduk pada lisensi asli masing-masing penerbit sebagaimana tercatat pada GKDS Registry.
+
+### 10.2 Penafian Hukum (*Legal Disclaimer — Not Legal Advice*)
+Seluruh keluaran inferensi semantik, pencarian regulasi, ringkasan, sitasi, maupun analisis yang dihasilkan oleh sistem **GajahMada AI** (baik secara *offline-first* melalui GNNM/RAG maupun melalui *Automatic Web Intelligence*) **hanya bersifat referensi informasi teknis dan penelitian** serta **bukan merupakan nasihat hukum resmi (*not legal advice*)**:
+
+- Keluaran sistem **tidak menggantikan** konsultasi profesional dengan advokat, konsultan hukum, atau penasihat hukum berlisensi.
+- Penggunaan, pengoperasian node, maupun pengambilan hasil inferensi dari GajahMada AI **tidak menciptakan hubungan advokat-klien (*no attorney-client relationship*)** antara pengguna dengan pengelola proyek, kontributor, maupun operator node.
+- Pengguna bertanggung jawab penuh untuk melakukan verifikasi independen terhadap keberlakuan, perubahan, dan penerapan setiap peraturan perundang-undangan melalui sumber resmi pemerintah sebelum mengambil keputusan hukum atau bisnis.

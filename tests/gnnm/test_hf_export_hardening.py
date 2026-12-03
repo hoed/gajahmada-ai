@@ -45,11 +45,11 @@ def test_model_card_validation_and_honest_untrained_labeling():
     card_untrained = generate_hf_model_card(cfg, training_metadata=None)
     assert "UNTRAINED_OR_RANDOM_INIT" in card_untrained
     assert "NOT pretrained" in card_untrained
-    res_ok = validate_hf_model_card(card_untrained, expected_license="mit", expected_training_status="UNTRAINED_OR_RANDOM_INIT")
+    res_ok = validate_hf_model_card(card_untrained, expected_license="apache-2.0", expected_training_status="UNTRAINED_OR_RANDOM_INIT")
     assert res_ok["valid"] is True, res_ok["issues"]
 
     # Wrong license MUST fail
-    res_bad_lic = validate_hf_model_card(card_untrained, expected_license="apache-2.0")
+    res_bad_lic = validate_hf_model_card(card_untrained, expected_license="mit")
     assert res_bad_lic["valid"] is False
     assert any("MODEL_CARD_LICENSE_MISMATCH" in i for i in res_bad_lic["issues"])
 

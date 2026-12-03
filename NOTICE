@@ -1,0 +1,57 @@
+GajahMada AI (`gajahmada-ai`)
+Copyright 2026 GajahMada AI / Hoed (https://github.com/hoed/gajahmada-ai)
+
+This product includes software developed by GajahMada AI Nusantara Contributors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this software except in compliance with the License.
+You may obtain a copy of the License at:
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+================================================================================
+CORE ARCHITECTURAL COMPONENTS
+================================================================================
+
+1. Sovereign Decentralized Node & GIP/2.0 Federation (`gajahmada_ai/network/`,
+   `gajahmada_ai/survival/`, `gajahmada_ai/memory/`)
+   - Ed25519 Node Identity, anti-replay nonce ledger, 5-tier RBAC memory
+     isolation, quorum replication, and X25519/AES-256-GCM survival migration.
+
+2. Offline-First Semantic Inference & Native Transformer (`gajahmada_ai/gnnm/`,
+   `gajahmada_ai/knowledge/`, `gajahmada_ai/cognition/`, `gajahmada_ai/reasoning/`)
+   - Custom GNNM / BumbleCore Decoder-Only Transformer (RMSNorm, RoPE, GQA,
+     SwiGLU), lossless byte-level BPE tokenizer, hybrid SQLite WAL / FAISS CPU
+     retrieval, AST symbolic reasoner, and GKDS provenance governance.
+
+3. Automatic Web Intelligence & Verification (`gajahmada_ai/awi/`)
+   - Intelligent query routing, pluggable search adapters, SSRF-hardened web
+     crawler, source tier validator, and evidence fusion.
+
+4. Web3 Identity & Tamper-Evident Ledger (`gajahmada_ai/security/`,
+   `gajahmada_ai/blockchain/`)
+   - GIP-ID 1.0/1.1 Universal Wallet Connectivity (EIP-4361 SIWE, EIP-712,
+     ERC-1271, EIP-6963, WalletConnect v2) via pure-Python Keccak-256 and
+     secp256k1, Proof-of-Intelligence (PoI) credit ledger, and PoW signed event
+     chain.
+
+================================================================================
+SEPARATE LICENSES FOR NON-CODE ASSETS & DATASETS
+================================================================================
+
+- Documentation, Whitepaper (`docs/WHITEPAPER.md`), architectural diagrams,
+  and non-code publications are licensed under Creative Commons Attribution 4.0
+  International (CC BY 4.0). See `LICENSE-DOCS`.
+- Datasets, corpora, and annotations under `datasets/` follow the license
+  separation defined in `datasets/LICENSE-DATA.md` (Public Domain / CC0 for
+  official public regulations; CC BY 4.0 for GajahMada AI curated annotations;
+  upstream licenses for third-party sources).
+
+================================================================================
+LEGAL-TECH COMPLIANCE NOTICE
+================================================================================
+
+All semantic inference outputs, regulatory lookups, and analytical responses
+produced by GajahMada AI are technical informational references only and DO NOT
+constitute legal advice. See README.md and docs/WHITEPAPER.md for the full
+Legal Disclaimer.
