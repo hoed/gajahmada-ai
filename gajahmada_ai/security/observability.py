@@ -82,6 +82,8 @@ def build_subsystem_health_report(rt: Dict[str, Any]) -> Dict[str, Any]:
     discovery = rt.get("discovery")
     surv_agent = rt.get("survival_agent")
     dist_mem = rt.get("distributed_memory")
+    btc_monitor = rt.get("bitcoin_monitor")
+    fl_coord = rt.get("federated_coordinator")
 
     from gajahmada_ai.gnnm.model import HAS_TORCH
 
@@ -171,4 +173,34 @@ def build_subsystem_health_report(rt: Dict[str, Any]) -> Dict[str, Any]:
         "supabase_remote_store": {
             "status": supabase_status,
         },
+        "bitcoin_connector": (
+            {
+                "status": "NOT_CONFIGURED",
+                "bitcoin_connector_active": False,
+                "bitcoin_rpc_connected": False,
+                "configured_network": btc_monitor.config.network.value if btc_monitor else "regtest",
+            }
+            if (btc_monitor is None or not btc_monitor.config.enabled)
+            else {
+                "status": (h := btc_monitor.check_health()).status,
+                "bitcoin_connector_active": bool(h.enabled and h.connected and h.network_matches),
+                "bitcoin_rpc_connected": h.connected,
+                "bitcoin_node_synced": h.synced,
+                "configured_network": h.configured_network,
+                "reported_network": h.reported_network,
+            }
+        ),
+        "federated_learning": (
+            {
+                "status": "NOT_CONFIGURED",
+                "federated_learning_enabled": False,
+                "federated_learning_active": False,
+                "completed_rounds_count": 0,
+            }
+            if (fl_coord is None or not fl_coord.enabled)
+            else {
+                "status": "HEALTHY",
+                **fl_coord.status(),
+            }
+        ),
     }

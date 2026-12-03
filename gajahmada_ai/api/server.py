@@ -44,13 +44,21 @@ from gajahmada_ai.knowledge.rag import LocalKnowledge
 from gajahmada_ai.knowledge.retriever import HybridKnowledgeRetriever
 from gajahmada_ai.knowledge.source_registry import SourceRegistry
 from gajahmada_ai.learning.experiments import LearningExperimentManager
+from gajahmada_ai.learning.federated import FederatedLearningCoordinator
 from gajahmada_ai.learning.learning_events import LearningEventTracker
 from gajahmada_ai.learning.model_registry import GNNMModelRegistry
 from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
 from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
 from gajahmada_ai.api.awi_routes import create_awi_router
+from gajahmada_ai.api.bitcoin_routes import create_bitcoin_router
 from gajahmada_ai.api.gip_id_routes import create_gip_id_router
 from gajahmada_ai.awi.orchestrator import AWIOrchestrator
+from gajahmada_ai.bitcoin.anchoring import BitcoinAnchoringService
+from gajahmada_ai.bitcoin.config import BitcoinConfig
+from gajahmada_ai.bitcoin.identity_binding import BitcoinIdentityBindingService
+from gajahmada_ai.bitcoin.node_monitor import BitcoinNodeMonitor
+from gajahmada_ai.bitcoin.settlement import BitcoinSettlementService
+from gajahmada_ai.bitcoin.wallet_adapter import BitcoinWalletAdapter
 from gajahmada_ai.security.gip_id import GajahMadaIdentityRegistry
 from gajahmada_ai.memory.distributed import DistributedMemoryReplicator
 from gajahmada_ai.memory.manager import MemoryManager
@@ -185,6 +193,12 @@ credit_ledger: Optional[CreditLedger] = None
 distributed_memory: Optional[DistributedMemoryReplicator] = None
 survival_agent: Optional[SurvivalAgent] = None
 survival_memory: Optional[SurvivalMemory] = None
+bitcoin_monitor: Optional[BitcoinNodeMonitor] = None
+bitcoin_wallet_adapter: Optional[BitcoinWalletAdapter] = None
+bitcoin_identity_service: Optional[BitcoinIdentityBindingService] = None
+bitcoin_anchoring_service: Optional[BitcoinAnchoringService] = None
+bitcoin_settlement_service: Optional[BitcoinSettlementService] = None
+federated_coordinator: Optional[FederatedLearningCoordinator] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -234,7 +248,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -480,6 +494,29 @@ def ensure_initialized():
     if agent_scheduler is not None and awi_orchestrator is not None:
         agent_scheduler.awi_orchestrator = awi_orchestrator
 
+    if bitcoin_monitor is None:
+        btc_cfg = BitcoinConfig.from_env()
+        bitcoin_monitor = BitcoinNodeMonitor(btc_cfg)
+        bitcoin_wallet_adapter = BitcoinWalletAdapter(btc_cfg, rpc_client=bitcoin_monitor.rpc)
+        bitcoin_identity_service = BitcoinIdentityBindingService(
+            btc_cfg,
+            bitcoin_wallet_adapter,
+            db_path=os.path.join(storage_dir, "bitcoin_identity.db"),
+        )
+        bitcoin_anchoring_service = BitcoinAnchoringService(
+            btc_cfg,
+            bitcoin_monitor,
+            db_path=os.path.join(storage_dir, "bitcoin_anchoring.db"),
+        )
+        bitcoin_settlement_service = BitcoinSettlementService(
+            btc_cfg,
+            bitcoin_monitor,
+            db_path=os.path.join(storage_dir, "bitcoin_settlement.db"),
+        )
+
+    if federated_coordinator is None:
+        federated_coordinator = FederatedLearningCoordinator(local_identity=identity)
+
     if training_pipeline is None:
         training_pipeline = KnowledgeToModelPipeline(
             model_registry=gnnm_model_registry,
@@ -605,6 +642,12 @@ def get_runtime_context() -> Dict[str, Any]:
         "distributed_memory": distributed_memory,
         "survival_agent": survival_agent,
         "survival_memory": survival_memory,
+        "bitcoin_monitor": bitcoin_monitor,
+        "bitcoin_wallet_adapter": bitcoin_wallet_adapter,
+        "bitcoin_identity_service": bitcoin_identity_service,
+        "bitcoin_anchoring_service": bitcoin_anchoring_service,
+        "bitcoin_settlement_service": bitcoin_settlement_service,
+        "federated_coordinator": federated_coordinator,
     }
 
 
@@ -614,6 +657,7 @@ app.include_router(create_platform_router(get_runtime_context, _ROOT))
 app.include_router(create_survival_router(get_runtime_context))
 app.include_router(create_gip_id_router(get_runtime_context))
 app.include_router(create_awi_router(get_runtime_context))
+app.include_router(create_bitcoin_router(get_runtime_context))
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────

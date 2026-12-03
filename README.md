@@ -7,8 +7,8 @@
 **Sovereign Hybrid Knowledge, Conversational Intelligence, Survival Layer & Experimental `GNNM` Transformer**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v2.8.2](https://img.shields.io/badge/Release-v2.8.2-cyan.svg)](CHANGELOG.md)
-[![Tests: 331 Passed](https://img.shields.io/badge/Tests-331%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Release: v2.8.3](https://img.shields.io/badge/Release-v2.8.3-cyan.svg)](CHANGELOG.md)
+[![Tests: 356 Passed](https://img.shields.io/badge/Tests-356%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
@@ -296,6 +296,7 @@ python3 -m pytest -q
 - [docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) — BumbleCore 300M validation matrix & external GPU compute requirements
 - [docs/HYBRID_KNOWLEDGE_ARCHITECTURE.md](docs/HYBRID_KNOWLEDGE_ARCHITECTURE.md), [docs/MEMORY_SECURITY_MODEL.md](docs/MEMORY_SECURITY_MODEL.md), & [docs/DISTRIBUTED_KNOWLEDGE_TRUST.md](docs/DISTRIBUTED_KNOWLEDGE_TRUST.md) — Retrieval, 9-scope memory isolation, & federated trust
 - [docs/VERCEL_DEPLOYMENT_GUIDE.md](docs/VERCEL_DEPLOYMENT_GUIDE.md) — Serverless control-plane deployment & remote inference gateway guide
+- [docs/BITCOIN_INTEGRATION.md](docs/BITCOIN_INTEGRATION.md), [docs/HYBRID_NODE_ARCHITECTURE.md](docs/HYBRID_NODE_ARCHITECTURE.md), & [docs/DEPLOYMENT_PROFILES.md](docs/DEPLOYMENT_PROFILES.md) — Optional Hybrid Bitcoin Core connector, non-custodial identity binding, `OP_RETURN` anchoring, settlement, & Docker Profiles A–E
 
 ## License & Legal Disclaimer
 

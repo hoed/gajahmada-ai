@@ -3313,6 +3313,55 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // ── Hybrid Bitcoin Intelligence Status Modal (Graceful Degradation) ──────
+  async function refreshBitcoinHybridStatus() {
+    const elBadge = document.getElementById('btc-hybrid-badge');
+    const elNode = document.getElementById('btc-node-summary');
+    const elId = document.getElementById('btc-identity-summary');
+    const elAnc = document.getElementById('btc-anchor-summary');
+    const elJson = document.getElementById('btc-hybrid-json');
+    try {
+      const [stRes, hlRes, bindRes, ancRes] = await Promise.all([
+        fetch(`${API_URL}/api/v2/bitcoin/status`),
+        fetch(`${API_URL}/api/v2/bitcoin/node/health`),
+        fetch(`${API_URL}/api/v2/bitcoin/identity/bindings`),
+        fetch(`${API_URL}/api/v2/bitcoin/anchoring?limit=10`),
+      ]);
+      const st = await stRes.json();
+      const hl = await hlRes.json();
+      const binds = await bindRes.json();
+      const ancs = await ancRes.json();
+      if (elBadge) {
+        elBadge.textContent = st.bitcoin_connector_active
+          ? `ACTIVE (${st.configured_network}) · ${st.health_status}`
+          : `${st.health_status || 'NOT_CONFIGURED'} · Local-Only GajahMada Mode`;
+      }
+      if (elNode) {
+        elNode.textContent = hl.connected
+          ? `Network: ${hl.reported_network} | Height: ${hl.block_height ?? '-'} | Synced: ${hl.synced} | Mode: ${hl.node_mode}`
+          : `Disabled / Offline (${hl.configured_network || 'regtest'})`;
+      }
+      if (elId) {
+        elId.textContent = `Verified Bindings: ${binds.count ?? 0} | Identity Active: ${Boolean(st.bitcoin_identity_verified)}`;
+      }
+      if (elAnc) {
+        elAnc.textContent = `Anchors: ${ancs.count ?? 0} | Anchoring: ${Boolean(st.bitcoin_anchoring_active)} | Settlement: ${Boolean(st.bitcoin_settlement_active)}`;
+      }
+      if (elJson) {
+        elJson.textContent = JSON.stringify({ status: st, node_health: hl }, null, 2);
+      }
+    } catch (err) {
+      if (elBadge) elBadge.textContent = 'UNAVAILABLE (Degraded Gracefully)';
+      if (elJson) elJson.textContent = `Hybrid Bitcoin status unavailable: ${err.message}`;
+    }
+  }
+
+  document.getElementById('btn-btc-hybrid')?.addEventListener('click', () => {
+    openModal('modal-btc-hybrid');
+    refreshBitcoinHybridStatus();
+  });
+  document.getElementById('btn-btc-refresh')?.addEventListener('click', refreshBitcoinHybridStatus);
+
   // Initial Boot Sequence
   fetchNodeInfo();
   fetchSelectableModels();

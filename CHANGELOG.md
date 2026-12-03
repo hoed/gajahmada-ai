@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.8.3] - 2026-12-03 — Hybrid Bitcoin Intelligence Network, Apache-2.0 Legal-Tech Licensing & BumbleCore 5-Dataset Indonesian Continuation
+
+### Added
+- **Hybrid Bitcoin Intelligence Network (`gajahmada_ai/bitcoin/`, `gajahmada_ai/api/bitcoin_routes.py`, `docker-compose.bitcoin.yml`, default disabled `GAJAHMADA_BITCOIN_ENABLED=false`):**
+  - **Phase 1 — Bitcoin Core Connector:** Typed `BitcoinRPCClient` (`.cookie` + `rpcauth`, local-RPC default, connect/read timeouts, DI `transport`) and `BitcoinNodeMonitor` (network mismatch guard, sync/IBD, full/pruned mode, Mainnet financial guard) + `/api/v2/bitcoin/{status,network,node/health}` + Bitcoin secret redaction in `security/logging.py`.
+  - **Phase 2 — Hybrid Wallet Identity:** Non-custodial `BitcoinWalletAdapter` (Bech32/Bech32m/Legacy address validation, BIP-322 / `verifymessage`) and SQLite WAL `BitcoinIdentityBindingService` (single-use challenge nonce, TTL, atomic replay block, multi-node per wallet, replacement, revocation, rate limiting) + `/api/v2/bitcoin/identity/*` (keeping Ed25519 node identity and MetaMask SIWE intact).
+  - **Phase 3 — Bitcoin-Aware GIP/2.0 Adapter:** Optional sanitized `bitcoin_metadata` on `PeerDiscoveryRegistry` and `BitcoinGIPAdapter` (100% backward-compatible with legacy GIP/2.0 peers) + `GET /api/v2/bitcoin/peers`.
+  - **Phase 4 — Federated Learning Coordinator (`gajahmada_ai/learning/federated.py`):** Feature-flagged (`GAJAHMADA_FEDERATED_LEARNING_ENABLED=false`) versioned rounds, architecture/tokenizer compatibility gate, privacy raw-data rejection, poisoning detection (NaN/Inf & L2 norm ceiling), robust `coordinate_median`/`trimmed_mean` aggregation, evaluation gate, mandatory human approval, and rollback.
+  - **Phase 5 — Bitcoin Anchoring:** `ConfirmationTracker` (reorg detection) & `BitcoinAnchoringService` (38-byte canonical `OP_RETURN` commitments, off-chain artifacts only, duplicate prevention, full lifecycle `CREATED -> SIGNED -> BROADCAST -> MEMPOOL -> CONFIRMED | REORGED | FAILED`) + `/api/v2/bitcoin/anchoring*`.
+  - **Phase 6 — Bitcoin Settlement & Economy:** `BitcoinTransactionVerifier` & `BitcoinSettlementService` (idempotency keys, duplicate-`txid` protection, amount/destination/confirmation checks, reorg/expiry/dispute handling, strict separation from internal PoI `CreditLedger`, optional `LightningPaymentAdapter` ABC) + `/api/v2/bitcoin/settlement/*`.
+  - **Phase 7 — Deployment, Dashboard & Docs:** `docker-compose.bitcoin.yml` (Profiles A–E with isolated `gajahmada_btc_internal` network), graceful Dashboard `₿ BITCOIN` status modal, and `docs/{BITCOIN_INTEGRATION,HYBRID_NODE_ARCHITECTURE,DEPLOYMENT_PROFILES}.md`.
+- **Legal-Tech Open-Source Compliance:** Migrated primary source license to **Apache License 2.0** (`LICENSE`, `NOTICE`, `package.json`, `setup.py`, HF model cards), separated documentation under **CC BY 4.0** (`LICENSE-DOCS`), separated dataset/regulatory corpus licensing (`datasets/LICENSE-DATA.md`), and added explicit *Not Legal Advice* Legal Disclaimers in `README.md`, `docs/WHITEPAPER.md`, and Hugging Face model cards.
+- **BumbleCore-300M 5-Dataset Indonesian Streaming Continuation:** Added `scripts/hf_job_train_bumblecore_id5.py` and `notebooks/train_bumblecore_300m_id5_colab.ipynb` (streaming `mc4/id`, `cc100/id`, `id_newspapers`, `Opus/id`, `Wiki id`), advancing `Hoedhud/GNNM_bumblecore_300m` to `global_step = 760` (`26,869,760` tokens, `val_loss = 5.90179`).
+
+---
+
 ## [2.8.2] - 2026-12-02 — Intelligence Reliability, CI Remediation & GIP-ID 1.1 Universal Wallet Connectivity
 
 ### Fixed

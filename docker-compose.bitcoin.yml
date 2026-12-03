@@ -1,0 +1,164 @@
+# GajahMada AI — Hybrid Bitcoin Intelligence Network Deployment Profiles (Phase 7)
+#
+# Preserves `docker-compose.inference.yml` untouched.
+# Bitcoin Core RPC is isolated on the internal Docker bridge network (`gajahmada_btc_internal`)
+# and is NEVER exposed on public host interfaces by default.
+#
+# Usage examples:
+#   Profile A (AI Node Only):          docker compose -f docker-compose.bitcoin.yml --profile ai-node up -d
+#   Profile B (AI + Bitcoin Full):     docker compose -f docker-compose.bitcoin.yml --profile full-node up -d
+#   Profile C (AI + Bitcoin Pruned):   docker compose -f docker-compose.bitcoin.yml --profile pruned-node up -d
+#   Profile D (Inference + Adapter):   docker compose -f docker-compose.bitcoin.yml --profile inference-node up -d
+#   Profile E (Institutional Node):    docker compose -f docker-compose.bitcoin.yml --profile institutional-node up -d
+
+networks:
+  gajahmada_public:
+    driver: bridge
+  gajahmada_btc_internal:
+    driver: bridge
+    internal: true  # Strictly isolates Bitcoin RPC from external/public networks
+
+volumes:
+  gajahmada_knowledge_data:
+  bitcoin_full_data:
+  bitcoin_pruned_data:
+
+services:
+  # ── Profile A: GajahMada AI Control Plane & GIP Node Only ──────────────────
+  gajahmada-ai-node:
+    profiles: ["ai-node", "full-node", "pruned-node"]
+    image: python:3.12-slim
+    container_name: gajahmada-ai-node
+    working_dir: /app
+    command: >
+      sh -c "pip install -q -r requirements-vercel.txt &&
+             uvicorn gajahmada_ai.api.server:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "${GAJAHMADA_API_PORT:-8000}:8000"
+    environment:
+      GAJAHMADA_BITCOIN_ENABLED: "${GAJAHMADA_BITCOIN_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_NETWORK: "${GAJAHMADA_BITCOIN_NETWORK:-regtest}"
+      GAJAHMADA_BITCOIN_RPC_URL: "${GAJAHMADA_BITCOIN_RPC_URL:-http://bitcoin-core:18443}"
+      GAJAHMADA_BITCOIN_ALLOW_REMOTE_RPC: "${GAJAHMADA_BITCOIN_ALLOW_REMOTE_RPC:-true}"
+      GAJAHMADA_BITCOIN_RPC_USER: "${GAJAHMADA_BITCOIN_RPC_USER:-}"
+      GAJAHMADA_BITCOIN_RPC_PASSWORD: "${GAJAHMADA_BITCOIN_RPC_PASSWORD:-}"
+      GAJAHMADA_BITCOIN_WALLET_ENABLED: "${GAJAHMADA_BITCOIN_WALLET_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_IDENTITY_ENABLED: "${GAJAHMADA_BITCOIN_IDENTITY_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_ANCHORING_ENABLED: "${GAJAHMADA_BITCOIN_ANCHORING_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_SETTLEMENT_ENABLED: "${GAJAHMADA_BITCOIN_SETTLEMENT_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_ALLOW_MAINNET_FINANCIAL: "false"
+      GAJAHMADA_FEDERATED_LEARNING_ENABLED: "${GAJAHMADA_FEDERATED_LEARNING_ENABLED:-false}"
+    volumes:
+      - .:/app:ro
+      - gajahmada_knowledge_data:/app/knowledge_store
+    networks:
+      - gajahmada_public
+      - gajahmada_btc_internal
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v2/bitcoin/status', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 20s
+
+  # ── Profile B: Bitcoin Core Full Node (Internal RPC Only) ──────────────────
+  bitcoin-core:
+    profiles: ["full-node"]
+    image: lightninglabs/bitcoin-core:27
+    container_name: gajahmada-bitcoin-full
+    command:
+      - "-regtest=${BITCOIN_REGTEST_FLAG:-1}"
+      - "-server=1"
+      - "-txindex=1"
+      - "-rpcbind=0.0.0.0"
+      - "-rpcallowip=172.16.0.0/12"
+      - "-rpcallowip=10.0.0.0/8"
+      - "-rpcuser=${GAJAHMADA_BITCOIN_RPC_USER:?Set GAJAHMADA_BITCOIN_RPC_USER}"
+      - "-rpcpassword=${GAJAHMADA_BITCOIN_RPC_PASSWORD:?Set GAJAHMADA_BITCOIN_RPC_PASSWORD}"
+      - "-printtoconsole"
+    volumes:
+      - bitcoin_full_data:/home/bitcoin/.bitcoin
+    networks:
+      - gajahmada_btc_internal
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  # ── Profile C: Bitcoin Core Pruned Node (2 GB Disk Cap, Internal RPC Only) ─
+  bitcoin-core-pruned:
+    profiles: ["pruned-node"]
+    image: lightninglabs/bitcoin-core:27
+    container_name: gajahmada-bitcoin-pruned
+    command:
+      - "-regtest=${BITCOIN_REGTEST_FLAG:-1}"
+      - "-server=1"
+      - "-prune=2048"
+      - "-rpcbind=0.0.0.0"
+      - "-rpcallowip=172.16.0.0/12"
+      - "-rpcallowip=10.0.0.0/8"
+      - "-rpcuser=${GAJAHMADA_BITCOIN_RPC_USER:?Set GAJAHMADA_BITCOIN_RPC_USER}"
+      - "-rpcpassword=${GAJAHMADA_BITCOIN_RPC_PASSWORD:?Set GAJAHMADA_BITCOIN_RPC_PASSWORD}"
+      - "-printtoconsole"
+    volumes:
+      - bitcoin_pruned_data:/home/bitcoin/.bitcoin
+    networks:
+      - gajahmada_btc_internal
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  # ── Profile D: BumbleCore Native Inference Node + Optional Bitcoin Adapter ─
+  gajahmada-inference-node:
+    profiles: ["inference-node"]
+    build:
+      context: .
+      dockerfile: Dockerfile.inference
+    container_name: gajahmada-hybrid-inference
+    ports:
+      - "${GAJAHMADA_INFERENCE_PORT:-8090}:8090"
+    environment:
+      GAJAHMADA_INFERENCE_HOST: "0.0.0.0"
+      GAJAHMADA_INFERENCE_PORT: "8090"
+      GAJAHMADA_INFERENCE_KEY: "${GAJAHMADA_INFERENCE_KEY:?Set GAJAHMADA_INFERENCE_KEY}"
+      GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR: "/app/models/${BUMBLECORE_CHECKPOINT_NAME:-gnnm-01-tiny}"
+      GAJAHMADA_BITCOIN_ENABLED: "${GAJAHMADA_BITCOIN_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_NETWORK: "${GAJAHMADA_BITCOIN_NETWORK:-regtest}"
+    volumes:
+      - ./models:/app/models:ro
+    networks:
+      - gajahmada_public
+      - gajahmada_btc_internal
+    restart: unless-stopped
+
+  # ── Profile E: Institutional Sovereign Node (Strict Data Sovereignty) ──────
+  gajahmada-institutional-node:
+    profiles: ["institutional-node"]
+    image: python:3.12-slim
+    container_name: gajahmada-institutional-node
+    working_dir: /app
+    command: >
+      sh -c "pip install -q -r requirements-vercel.txt &&
+             uvicorn gajahmada_ai.api.server:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "127.0.0.1:${GAJAHMADA_API_PORT:-8000}:8000"  # Bound to localhost behind institutional reverse proxy
+    environment:
+      GAJAHMADA_BITCOIN_ENABLED: "${GAJAHMADA_BITCOIN_ENABLED:-false}"
+      GAJAHMADA_BITCOIN_NETWORK: "${GAJAHMADA_BITCOIN_NETWORK:-regtest}"
+      GAJAHMADA_BITCOIN_ANCHORING_ENABLED: "${GAJAHMADA_BITCOIN_ANCHORING_ENABLED:-true}"
+      GAJAHMADA_BITCOIN_SETTLEMENT_ENABLED: "false"
+      GAJAHMADA_BITCOIN_ALLOW_MAINNET_FINANCIAL: "false"
+      GAJAHMADA_FEDERATED_LEARNING_ENABLED: "false"
+      GM_KNOWLEDGE_VERIFICATION_REQUIRED: "true"
+    volumes:
+      - .:/app:ro
+      - gajahmada_knowledge_data:/app/knowledge_store
+    networks:
+      - gajahmada_btc_internal
+    restart: unless-stopped

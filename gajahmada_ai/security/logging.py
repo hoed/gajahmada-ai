@@ -97,6 +97,11 @@ SENSITIVE_ENV_VARS = frozenset({
     "CLOUDFLARE_TUNNEL_TOKEN",
     "CF_TUNNEL_TOKEN",
     "TUNNEL_TOKEN",
+    "GAJAHMADA_BITCOIN_RPC_PASSWORD",
+    "GAJAHMADA_BITCOIN_RPC_USER",
+    "GAJAHMADA_BITCOIN_RPC_COOKIE_FILE",
+    "BITCOIN_RPC_PASSWORD",
+    "BITCOIN_RPC_USER",
 })
 
 SENSITIVE_KEY_TOKENS = (
@@ -126,6 +131,13 @@ SENSITIVE_KEY_TOKENS = (
     "x-api-key",
     "dsn",
     "connection_string",
+    "rpc_password",
+    "rpc_cookie",
+    "seed_phrase",
+    "mnemonic",
+    "wif",
+    "xprv",
+    "tprv",
 )
 
 SENSITIVE_QUERY_PARAMS = frozenset({
@@ -180,7 +192,8 @@ _KNOWN_TOKEN_RE = re.compile(
     r"\b(?:hf_[A-Za-z0-9]{12,}|ghp_[A-Za-z0-9]{16,}|gho_[A-Za-z0-9]{16,}|"
     r"sk-[A-Za-z0-9_\-]{12,}|sb_secret_[A-Za-z0-9_\-]{8,}|sb_publishable_[A-Za-z0-9_\-]{8,}|"
     r"sbp_[A-Za-z0-9]{16,}|gm-admin-[A-Za-z0-9_\-]{8,}|gm-op-[A-Za-z0-9_\-]{8,}|"
-    r"gm-gajahmada-inference-secret-2024)\b"
+    r"gm-gajahmada-inference-secret-2024|"
+    r"__cookie__:[0-9a-fA-F]{16,}|(?:xprv|tprv|yprv|zprv)[1-9A-HJ-NP-Za-km-z]{20,})\b"
 )
 _PEM_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",

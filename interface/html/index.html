@@ -1418,6 +1418,7 @@
             LEDGER</button>
           <button class="top-action-btn" id="btn-set-api-key" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Masukkan Admin API Key (disimpan di session browser untuk operasi mutasi)">🔑 AUTH</button>
           <button class="top-action-btn" id="btn-gip-wallet" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.12)" title="GIP-ID 1.0: Autentikasi Crypto Wallet (MetaMask SIWE) &amp; Kelola Node">🦊 WALLET</button>
+          <button class="top-action-btn" id="btn-btc-hybrid" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Hybrid Bitcoin Intelligence Network: Node, Identity, Anchoring &amp; Settlement">₿ BITCOIN</button>
         </div>
       </div>
 
@@ -2371,6 +2372,36 @@
   </div>
 
   <!-- MODAL: GIP-ID 1.1 CRYPTO WALLET AUTH & MULTI-NODE MANAGER -->
+  <div class="hud-modal" id="modal-btc-hybrid" aria-hidden="true">
+    <div class="modal-dialog modal-large">
+      <div class="modal-header">
+        <span class="modal-title">₿ HYBRID BITCOIN INTELLIGENCE NETWORK</span>
+        <button class="modal-close" data-close="modal-btc-hybrid">&times;</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="btc-hybrid-badge" style="font-family:var(--font-mono);font-size:12px;color:#fde68a;">Status: Checking...</span>
+          <button type="button" class="tiny-btn" id="btn-btc-refresh">↻ REFRESH</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-family:var(--font-mono);font-size:11px;">
+          <div style="padding:10px;border:1px solid rgba(245,158,11,0.28);border-radius:6px;background:rgba(15,23,42,0.55);">
+            <div style="color:#fbbf24;margin-bottom:4px;">NODE &amp; NETWORK</div>
+            <div id="btc-node-summary">NOT_CONFIGURED</div>
+          </div>
+          <div style="padding:10px;border:1px solid rgba(56,189,248,0.28);border-radius:6px;background:rgba(15,23,42,0.55);">
+            <div style="color:#7dd3fc;margin-bottom:4px;">IDENTITY &amp; GIP PEERS</div>
+            <div id="btc-identity-summary">0 verified bindings</div>
+          </div>
+          <div style="padding:10px;border:1px solid rgba(52,211,153,0.28);border-radius:6px;background:rgba(15,23,42,0.55);">
+            <div style="color:#6ee7b7;margin-bottom:4px;">ANCHORING &amp; SETTLEMENT</div>
+            <div id="btc-anchor-summary">Disabled (Local-Only)</div>
+          </div>
+        </div>
+        <pre id="btc-hybrid-json" style="margin:0;padding:10px;max-height:240px;overflow:auto;font-size:11px;background:rgba(2,6,23,0.75);border:1px solid rgba(148,163,184,0.2);border-radius:6px;color:#cbd5e1;">Memuat status Hybrid Bitcoin...</pre>
+      </div>
+    </div>
+  </div>
+
   <div class="hud-modal" id="modal-gip-wallet" aria-hidden="true">
     <div class="modal-dialog modal-large">
       <div class="modal-header">

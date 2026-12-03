@@ -26,6 +26,7 @@ class PeerDescriptor:
     last_verified_contact: Optional[float] = None
     last_verification_error: Optional[str] = None
     revoked: bool = False
+    bitcoin_metadata: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -40,6 +41,7 @@ class PeerDescriptor:
             "last_verified_contact": self.last_verified_contact,
             "last_verification_error": self.last_verification_error,
             "revoked": self.revoked,
+            "bitcoin_metadata": self.bitcoin_metadata,
         }
 
 
@@ -60,12 +62,14 @@ class PeerDiscoveryRegistry:
         node_name: str = "gajahmada-peer",
         capabilities: Optional[List[str]] = None,
         trust_state: PeerTrustState = PeerTrustState.PENDING,
+        bitcoin_metadata: Optional[Dict[str, Any]] = None,
     ) -> PeerDescriptor:
         if node_id in self._revoked_ids:
             raise PermissionError(f"Cannot register revoked peer node_id '{node_id[:12]}...'")
         existing = self._peers_by_id.get(node_id)
         # Do not silently elevate an existing PENDING peer unless explicitly requested as TRUSTED
         effective_trust = existing.trust_state if (existing and trust_state == PeerTrustState.PENDING) else trust_state
+        effective_btc = bitcoin_metadata if bitcoin_metadata is not None else (existing.bitcoin_metadata if existing else None)
         desc = PeerDescriptor(
             node_id=node_id,
             endpoint=endpoint.strip().rstrip("/"),
@@ -74,6 +78,7 @@ class PeerDiscoveryRegistry:
             trust_state=effective_trust,
             last_seen=time.time(),
             revoked=False,
+            bitcoin_metadata=effective_btc,
         )
         self._peers_by_id[node_id] = desc
         return desc
@@ -140,6 +145,36 @@ class PeerDiscoveryRegistry:
             p for p in self._peers_by_id.values()
             if not p.revoked and p.trust_state == PeerTrustState.TRUSTED and capability in p.capabilities
         ]
+
+    def find_bitcoin_peers(
+        self,
+        *,
+        network: Optional[str] = None,
+        require_verified_identity: bool = False,
+        require_anchoring: bool = False,
+        settlement_method: Optional[str] = None,
+        trusted_only: bool = True,
+    ) -> List[PeerDescriptor]:
+        """Filter peers advertising valid optional Bitcoin capabilities."""
+        out: List[PeerDescriptor] = []
+        for p in self._peers_by_id.values():
+            if p.revoked:
+                continue
+            if trusted_only and p.trust_state != PeerTrustState.TRUSTED:
+                continue
+            bm = p.bitcoin_metadata
+            if not isinstance(bm, dict) or not bm.get("bitcoin_enabled"):
+                continue
+            if network and str(bm.get("bitcoin_network", "")).lower() != network.lower():
+                continue
+            if require_verified_identity and not bm.get("wallet_identity_verified"):
+                continue
+            if require_anchoring and not bm.get("anchoring_capable"):
+                continue
+            if settlement_method and settlement_method not in (bm.get("supported_settlement_methods") or []):
+                continue
+            out.append(p)
+        return out
 
     def list_active_peers(self) -> List[Dict[str, Any]]:
         return [p.to_dict() for p in self._peers_by_id.values() if not p.revoked]
