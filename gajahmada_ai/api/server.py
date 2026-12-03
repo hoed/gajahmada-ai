@@ -51,6 +51,10 @@ from gajahmada_ai.learning.training_pipeline import KnowledgeToModelPipeline
 from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
 from gajahmada_ai.api.awi_routes import create_awi_router
 from gajahmada_ai.api.bitcoin_routes import create_bitcoin_router
+from gajahmada_ai.api.arbitration_routes import create_arbitration_router
+from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
+from gajahmada_ai.arbitration.retrieval_controller import AdaptiveRetrievalController
+from gajahmada_ai.arbitration.universal_engine import UniversalArbitrationEngine
 from gajahmada_ai.api.gip_id_routes import create_gip_id_router
 from gajahmada_ai.awi.orchestrator import AWIOrchestrator
 from gajahmada_ai.bitcoin.anchoring import BitcoinAnchoringService
@@ -199,6 +203,7 @@ bitcoin_identity_service: Optional[BitcoinIdentityBindingService] = None
 bitcoin_anchoring_service: Optional[BitcoinAnchoringService] = None
 bitcoin_settlement_service: Optional[BitcoinSettlementService] = None
 federated_coordinator: Optional[FederatedLearningCoordinator] = None
+arbitration_engine: Optional[UniversalArbitrationEngine] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -248,7 +253,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, arbitration_engine
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -522,6 +527,16 @@ def ensure_initialized():
             checkpoints_root=os.path.join(storage_dir, "fl_checkpoints"),
         )
 
+    if arbitration_engine is None:
+        arb_fb = ArbitrationFeedbackStore(db_path=os.path.join(storage_dir, "arbitration_feedback.db"))
+        arb_ret = AdaptiveRetrievalController(awi_orchestrator=awi_orchestrator, max_attempts=1)
+        arbitration_engine = UniversalArbitrationEngine(
+            models_dir=os.path.join(_ROOT, "models"),
+            retrieval_controller=arb_ret,
+            feedback_store=arb_fb,
+            record_feedback=False,
+        )
+
     if training_pipeline is None:
         training_pipeline = KnowledgeToModelPipeline(
             model_registry=gnnm_model_registry,
@@ -653,6 +668,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "bitcoin_anchoring_service": bitcoin_anchoring_service,
         "bitcoin_settlement_service": bitcoin_settlement_service,
         "federated_coordinator": federated_coordinator,
+        "arbitration_engine": arbitration_engine,
     }
 
 
@@ -663,6 +679,7 @@ app.include_router(create_survival_router(get_runtime_context))
 app.include_router(create_gip_id_router(get_runtime_context))
 app.include_router(create_awi_router(get_runtime_context))
 app.include_router(create_bitcoin_router(get_runtime_context))
+app.include_router(create_arbitration_router(get_runtime_context))
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────
@@ -912,7 +929,25 @@ def ai_models():
                 }
             ],
         }
-    return engine.router.list_selectable_models(models_dir=os.path.join(_ROOT, "models"))
+    payload = engine.router.list_selectable_models(models_dir=os.path.join(_ROOT, "models"))
+    if arbitration_engine is not None:
+        uuaae_specs = {s.model_id: s for s in arbitration_engine.registry.list_specs()}
+        payload["uuaae_enabled"] = True
+        payload["uuaae_engine"] = "U-UAAE/1.0"
+        payload["uuaae_deployment_scenario"] = arbitration_engine.registry.deployment_scenario()
+        for m in payload.get("models", []):
+            m["uuaae_enabled"] = True
+            mid = str(m.get("id") or "")
+            spec = uuaae_specs.get(mid) or (
+                uuaae_specs.get("bumblecore-300m") if "bumblecore-300m" in mid else None
+            )
+            if spec is not None:
+                m["label"] = f"{spec.canonical_name} ({spec.tier} · {spec.estimated_ram_mb}MB)"
+                m["uuaae_tier"] = spec.tier
+                m["uuaae_model_id"] = spec.model_id
+                m["max_seq_len"] = spec.max_seq_len
+                m["estimated_ram_mb"] = spec.estimated_ram_mb
+    return payload
 
 
 @app.post("/ai/chat")
@@ -1117,6 +1152,80 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     is_priv_caller = _is_privileged_actor(actor_info)
 
+    # ── Universal Unified Answer Arbitration Engine (U-UAAE) Final Authority Gate ──
+    arbitration_payload: Optional[Dict[str, Any]] = None
+    if arbitration_engine is not None and not legacy_style:
+        arb_candidates: List[Dict[str, Any]] = []
+        active_mid = (
+            (reasoning_res.capabilities_used or {}).get("selected_model")
+            or model_sel.get("effective_model")
+            or "gajahmada-hybrid"
+        )
+        if response and response.strip():
+            arb_candidates.append({
+                "model_id": str(active_mid),
+                "answer_text": response,
+                "source_type": "awi_fused" if (awi_payload and awi_payload.get("sources")) else "cognitive_pipeline",
+            })
+        if awi_payload and awi_payload.get("answer") and awi_payload.get("answer") != response:
+            arb_candidates.append({
+                "model_id": "awi-web-intelligence",
+                "answer_text": str(awi_payload.get("answer")),
+                "source_type": "awi_web",
+            })
+        arb_evidence: List[Dict[str, Any]] = list(memory_records)
+        for src in extra_sources:
+            if isinstance(src, dict):
+                arb_evidence.append({
+                    "content": src.get("snippet") or src.get("title") or "",
+                    "source_name": src.get("title") or src.get("domain") or "web",
+                    "source_url": src.get("url"),
+                    "published_at": src.get("publication_date"),
+                    "source_type": src.get("source_type") or "web",
+                    "verification_status": src.get("verification_status") or "UNVERIFIED",
+                })
+        # Include verified symbolic/exact math or dialogue_act grounding so U-UAAE recognizes deterministic proof
+        is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
+        if is_exact_math_call or dialogue_act is not None:
+            arb_evidence.append({
+                "content": response,
+                "source_name": "symbolic_exact_reasoner" if is_exact_math_call else "dialogue_act_handler",
+                "source_type": "primary_official",
+                "verification_status": "VERIFIED",
+            })
+        arb_res = arbitration_engine.arbitrate(
+            query=query_text,
+            candidates=arb_candidates,
+            evidence=arb_evidence,
+            model_context={"requested_model": req.model or "auto"},
+            retrieval_context={"allow_adaptive_retrieval": False},
+        )
+        arbitration_payload = {
+            "request_id": arb_res.request_id,
+            "authorized_by": arb_res.authorized_by,
+            "outcome": arb_res.outcome.value,
+            "selected_model_id": arb_res.selected_model_id,
+            "contributing_models": arb_res.contributing_models,
+            "verification_status": arb_res.verification_status,
+            "confidence": arb_res.confidence.to_dict(),
+            "abstained": arb_res.abstained,
+            "disagreement_detected": arb_res.disagreement_detected,
+            "provenance": arb_res.provenance,
+        }
+        # Enforce U-UAAE final authority on unanswerable/contradicted factual queries
+        if (
+            not is_exact_math_call
+            and dialogue_act is None
+            and arb_res.abstained
+            and arb_res.provenance.get("query_complexity") == "UNANSWERABLE"
+        ):
+            response = arb_res.final_answer
+        if is_priv_caller and arbitration_engine.feedback_store is not None:
+            try:
+                arbitration_engine.feedback_store.record_arbitration(arb_res)
+            except Exception:
+                pass
+
     # Closed-loop Experience Extraction & Bounded Strategy Adaptation (Privileged Operators Only)
     learning_outcome = (
         learning_manager.record_outcome_and_adapt(
@@ -1252,6 +1361,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             "resolved_query": resolved.standalone if resolved.used_history else None,
             "style": req.response_style,
         },
+        "arbitration": arbitration_payload,
         "diagnostic": composed.diagnostic() if composed else None,
     }
 

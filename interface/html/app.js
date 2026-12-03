@@ -2117,6 +2117,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (blockIndex !== null) sig += ` · BLOCK #${blockIndex}`;
     if (!isUser && !isErr && meta && meta.intelligence_mode) sig += ` · ${AWI_MODE_LABELS[meta.intelligence_mode] || String(meta.intelligence_mode)}`;
     if (!isUser && !isErr && meta && meta.selected_model) sig += ` · MODEL: ${String(meta.selected_model).toUpperCase()}`;
+    if (!isUser && !isErr && meta && meta.arbitration && meta.arbitration.outcome) sig += ` · U-UAAE: ${String(meta.arbitration.outcome).toUpperCase()}`;
     if (!isUser && !isErr && meta && meta.answer_origin) sig += ` · ${ORIGIN_LABELS[meta.answer_origin] || String(meta.answer_origin).toUpperCase()}`;
 
     const modelWarnHtml = (!isUser && !isErr && meta && meta.model_warning)

@@ -2258,8 +2258,9 @@
               <option value="sft">Supervised Fine-Tuning (SFT)</option>
             </select>
             <select id="gl-train-base" style="background:#0e0816;color:#e2e8f0;border:1px solid #4c1d95;padding:4px 8px;border-radius:4px;font-size:11px">
-              <option value="./models/gnnm-01-tiny">Base: ./models/gnnm-01-tiny (918K)</option>
-              <option value="./models/gnnm-01-12m">Base: ./models/gnnm-01-12m (11.24M)</option>
+              <option value="./models/gnnm-01-tiny">Base: ./models/gnnm-01-tiny (984K · Tiny)</option>
+              <option value="./models/gnnm-01-12m">Base: ./models/gnnm-01-12m (11.24M · 12M)</option>
+              <option value="./models/bumblecore-300m-card-sync">Base: ./models/bumblecore-300m-card-sync (303M · 300M)</option>
             </select>
             <input type="number" id="gl-train-steps" value="4" min="1" max="100" style="width:76px" title="Training steps">
             <button type="button" class="btn-modal" id="btn-gl-train">🚀 RUN ISOLATED TRAINING</button>

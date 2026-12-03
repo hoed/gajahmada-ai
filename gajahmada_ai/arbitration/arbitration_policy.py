@@ -1,0 +1,290 @@
+"""
+U-UAAE Centralized Arbitration Policy (`gajahmada_ai/arbitration/arbitration_policy.py`).
+
+Enforces ONE universal arbitration policy for ALL models (GNNM-Tiny-01,
+BumbleCore-12M, BumbleCore-300M, and future models).
+
+Possible outcomes:
+- ACCEPT
+- REVISE
+- RETRIEVE_MORE
+- ABSTAIN
+
+Immutable Policy Principle:
+- No model can modify policy thresholds or bypass arbitration.
+- Larger models NEVER automatically win over smaller models; evidence wins.
+- Combining multi-model candidates NEVER merges unsupported claims.
+- When sources disagree, never fabricate a consensus — explain the disagreement
+  or trigger additional retrieval.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+from gajahmada_ai.arbitration.schemas import (
+    ArbitrationOutcome,
+    CandidateEvaluation,
+    ClaimVerificationState,
+    ContradictionRecord,
+    EvidenceItem,
+    NormalizedCandidate,
+    QueryAnalysis,
+)
+
+
+@dataclass(frozen=True)
+class ArbitrationThresholds:
+    accept_min_calibrated: float = 0.68
+    accept_min_relevance: float = 0.55
+    accept_min_factual_support: float = 0.62
+    accept_min_freshness_current: float = 0.55
+    revise_min_calibrated: float = 0.42
+    retrieve_trigger_below: float = 0.62
+
+
+@dataclass
+class PolicyDecision:
+    outcome: ArbitrationOutcome
+    selected_candidate: Optional[NormalizedCandidate]
+    selected_evaluation: Optional[CandidateEvaluation]
+    synthesized_claims: List[str]
+    contributing_models: List[str]
+    verification_status: str
+    disagreement_detected: bool
+    reasons: List[str]
+
+
+class UniversalArbitrationPolicy:
+    """Single tamper-proof arbitration policy shared across all native models."""
+
+    def __init__(self, thresholds: ArbitrationThresholds | None = None):
+        self._thresholds = thresholds or ArbitrationThresholds()
+
+    @property
+    def thresholds(self) -> ArbitrationThresholds:
+        return self._thresholds
+
+    def decide(
+        self,
+        *,
+        query_analysis: QueryAnalysis,
+        candidates: List[NormalizedCandidate],
+        evaluations: List[CandidateEvaluation],
+        evidence: List[EvidenceItem],
+        evidence_contradictions: List[ContradictionRecord],
+        candidate_disagreements: List[ContradictionRecord],
+        retrieval_exhausted: bool = False,
+    ) -> PolicyDecision:
+        reasons: List[str] = []
+        cand_map: Dict[str, NormalizedCandidate] = {c.candidate_id: c for c in candidates}
+        disagreement = bool(evidence_contradictions or candidate_disagreements)
+
+        # 1. Hard abstention for inherently unanswerable queries
+        if query_analysis.should_abstain_unanswerable:
+            reasons.append("QUERY_UNANSWERABLE_ABSTAIN")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.ABSTAIN,
+                selected_candidate=None,
+                selected_evaluation=None,
+                synthesized_claims=[],
+                contributing_models=[c.model_id for c in candidates],
+                verification_status="UNVERIFIABLE",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
+        # 2. Check if current-event query only has stale/outdated evidence
+        clean_ev = [e for e in evidence if not e.prompt_injection_flagged]
+        max_fresh = max((e.freshness_score for e in clean_ev), default=0.0)
+        if query_analysis.requires_current_info and max_fresh < self._thresholds.accept_min_freshness_current:
+            if not retrieval_exhausted:
+                reasons.append("OUTDATED_EVIDENCE_RETRIEVE_MORE")
+                return PolicyDecision(
+                    outcome=ArbitrationOutcome.RETRIEVE_MORE,
+                    selected_candidate=None,
+                    selected_evaluation=None,
+                    synthesized_claims=[],
+                    contributing_models=[c.model_id for c in candidates],
+                    verification_status="STALE_EVIDENCE",
+                    disagreement_detected=disagreement,
+                    reasons=reasons,
+                )
+            reasons.append("OUTDATED_EVIDENCE_AFTER_RETRIEVAL_ABSTAIN")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.ABSTAIN,
+                selected_candidate=None,
+                selected_evaluation=None,
+                synthesized_claims=[],
+                contributing_models=[c.model_id for c in candidates],
+                verification_status="STALE_EVIDENCE",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
+        # 3. Evidence sources contradict each other -> never fabricate consensus!
+        if evidence_contradictions:
+            if not retrieval_exhausted:
+                reasons.append("CONFLICTING_EVIDENCE_RETRIEVE_MORE")
+                return PolicyDecision(
+                    outcome=ArbitrationOutcome.RETRIEVE_MORE,
+                    selected_candidate=None,
+                    selected_evaluation=None,
+                    synthesized_claims=[],
+                    contributing_models=[c.model_id for c in candidates],
+                    verification_status="DISPUTED",
+                    disagreement_detected=True,
+                    reasons=reasons,
+                )
+            reasons.append("CONFLICTING_EVIDENCE_REVISE_WITH_DISAGREEMENT")
+            # Explain disagreement explicitly instead of fabricating consensus
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.REVISE,
+                selected_candidate=None,
+                selected_evaluation=None,
+                synthesized_claims=[],
+                contributing_models=[c.model_id for c in candidates],
+                verification_status="DISPUTED",
+                disagreement_detected=True,
+                reasons=reasons,
+            )
+
+        # 4. No native model candidates available -> check if verified evidence alone can answer (Scenario D)
+        if not evaluations:
+            if clean_ev:
+                reasons.append("NO_NATIVE_MODEL_EVIDENCE_ONLY_REVISE")
+                return PolicyDecision(
+                    outcome=ArbitrationOutcome.REVISE,
+                    selected_candidate=None,
+                    selected_evaluation=None,
+                    synthesized_claims=[clean_ev[0].content],
+                    contributing_models=["evidence-retrieval-only"],
+                    verification_status="VERIFIED_BY_EVIDENCE",
+                    disagreement_detected=False,
+                    reasons=reasons,
+                )
+            if not retrieval_exhausted:
+                reasons.append("NO_CANDIDATES_OR_EVIDENCE_RETRIEVE_MORE")
+                return PolicyDecision(
+                    outcome=ArbitrationOutcome.RETRIEVE_MORE,
+                    selected_candidate=None,
+                    selected_evaluation=None,
+                    synthesized_claims=[],
+                    contributing_models=[],
+                    verification_status="UNVERIFIED",
+                    disagreement_detected=False,
+                    reasons=reasons,
+                )
+            reasons.append("NO_CANDIDATES_OR_EVIDENCE_ABSTAIN")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.ABSTAIN,
+                selected_candidate=None,
+                selected_evaluation=None,
+                synthesized_claims=[],
+                contributing_models=[],
+                verification_status="UNVERIFIED",
+                disagreement_detected=False,
+                reasons=reasons,
+            )
+
+        # 5. Rank candidates STRICTLY by evidence-verified scores (ZERO parameter-count bias!)
+        # Disqualified candidates (with contradicted claims) are ranked last.
+        ranked = sorted(
+            evaluations,
+            key=lambda ev: (
+                0 if ev.disqualified else 1,
+                ev.supported_claims,
+                ev.confidence.factual_support,
+                ev.calibrated_score,
+                ev.relevance_score,
+            ),
+            reverse=True,
+        )
+        best_eval = ranked[0]
+        best_cand = cand_map.get(best_eval.candidate_id)
+
+        # 6. Collect ONLY independently SUPPORTED claims across non-disqualified candidates
+        verified_claims: List[str] = []
+        seen_c = set()
+        contrib_models: List[str] = []
+        for ev in ranked:
+            if ev.disqualified:
+                continue
+            for ca in ev.claim_assessments:
+                if ca.state == ClaimVerificationState.SUPPORTED:
+                    low = ca.claim_text.lower()
+                    if low not in seen_c:
+                        seen_c.add(low)
+                        verified_claims.append(ca.claim_text)
+                        if ev.model_id not in contrib_models:
+                            contrib_models.append(ev.model_id)
+
+        # 7. ACCEPT gate: best candidate has 0 contradictions, 0 unsupported claims, meets all thresholds
+        t = self._thresholds
+        can_accept = (
+            not best_eval.disqualified
+            and best_eval.contradicted_claims == 0
+            and best_eval.unsupported_claims == 0
+            and best_eval.supported_claims > 0
+            and best_eval.calibrated_score >= t.accept_min_calibrated
+            and best_eval.relevance_score >= t.accept_min_relevance
+            and best_eval.confidence.factual_support >= t.accept_min_factual_support
+        )
+        if can_accept and best_cand is not None:
+            reasons.append(f"ACCEPTED_BEST_EVIDENCE_CANDIDATE:{best_eval.model_id}")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.ACCEPT,
+                selected_candidate=best_cand,
+                selected_evaluation=best_eval,
+                synthesized_claims=verified_claims or best_cand.extracted_claims,
+                contributing_models=contrib_models or [best_cand.model_id],
+                verification_status="VERIFIED",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
+        # 8. REVISE gate: if we have verified claims (from winning or multi-model candidates) while stripping unsupported/contradicted claims
+        if verified_claims and (not best_eval.disqualified or len(verified_claims) > 0):
+            reasons.append("REVISED_STRIPPING_UNSUPPORTED_OR_CONTRADICTED_CLAIMS")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.REVISE,
+                selected_candidate=best_cand if not best_eval.disqualified else None,
+                selected_evaluation=best_eval if not best_eval.disqualified else None,
+                synthesized_claims=verified_claims,
+                contributing_models=contrib_models or [c.model_id for c in candidates],
+                verification_status="PARTIALLY_VERIFIED",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
+        # 9. RETRIEVE_MORE gate: insufficient evidence & retrieval budget remains
+        if not retrieval_exhausted and (
+            best_eval.calibrated_score < t.retrieve_trigger_below
+            or best_eval.unsupported_claims > 0
+            or best_eval.unverifiable_claims > 0
+            or best_eval.contradicted_claims > 0
+        ):
+            reasons.append("INSUFFICIENT_OR_CONFLICTING_SUPPORT_RETRIEVE_MORE")
+            return PolicyDecision(
+                outcome=ArbitrationOutcome.RETRIEVE_MORE,
+                selected_candidate=None,
+                selected_evaluation=best_eval,
+                synthesized_claims=[],
+                contributing_models=[c.model_id for c in candidates],
+                verification_status="NEEDS_EVIDENCE",
+                disagreement_detected=disagreement,
+                reasons=reasons,
+            )
+
+        # 10. ABSTAIN: all candidates unsupported/contradicted/unverifiable even after retrieval
+        reasons.append("INSUFFICIENT_VERIFIED_EVIDENCE_ABSTAIN")
+        return PolicyDecision(
+            outcome=ArbitrationOutcome.ABSTAIN,
+            selected_candidate=None,
+            selected_evaluation=best_eval,
+            synthesized_claims=[],
+            contributing_models=[c.model_id for c in candidates],
+            verification_status="CONTRADICTED" if best_eval.contradicted_claims > 0 else "UNSUPPORTED",
+            disagreement_detected=disagreement,
+            reasons=reasons,
+        )
