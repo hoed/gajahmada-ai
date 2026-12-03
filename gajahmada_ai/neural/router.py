@@ -240,6 +240,25 @@ class ModelRouter:
             },
         ]
 
+        if gw_active:
+            for extra_m in (gw_health.get("loaded_models") or []):
+                if not isinstance(extra_m, dict) or extra_m.get("primary"):
+                    continue
+                alias = str(extra_m.get("alias") or extra_m.get("id") or "").strip()
+                if not alias:
+                    continue
+                models.append({
+                    "id": f"gateway:{alias}",
+                    "label": f"{_canonical_model_label(alias, is_remote=True)} · Remote Gateway",
+                    "family": "GNNM",
+                    "backend": "bumblecore-gateway",
+                    "remote_model_id": alias,
+                    "available": True,
+                    "status": "ACTIVE",
+                    "description": f"Model aktif: {_canonical_model_label(alias, is_remote=True)} via Remote Gateway",
+                    "reason": None,
+                })
+
         for mid, info in self._discover_selectable_artifacts(models_dir).items():
             if info["kind"] == "gnnm_checkpoint":
                 avail = (not is_vercel) and torch_ready
@@ -301,6 +320,8 @@ class ModelRouter:
         """Activate/route a user-selected model ID honestly, falling back safely if unavailable."""
         req = (requested_model or "").strip()
         if not req or req == "auto":
+            if hasattr(self.gateway_backend, "set_active_remote_model"):
+                self.gateway_backend.set_active_remote_model(None)
             return {
                 "requested_model": "auto",
                 "effective_model": "auto",
@@ -320,13 +341,16 @@ class ModelRouter:
             }
 
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
-        if req == "bumblecore-gateway":
+        if req == "bumblecore-gateway" or req.startswith("gateway:"):
+            target_alias = req.split(":", 1)[1].strip() if req.startswith("gateway:") else None
             b = self.get_active_neural_backend(preferred_backend="bumblecore-gateway")
             if b is not None and b.metadata.backend_type == "bumblecore-gateway":
+                if hasattr(self.gateway_backend, "set_active_remote_model"):
+                    self.gateway_backend.set_active_remote_model(target_alias)
                 self.registry.set_active_backend("bumblecore-gateway")
                 return {
                     "requested_model": req,
-                    "effective_model": b.metadata.model_id or req,
+                    "effective_model": target_alias or b.metadata.model_id or req,
                     "preferred_backend": "bumblecore-gateway",
                     "use_neural": True,
                     "available": True,

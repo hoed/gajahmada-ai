@@ -19,6 +19,7 @@ except Exception:
 from gajahmada_ai.inference_server.app import InferenceServiceConfig, create_inference_app
 
 os.environ.setdefault("GAJAHMADA_HF_MODEL_REPO", "Hoedhud/GNNM_bumblecore_12m")
+os.environ.setdefault("GAJAHMADA_EXTRA_HF_MODELS", "gnnm-tiny-01-gk-v1.0=Hoedhud/GNNM_tiny_01")
 os.environ.setdefault("GAJAHMADA_HF_MODEL_CACHE_DIR", "/tmp/gajahmada_hf_model")
 os.environ.setdefault("GAJAHMADA_INFERENCE_DEVICE", "cpu")
 os.environ.setdefault("GAJAHMADA_INFERENCE_PRECISION", "fp32")

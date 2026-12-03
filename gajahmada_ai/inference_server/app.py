@@ -61,6 +61,7 @@ class InferenceServiceConfig:
     hf_model_repo: Optional[str] = None
     hf_model_revision: str = "main"
     hf_cache_dir: str = "/tmp/gajahmada_hf_model"
+    extra_hf_models: str = ""
     device: str = "auto"
     precision: str = "auto"
     strict_integrity: bool = True
@@ -83,6 +84,7 @@ class InferenceServiceConfig:
             hf_model_repo=os.environ.get("GAJAHMADA_HF_MODEL_REPO", "").strip() or None,
             hf_model_revision=os.environ.get("GAJAHMADA_HF_MODEL_REVISION", "main").strip() or "main",
             hf_cache_dir=os.environ.get("GAJAHMADA_HF_MODEL_CACHE_DIR", "/tmp/gajahmada_hf_model").strip() or "/tmp/gajahmada_hf_model",
+            extra_hf_models=os.environ.get("GAJAHMADA_EXTRA_HF_MODELS", "").strip(),
             device=os.environ.get("GAJAHMADA_INFERENCE_DEVICE", "auto").strip(),
             precision=os.environ.get("GAJAHMADA_INFERENCE_PRECISION", "auto").strip(),
             strict_integrity=os.environ.get("GAJAHMADA_STRICT_CHECKPOINT_INTEGRITY", "1").strip() != "0",
@@ -105,6 +107,7 @@ class InferenceServiceState:
         self.cfg = config
         self.started_at = time.time()
         self.runtime: Optional[BumbleCoreInferenceRuntime] = runtime
+        self.extra_runtimes: Dict[str, BumbleCoreInferenceRuntime] = {}
         self.load_status: str = "LOADED" if (runtime and runtime.is_loaded) else "NOT_LOADED"
         self.load_error: Optional[str] = None
         self.rate_limiter = SlidingWindowRateLimiter(
@@ -153,6 +156,7 @@ class InferenceServiceState:
             )
             self.load_status = "LOADED"
             self.load_error = None
+            self._try_load_extra_hf_models()
             return True
         except Exception as exc:
             self.runtime = None
@@ -160,6 +164,54 @@ class InferenceServiceState:
             # Strip absolute directory prefixes and any secret patterns from public error strings
             self.load_error = sanitize_exception(exc, max_len=240)
             return False
+
+    def _try_load_extra_hf_models(self) -> None:
+        raw = (self.cfg.extra_hf_models or "").strip()
+        if not raw:
+            return
+        hf_tok = os.environ.get("HF_TOKEN", "").strip() or None
+        for item in raw.split(","):
+            part = item.strip()
+            if not part or "=" not in part:
+                continue
+            alias, repo_id = [p.strip() for p in part.split("=", 1)]
+            if not alias or not repo_id:
+                continue
+            try:
+                ckpt_dir = download_hf_checkpoint(
+                    repo_id,
+                    cache_dir=self.cfg.hf_cache_dir,
+                    revision=self.cfg.hf_model_revision,
+                    token=hf_tok,
+                )
+                extra_rt = BumbleCoreInferenceRuntime(
+                    checkpoint_dir=ckpt_dir,
+                    device=self.cfg.device,
+                    precision=self.cfg.precision,
+                    strict_integrity=self.cfg.strict_integrity,
+                    max_concurrent_requests=self.cfg.max_concurrent_requests,
+                )
+                if extra_rt.is_loaded:
+                    self.extra_runtimes[alias] = extra_rt
+            except Exception:
+                # Extra models are best-effort; never fail the primary BumbleCore runtime
+                continue
+
+    def resolve_runtime(self, requested_model: Optional[str]) -> Optional[BumbleCoreInferenceRuntime]:
+        primary = self.runtime
+        if not requested_model:
+            return primary
+        req_clean = requested_model.strip()
+        req_low = req_clean.lower()
+        if primary is not None and primary.is_loaded:
+            if req_clean in (primary.cfg.name, "bumblecore", "bumblecore-300m", "gajahmada-native", "default") or req_low == primary.cfg.name.lower():
+                return primary
+        for alias, ert in self.extra_runtimes.items():
+            if not ert.is_loaded:
+                continue
+            if req_low == alias.lower() or req_low == ert.cfg.name.lower():
+                return ert
+        return None
 
     def record_privacy_safe_log(
         self,
@@ -448,6 +500,27 @@ def create_inference_app(
             and int(model_summary.get("context_length") or 0) > 0
         )
 
+        loaded_models: List[Dict[str, Any]] = []
+        if model_summary is not None:
+            loaded_models.append(dict(model_summary, alias=model_summary["id"], primary=True))
+        for alias, ert in state.extra_runtimes.items():
+            if ert.is_loaded:
+                em = ert.resource_metrics()
+                loaded_models.append({
+                    "alias": alias,
+                    "id": em["model_id"],
+                    "primary": False,
+                    "exact_parameters": em["exact_parameters"],
+                    "vocab_size": em["vocab_size"],
+                    "context_length": em["context_length"],
+                    "device": em["device"],
+                    "precision": em["precision"],
+                    "checkpoint_sha256": em["checkpoint_sha256"],
+                    "requests_served": em["requests_served"],
+                    "tokens_generated_total": em["tokens_generated_total"],
+                    "avg_latency_ms": em["avg_latency_ms"],
+                })
+
         body = {
             "status": "ok" if (loaded and auth_configured and config_valid) else "degraded",
             "release": "2.6",
@@ -460,6 +533,7 @@ def create_inference_app(
             "load_status": state.load_status,
             "load_error": None if loaded else state.load_error,
             "model": model_summary,
+            "loaded_models": loaded_models,
             "resources": state.host_resources(),
             "uptime_sec": round(time.time() - state.started_at, 2),
         }
@@ -535,18 +609,21 @@ def create_inference_app(
                 node_id=cfg.node_id,
             )
 
-        if req.model and req.model not in (rt.cfg.name, "bumblecore", "bumblecore-300m", "gajahmada-native"):
-            state.record_privacy_safe_log(
-                req_id, "/v1/generate", client_ip, 404, (time.perf_counter() - t0) * 1000,
-                prompt_chars=len(req.prompt), error_code="MODEL_NOT_FOUND"
-            )
-            return _error_json(
-                status_code=404,
-                code="MODEL_NOT_FOUND",
-                message=f"Requested model '{req.model}' does not match loaded native model '{rt.cfg.name}'.",
-                request_id=req_id,
-                node_id=cfg.node_id,
-            )
+        if req.model:
+            resolved_rt = state.resolve_runtime(req.model)
+            if resolved_rt is None:
+                state.record_privacy_safe_log(
+                    req_id, "/v1/generate", client_ip, 404, (time.perf_counter() - t0) * 1000,
+                    prompt_chars=len(req.prompt), error_code="MODEL_NOT_FOUND"
+                )
+                return _error_json(
+                    status_code=404,
+                    code="MODEL_NOT_FOUND",
+                    message=f"Requested model '{req.model}' does not match loaded native models.",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
+            rt = resolved_rt
 
         eff_timeout = min(
             float(req.timeout_sec) if req.timeout_sec is not None else cfg.default_timeout_sec,
@@ -687,18 +764,21 @@ def create_inference_app(
                 node_id=cfg.node_id,
             )
 
-        if req.model and req.model not in (rt.cfg.name, "bumblecore", "bumblecore-300m", "gajahmada-native"):
-            state.record_privacy_safe_log(
-                req_id, "/v1/chat/completions", client_ip, 404, (time.perf_counter() - t0) * 1000,
-                prompt_chars=total_chars, error_code="MODEL_NOT_FOUND"
-            )
-            return _error_json(
-                status_code=404,
-                code="MODEL_NOT_FOUND",
-                message=f"Requested model '{req.model}' does not match loaded native model '{rt.cfg.name}'.",
-                request_id=req_id,
-                node_id=cfg.node_id,
-            )
+        if req.model:
+            resolved_rt = state.resolve_runtime(req.model)
+            if resolved_rt is None:
+                state.record_privacy_safe_log(
+                    req_id, "/v1/chat/completions", client_ip, 404, (time.perf_counter() - t0) * 1000,
+                    prompt_chars=total_chars, error_code="MODEL_NOT_FOUND"
+                )
+                return _error_json(
+                    status_code=404,
+                    code="MODEL_NOT_FOUND",
+                    message=f"Requested model '{req.model}' does not match loaded native models.",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
+            rt = resolved_rt
 
         eff_max_new = req.max_new_tokens or req.max_tokens or 128
         eff_timeout = min(

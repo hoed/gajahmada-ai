@@ -50,6 +50,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
         self._load_error: Optional[str] = None
         self._next_retry_at: float = 0.0
         self._remote_health: Dict[str, Any] = {}
+        self._active_remote_model: Optional[str] = None
         self.metadata = ModelCapabilityMetadata(
             model_id="GNNM-BumbleCore-Remote",
             backend_type="bumblecore-gateway",
@@ -59,6 +60,10 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             is_loaded=False,
             is_external_provider=False,  # Own sovereign GajahMada BumbleCore node
         )
+
+    def set_active_remote_model(self, model_alias: Optional[str]) -> None:
+        """Select a specific model hosted on the remote gateway (or None for gateway primary)."""
+        self._active_remote_model = (model_alias or "").strip() or None
 
     def __repr__(self) -> str:
         return (
@@ -196,6 +201,8 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             "repetition_penalty": float(repetition_penalty),
             "stream": False,
         }
+        if self._active_remote_model:
+            payload["model"] = self._active_remote_model
         if stop_sequences:
             payload["stop"] = list(stop_sequences)[:8]
 
@@ -330,6 +337,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             "inference_node": self._remote_health.get("node_id"),
             "checkpoint_sha256": model_info.get("checkpoint_sha256"),
             "training_status": model_info.get("training_status"),
+            "loaded_models": self._remote_health.get("loaded_models") or [],
             "reason_unavailable": None if self.metadata.is_loaded else (self._load_error or "Gateway not connected"),
         }
 

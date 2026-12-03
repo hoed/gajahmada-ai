@@ -366,6 +366,7 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
 
     _hf_status_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
     _HF_REPOS = (
+        ("GNNM-Tiny-01-GK-v1.0-20M", "Hoedhud/GNNM_tiny_01", "984K"),
         ("BumbleCore-12M-GK-v1.1", "Hoedhud/GNNM_bumblecore_12m", "11.24M"),
         ("GNNM-BumbleCore-300M", "Hoedhud/GNNM_bumblecore_300m", "303.35M"),
     )
