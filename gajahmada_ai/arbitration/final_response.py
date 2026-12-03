@@ -84,20 +84,22 @@ def build_final_response(
             conf = ConfidenceDimensions(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     else:
         abstained = True
+        q_preview = redact_sensitive_output((query_analysis.query or "").strip())[:140]
         if query_analysis.should_abstain_unanswerable:
             final_text = (
-                "Pertanyaan ini menyangkut informasi masa depan, privat, atau tidak dapat diverifikasi secara objektif, "
+                f"Saya belum menemukan bukti objektif karena pertanyaan mengenai '{q_preview}' "
+                "menyangkut informasi masa depan, privat, atau tidak dapat diverifikasi, "
                 "sehingga U-UAAE memilih abstain daripada berspekulasi."
             )
         elif decision.verification_status == "STALE_EVIDENCE":
             final_text = (
-                "Informasi terkini yang diperlukan belum tersedia dari sumber mutakhir yang terverifikasi; "
+                f"Saya belum menemukan informasi terkini dari sumber mutakhir yang terverifikasi untuk '{q_preview}'; "
                 "bukti yang ditemukan sudah usang sehingga U-UAAE memilih abstain."
             )
         else:
             final_text = (
-                "Bukti terverifikasi yang tersedia belum cukup atau bertentangan untuk menyimpulkan jawaban yang andal, "
-                "sehingga U-UAAE memilih abstain."
+                f"Saya belum menemukan bukti terverifikasi yang cukup untuk menjawab pertanyaan mengenai '{q_preview}' "
+                "secara akurat, sehingga U-UAAE memilih abstain."
             )
         conf = (
             selected_eval.confidence

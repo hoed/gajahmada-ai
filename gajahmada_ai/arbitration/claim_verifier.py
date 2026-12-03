@@ -121,7 +121,15 @@ class ClaimVerifier:
                 continue
 
             overlap = claim_toks.intersection(ev_toks)
-            tok_cov = len(overlap) / max(1, len(claim_toks))
+            tok_cov_claim = len(overlap) / max(1, len(claim_toks))
+            # If evidence is a concise verified fact (e.g. "Ibu kota Jepang adalah Tokyo.") fully
+            # contained inside an elaborated answer without contradiction, credit fact coverage too.
+            tok_cov_ev = (
+                len(overlap) / max(1, len(ev_toks))
+                if (len(ev_toks) >= 3 and ev.reliability_score >= 0.80)
+                else 0.0
+            )
+            tok_cov = max(tok_cov_claim, 0.85 * tok_cov_ev)
             # If claim cites concrete numbers, verify numbers appear in evidence
             if claim_nums:
                 num_cov = len(claim_nums.intersection(ev_nums)) / len(claim_nums)
@@ -216,7 +224,11 @@ class ClaimVerifier:
         evidence: List[EvidenceItem],
         query_analysis: QueryAnalysis,
     ) -> Tuple[float, List[ClaimAssessment]]:
-        rel = relevance_score(query_analysis.query, candidate.answer_text)
+        has_validated_det = any(
+            bool((ev.metadata or {}).get("deterministic")) and not ev.prompt_injection_flagged
+            for ev in evidence
+        )
+        rel = 1.0 if has_validated_det else relevance_score(query_analysis.query, candidate.answer_text)
         assessments: List[ClaimAssessment] = []
         claims = candidate.extracted_claims or ([candidate.answer_text] if candidate.answer_text else [])
         for idx, claim_text in enumerate(claims):

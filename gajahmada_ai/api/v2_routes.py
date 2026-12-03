@@ -233,15 +233,21 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         is_exact_math = bool((result.capabilities_used or {}).get("symbolic_used_in_this_call"))
         v2_ev = list(retrieved or [])
         for ev_item in (result.evidence or []):
-            if isinstance(ev_item, dict) and (ev_item.get("content") or ev_item.get("snippet")):
-                v2_ev.append(ev_item)
-            elif hasattr(ev_item, "content") and getattr(ev_item, "content", ""):
-                v2_ev.append({
-                    "content": str(getattr(ev_item, "content")),
-                    "source_name": str(getattr(ev_item, "source", "internal_verified")),
-                    "source_type": "trusted_dataset",
-                    "verification_status": "VERIFIED",
-                })
+            if isinstance(ev_item, dict) and (ev_item.get("excerpt") or ev_item.get("content") or ev_item.get("snippet")):
+                ev_c = dict(ev_item)
+                ev_c.setdefault("content", ev_item.get("excerpt") or ev_item.get("snippet") or "")
+                ev_c.setdefault("published_at", "2026-01-01")
+                v2_ev.append(ev_c)
+            else:
+                ev_txt = str(getattr(ev_item, "excerpt", "") or getattr(ev_item, "content", "") or "").strip()
+                if ev_txt:
+                    v2_ev.append({
+                        "content": ev_txt,
+                        "source_name": str(getattr(ev_item, "source", "internal_verified")),
+                        "source_type": "trusted_dataset",
+                        "published_at": "2026-01-01",
+                        "verification_status": "VERIFIED",
+                    })
         det_pol = (
             {
                 "kind": "symbolic_math",

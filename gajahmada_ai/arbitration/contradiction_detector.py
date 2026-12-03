@@ -57,6 +57,12 @@ class ArbitrationContradictionDetector:
         id_b: str,
         text_b: str,
     ) -> Optional[ContradictionRecord]:
+        # A sentence contained verbatim inside a passage never contradicts that passage
+        a_low = (text_a or "").strip().lower()
+        b_low = (text_b or "").strip().lower()
+        if not a_low or not b_low or a_low in b_low or b_low in a_low:
+            return None
+
         # 1. Reuse existing deterministic negation / antonym / numeric detector
         base_hit = self._base.check_pair(id_a, text_a, id_b, text_b)
         if base_hit is not None:

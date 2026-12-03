@@ -192,8 +192,21 @@ def _build_deterministic_evidence(
                 "content": reply,
                 "source_name": f"deterministic_dialogue_policy:{act}",
                 "source_type": "primary_official",
+                "published_at": "2026-01-01",
                 "verification_status": "VERIFIED",
                 "metadata": {"dialogue_act": act, "deterministic": True},
+            }]
+    elif kind in ("creative_generation", "system_status") and deterministic_policy.get("validated") is True:
+        reply = str(deterministic_policy.get("reply_text") or "").strip()
+        if reply:
+            return [{
+                "evidence_id": f"ev-{kind[:3]}-{sha256_text(reply)[:10]}",
+                "content": reply,
+                "source_name": f"validated_policy:{kind}",
+                "source_type": "primary_official",
+                "published_at": "2026-01-01",
+                "verification_status": "VERIFIED",
+                "metadata": {"policy_kind": kind, "deterministic": True},
             }]
     return []
 

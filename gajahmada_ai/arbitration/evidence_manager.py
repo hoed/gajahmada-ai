@@ -171,6 +171,9 @@ class EvidenceManager:
                     # Heavily downgrade reliability of prompt-injection-contaminated pages
                     rel = min(rel, 0.25)
 
+                merged_meta = {k: v for k, v in raw.items() if k not in ("content", "text", "snippet", "extract", "metadata")}
+                if isinstance(raw.get("metadata"), dict):
+                    merged_meta.update(raw["metadata"])
                 items.append(
                     EvidenceItem(
                         evidence_id=ev_id,
@@ -185,7 +188,7 @@ class EvidenceManager:
                         verification_status=v_status,
                         prompt_injection_flagged=inj,
                         content_hash=chash,
-                        metadata={k: v for k, v in raw.items() if k not in ("content", "text", "snippet", "extract")},
+                        metadata=merged_meta,
                     )
                 )
             elif isinstance(raw, str) and raw.strip():
