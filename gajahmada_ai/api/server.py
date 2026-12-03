@@ -1122,11 +1122,25 @@ async def ai_chat(req: ChatRequest, request: Request):
             internal_passages = [m["content"] for m in memory_records if m.get("content")]
             route_dec = awi_orchestrator.router.route(query_text, internal_passages=internal_passages)
             from gajahmada_ai.cognition.answer_relevance import relevance_score as _awi_rel_score
+            import re as _re_ent
 
             _cur_rel = _awi_rel_score(query_text, response) if response else 0.0
+            _GENERIC_Q_TOKENS = {
+                "siapa", "mana", "berapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa",
+                "adalah", "kota", "ibukota", "provinsi", "negara", "presiden", "menteri", "tahun",
+                "saat", "sekarang", "yang", "dari", "untuk", "dengan", "tentang", "nama", "pada",
+                "what", "where", "when", "which", "capital", "president", "minister", "country",
+            }
+            _q_entities = [
+                w for w in _re_ent.findall(r"[a-z0-9]{4,}", query_text.lower())
+                if w not in _GENERIC_Q_TOKENS
+            ]
+            _resp_low = (response or "").lower()
+            _missing_entity = bool(_q_entities) and not any(e in _resp_low for e in _q_entities)
             insufficient_internal = (
                 (composed and composed.origin == "unavailable")
-                or "belum menemukan" in (response or "").lower()
+                or "belum menemukan" in _resp_low
+                or _missing_entity
                 or (
                     composed is not None
                     and composed.origin == "native_bumblecore"
@@ -1136,6 +1150,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             # Never query web for unanswerable future/fictional queries, and never overwrite an already-verified high-relevance internal answer
             already_answered_well = (
                 not insufficient_internal
+                and not _missing_entity
                 and not extra_sources
                 and bool(response)
                 and _cur_rel >= 0.65
