@@ -44,6 +44,7 @@ from gajahmada_ai.gnnm.inference import (
     InferenceTimeoutError,
     ModelNotLoadedError,
     discover_bumblecore_checkpoint,
+    download_hf_checkpoint,
 )
 from gajahmada_ai.gnnm.model import HAS_TORCH, torch
 from gajahmada_ai.security.logging import sanitize_exception
@@ -57,6 +58,9 @@ from gajahmada_ai.security.rate_limit import SlidingWindowRateLimiter
 class InferenceServiceConfig:
     api_key: str = ""
     checkpoint_dir: Optional[str] = None
+    hf_model_repo: Optional[str] = None
+    hf_model_revision: str = "main"
+    hf_cache_dir: str = "/tmp/gajahmada_hf_model"
     device: str = "auto"
     precision: str = "auto"
     strict_integrity: bool = True
@@ -76,6 +80,9 @@ class InferenceServiceConfig:
         return cls(
             api_key=os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip(),
             checkpoint_dir=os.environ.get("GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR", "").strip() or None,
+            hf_model_repo=os.environ.get("GAJAHMADA_HF_MODEL_REPO", "").strip() or None,
+            hf_model_revision=os.environ.get("GAJAHMADA_HF_MODEL_REVISION", "main").strip() or "main",
+            hf_cache_dir=os.environ.get("GAJAHMADA_HF_MODEL_CACHE_DIR", "/tmp/gajahmada_hf_model").strip() or "/tmp/gajahmada_hf_model",
             device=os.environ.get("GAJAHMADA_INFERENCE_DEVICE", "auto").strip(),
             precision=os.environ.get("GAJAHMADA_INFERENCE_PRECISION", "auto").strip(),
             strict_integrity=os.environ.get("GAJAHMADA_STRICT_CHECKPOINT_INTEGRITY", "1").strip() != "0",
@@ -115,7 +122,22 @@ class InferenceServiceState:
             self.load_error = "PyTorch inference service cannot load weights inside Vercel Serverless."
             return False
 
-        target = checkpoint_dir or self.cfg.checkpoint_dir or discover_bumblecore_checkpoint()
+        target = checkpoint_dir or self.cfg.checkpoint_dir
+        if not target and self.cfg.hf_model_repo:
+            try:
+                target = download_hf_checkpoint(
+                    self.cfg.hf_model_repo,
+                    cache_dir=self.cfg.hf_cache_dir,
+                    revision=self.cfg.hf_model_revision,
+                    token=os.environ.get("HF_TOKEN", "").strip() or None,
+                )
+            except Exception as exc:
+                self.runtime = None
+                self.load_status = "LOAD_ERROR"
+                self.load_error = sanitize_exception(exc, max_len=240)
+                return False
+        if not target:
+            target = discover_bumblecore_checkpoint()
         if not target:
             self.load_status = "NOT_LOADED"
             self.load_error = "No BumbleCore checkpoint directory configured or discovered."

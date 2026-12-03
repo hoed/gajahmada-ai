@@ -22,7 +22,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Release GK 1.1 — Shared Knowledge Corpus Expansion (`v1.1`) & Real Checkpoint Validation (`gajahmada_ai/gnnm/shared_knowledge/`, `docs/training/RELEASE_GK_1_1_REPORT.md`):**
   - Fixed `1,446` false-positive contradiction flags (`→ 0`) via entity-identity & measurement-attribute guards and excluded `DISPUTED` records from training splits.
   - Built canonical `GNNM General Knowledge Corpus v1.1` (`25,294` validated records across all 12 domains, `70.3%` ID / `29.7%` EN, `CC-BY-SA-4.0` + `Apache-2.0`, fail-fast without silent fallback, `0` leakage against 1,000-question benchmark, `datasets/gnnm_general_knowledge/manifests/v1.1.json`).
-  - Created independent 1,000-question `GNNM GK Benchmark v1.1` (`7` suites) and ran real checkpoint inference evaluations comparing `Original-Tiny-01` (`ppl 594.3`), `Tiny-01-GK-v1.0-20M` (`20.14M` cumulative tokens, `ppl 15.2`, `0` regression, kept experimental), and `Baseline-BumbleCore-12M` (`ppl 824.4`, GPU notebook `notebooks/train_bumblecore_12m_gk_v1_1_colab.ipynb`).
+  - Created independent 1,000-question `GNNM GK Benchmark v1.1` (`7` suites) and ran real checkpoint inference evaluations comparing `Original-Tiny-01` (`ppl 594.3`), `Tiny-01-GK-v1.0-20M` (`20.14M` cumulative tokens, `ppl 15.2`, `0` regression, kept experimental), and `BumbleCore-12M-GK-v1.1` (trained on `Tesla T4` GPU to `19.36M` tokens, `val_ppl = 7.733`, benchmark `ppl 1792.5 → 28.66`, `0` regression, published at `Hoedhud/GNNM_bumblecore_12m`).
+  - Added Hugging Face Hub auto-download (`GAJAHMADA_HF_MODEL_REPO` via `download_hf_checkpoint()`) to `gajahmada_ai/inference_server/app.py` and a free Hugging Face Space Docker deployment (`deploy/hf-space/Dockerfile`, `deploy/hf-space/README.md`) so `gajahmada.vercel.app` can load `Hoedhud/GNNM_bumblecore_12m` live over the authenticated Remote BumbleCore Gateway.
 
 ---
 

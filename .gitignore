@@ -49,8 +49,8 @@ knowledge_store/
 node_key.pem
 *.pem
 
-# Abandoned HF Spaces deployment
-hf-space/
+# Abandoned root-level HF Spaces deployment (deploy/hf-space/ is tracked)
+/hf-space/
 
 # Node/Frontend
 node_modules/

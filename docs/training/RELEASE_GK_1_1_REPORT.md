@@ -40,15 +40,17 @@ All evaluations below ran **real PyTorch checkpoint inference** (`real_checkpoin
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
 | **`Original-Tiny-01`** (`models/gnnm-01-tiny`) | `984,192` | `1,024` | `6.38734` | `594.274` | `0.00%` | `0.0%` | `0.000` | `100.0%` | `0.0%` | Baseline |
 | **`Tiny-01-GK-v1.0-20M`** (`models/gnnm-tiny-01-gk-v1.0`) | `984,192` | `1,024` | **`2.72233`** (**-3.665**) | **`15.216`** (**39× better**) | **`2.86%`** | **`20.0%`** | `0.022` | `97.14%` | `0.0%` | **No Regression / Keep Experimental** (do NOT promote as standalone factual model) |
-| **`Baseline-BumbleCore-12M`** (`models/gnnm-01-12m`) | `11,243,520` | `1,619` | `6.71471` | `824.445` | `0.00%` | `0.0%` | `0.000` | `100.0%` | `0.0%` | Baseline (Ready for Full GPU CPT+SFT on v1.1) |
+| **`Baseline-BumbleCore-12M`** (`models/gnnm-01-12m`, fresh Colab init) | `11,243,520` | `1,619` | `7.49138` | `1792.524` | `0.00%` | `0.0%` | `0.000` | `100.0%` | `0.0%` | Baseline (GPU Run) |
+| **`BumbleCore-12M-GK-v1.1`** ([`Hoedhud/GNNM_bumblecore_12m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m)) | `11,243,520` | `1,619` | **`3.35551`** (**-4.136**) | **`28.660`** (**62.5× better**) | **`4.76%`** | **`13.3%`** | `0.024` | `95.24%` | `0.0%` | **No Regression / Published Experimental (`19.36M` tokens; U-UAAE + RAG required in prod)** |
 
 ### Key Analytical Finding
-- `Tiny-01-GK-v1.0-20M` achieved a massive **39× perplexity improvement** (`594.3 → 15.2`) with **zero regression** over `Original-Tiny-01`, proving that 20M-token streaming CPT+SFT works cleanly.
-- However, standalone factual accuracy (`2.86%`) confirms that a `984K`-parameter model cannot reliably store broad encyclopedic facts standalone — it must remain **experimental** and gated behind **U-UAAE + RAG + AWI**.
+- `Tiny-01-GK-v1.0-20M` achieved a **39× perplexity improvement** (`594.3 → 15.2`) and `BumbleCore-12M-GK-v1.1` achieved a **62.5× benchmark perplexity improvement** (`1792.5 → 28.66`, `val_loss 7.52295 → 2.04544`, `val_ppl = 7.733`) with **zero regression**, proving that Shared Corpus `v1.1` CPT+SFT converges cleanly on both Tiny and 12M scales.
+- Standalone open-ended factual accuracy (`2.86%` Tiny / `4.76%` 12M at `19.36M` tokens) confirms that early small checkpoints must remain **experimental** and gated behind **U-UAAE + RAG + AWI** until larger token budgets (`~225M` tokens for 12M) are reached.
 
 ---
 
-## 4. P5 — `BumbleCore-12M` Full Training Readiness (GPU Pipeline)
-- **Status:** Baseline benchmark recorded (`CE loss = 6.71471`, `ppl = 824.445`), Shared Corpus `v1.1` validated (`25,294` records, `manifests/v1.1.json`), and GPU notebook created at `notebooks/train_bumblecore_12m_gk_v1_1_colab.ipynb`.
-- **Why Not Full-Trained on Local CPU:** Local host runs `torch 2.15.0+cpu` (`~344–1,200 tok/s` for 12M); reaching the Chinchilla `225M`-token target on CPU would require `~52–180 hours`, whereas Colab T4/L4/A100 completes `225M` tokens in **`~1.5–3 hours`** using the exact same `v1.1.json` manifest and SHA-256 hash.
+## 4. P5 — `BumbleCore-12M-GK-v1.1` GPU Training & Vercel Gateway Deployment
+- **GPU Run Completed (`Tesla T4`, `14.56 GB VRAM`):** `4,000` CPT steps + `800` SFT steps (`4,800` steps total), **`19,362,806` tokens** (`21,769.5 tok/s`, `889.4s`), `best_val_loss = 2.04544` (`best_val_perplexity = 7.733`), `model_sha256: 013e19a1badfe2599d3820e75442d50fd149e1ea6503640b212faea6f7f89e3d`.
+- **Published Artifact:** [`https://huggingface.co/Hoedhud/GNNM_bumblecore_12m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m) (passed automated no-regression gate `28.66 < 1792.524`).
+- **Vercel Loading Architecture:** Because Vercel Serverless (`VERCEL=1`) enforces a `50 MB` zipped / `250 MB` unzipped Lambda limit, `BumbleCore-12M-GK-v1.1` is served to Vercel via the authenticated **Remote BumbleCore Gateway** (`gajahmada_ai/inference_server/app.py` with `GAJAHMADA_HF_MODEL_REPO=Hoedhud/GNNM_bumblecore_12m` auto-download + `deploy/hf-space/Dockerfile` for free 16 GB RAM Hugging Face Spaces, connected via `GAJAHMADA_INFERENCE_URL` & `GAJAHMADA_INFERENCE_KEY`).
 - **Rollback Safety:** `models/gnnm-01-tiny/`, `models/gnnm-tiny-01-gk-v1.0/`, and `models/gnnm-01-12m/` are all preserved untouched.

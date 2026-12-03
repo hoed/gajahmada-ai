@@ -24,8 +24,13 @@ from gajahmada_ai.inference_server.app import InferenceServiceConfig, create_inf
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run GajahMada BumbleCore Native Inference API Server.")
     parser.add_argument("--host", default=os.environ.get("GAJAHMADA_INFERENCE_HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("GAJAHMADA_INFERENCE_PORT", "8090")))
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("PORT") or os.environ.get("GAJAHMADA_INFERENCE_PORT", "8090")),
+    )
     parser.add_argument("--checkpoint-dir", default=None, help="Override GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR.")
+    parser.add_argument("--hf-model-repo", default=None, help="Override GAJAHMADA_HF_MODEL_REPO (e.g. Hoedhud/GNNM_bumblecore_12m).")
     parser.add_argument("--device", default=None, help="auto | cpu | cuda")
     parser.add_argument("--precision", default=None, help="auto | fp32 | bf16 | fp16")
     args = parser.parse_args(argv)
@@ -33,6 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = InferenceServiceConfig.from_env()
     if args.checkpoint_dir:
         cfg.checkpoint_dir = args.checkpoint_dir
+    if args.hf_model_repo:
+        cfg.hf_model_repo = args.hf_model_repo
     if args.device:
         cfg.device = args.device
     if args.precision:

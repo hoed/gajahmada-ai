@@ -22,6 +22,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Union
@@ -133,6 +134,87 @@ def discover_bumblecore_checkpoint(preferred_path: Optional[str] = None) -> Opti
             if has_weights and has_cfg:
                 return cand
     return None
+
+
+_HF_REPO_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}/[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
+_HF_REVISION_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def download_hf_checkpoint(
+    repo_id: str,
+    cache_dir: str = "/tmp/gajahmada_hf_model",
+    *,
+    revision: str = "main",
+    token: Optional[str] = None,
+    timeout_sec: float = 120.0,
+) -> str:
+    """
+    Download a native GNNM / BumbleCore checkpoint from Hugging Face Hub into `cache_dir`
+    using `httpx` (no extra `huggingface_hub` dependency required on inference nodes).
+
+    Reuses already-cached weights if `config.json`, `tokenizer.json`, and
+    (`model.safetensors` or `model.pt`) already exist in the repo-scoped cache directory.
+    """
+    clean_repo = (repo_id or "").strip()
+    clean_rev = (revision or "main").strip() or "main"
+    if not _HF_REPO_ID_RE.match(clean_repo):
+        raise CheckpointMissingError(f"Invalid Hugging Face repo_id: '{clean_repo}'")
+    if not _HF_REVISION_RE.match(clean_rev):
+        raise CheckpointMissingError(f"Invalid Hugging Face revision: '{clean_rev}'")
+
+    safe_sub = clean_repo.replace("/", "__") + f"__{clean_rev}"
+    target_dir = os.path.join(os.path.abspath(cache_dir), safe_sub)
+    os.makedirs(target_dir, exist_ok=True)
+
+    has_cfg = os.path.isfile(os.path.join(target_dir, "config.json"))
+    has_tok = os.path.isfile(os.path.join(target_dir, "tokenizer.json"))
+    has_weights = os.path.isfile(os.path.join(target_dir, "model.safetensors")) or os.path.isfile(
+        os.path.join(target_dir, "model.pt")
+    )
+    if has_cfg and has_tok and has_weights:
+        return target_dir
+
+    httpx = importlib.import_module("httpx")
+    headers: Dict[str, str] = {"User-Agent": "GajahMada-BumbleCore-Inference/1.1"}
+    if token and token.strip():
+        headers["Authorization"] = f"Bearer {token.strip()}"
+
+    base_url = f"https://huggingface.co/{clean_repo}/resolve/{clean_rev}"
+
+    def _fetch(filename: str, required: bool) -> bool:
+        dest = os.path.join(target_dir, filename)
+        if os.path.isfile(dest) and os.path.getsize(dest) > 0:
+            return True
+        tmp_path = dest + ".tmp"
+        url = f"{base_url}/{filename}"
+        with httpx.Client(follow_redirects=True, timeout=timeout_sec) as client:
+            with client.stream("GET", url, headers=headers) as resp:
+                if resp.status_code == 404 and not required:
+                    return False
+                if resp.status_code != 200:
+                    raise CheckpointMissingError(
+                        f"Failed to download '{filename}' from Hugging Face '{clean_repo}' (HTTP {resp.status_code})."
+                    )
+                with open(tmp_path, "wb") as out_f:
+                    for chunk in resp.iter_bytes(chunk_size=131072):
+                        if chunk:
+                            out_f.write(chunk)
+        os.replace(tmp_path, dest)
+        return True
+
+    _fetch("config.json", required=True)
+    _fetch("tokenizer.json", required=True)
+    got_st = _fetch("model.safetensors", required=False)
+    if not got_st:
+        _fetch("model.pt", required=True)
+    for opt_file in (
+        "release_metadata.json",
+        "artifact_manifest.json",
+        "run_metadata.json",
+        "generation_config.json",
+    ):
+        _fetch(opt_file, required=False)
+    return target_dir
 
 
 class BumbleCoreInferenceRuntime:
