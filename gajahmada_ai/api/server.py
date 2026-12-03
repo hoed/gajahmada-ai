@@ -1306,11 +1306,13 @@ async def ai_chat(req: ChatRequest, request: Request):
         }
     elif (
         composed is not None
-        and composed.origin == "rule_knowledge"
+        and composed.origin in ("rule_knowledge", "rule_based_fallback")
         and reasoning_res.verification_status in ("VERIFIED", "MODEL_ASSESSED")
         and response
+        and "belum menemukan" not in response.lower()
+        and "Permintaan telah diproses" not in response
     ):
-        # Curated internal rule/world-facts response verified by cognitive pipeline
+        # Curated internal rule/indonesia_corpus/world-facts response verified by cognitive pipeline
         arb_evidence.append({
             "content": response,
             "source_name": "sovereign_world_facts_curated",

@@ -25,6 +25,11 @@ _COPULA_FACT_RE = re.compile(
     r"(?i)^(.{4,90}?)\s+(?:adalah|ialah|merupakan|berada\s+di|terletak\s+di|didirikan\s+(?:pada\s+)?(?:tahun\s+)?|ditemukan\s+oleh|is|was|are)\s+(.{2,80}?)(?:[.!?,;]|$)"
 )
 _COPULA_STOP = {"yang", "dan", "di", "ke", "dari", "pada", "untuk", "dengan", "the", "a", "an", "of", "in", "on", "adalah", "ialah", "merupakan"}
+_QUALIFIER_TOKENS = {
+    "pertama", "kedua", "ketiga", "keempat", "kelima", "keenam", "ketujuh", "kedelapan", "kesembilan", "kesepuluh",
+    "first", "second", "third", "fourth", "fifth", "saat", "sekarang", "terkini", "current", "now", "terakhir", "terbaru",
+    "ke-1", "ke-2", "ke-3", "ke-4", "ke-5", "ke-6", "ke-7", "ke-8", "ke-9", "ke-10", "1", "2", "3", "4", "5", "6", "7", "8",
+}
 
 
 def _norm_tokens(text: str) -> List[str]:
@@ -84,6 +89,14 @@ class ArbitrationContradictionDetector:
         if fact_a and fact_b:
             subj_a, obj_a, raw_obj_a = fact_a
             subj_b, obj_b, raw_obj_b = fact_b
+            # Distinct ordinal/temporal qualifiers ("pertama" vs "saat ini", "ke-3" vs "ke-8") refer to different slots
+            qual_a = subj_a.intersection(_QUALIFIER_TOKENS)
+            qual_b = subj_b.intersection(_QUALIFIER_TOKENS)
+            if qual_a != qual_b:
+                fact_a = None
+        if fact_a and fact_b:
+            subj_a, obj_a, raw_obj_a = fact_a
+            subj_b, obj_b, raw_obj_b = fact_b
             shared_subj = subj_a.intersection(subj_b)
             subj_overlap = len(shared_subj) / max(1, min(len(subj_a), len(subj_b)))
             if len(shared_subj) >= 2 and subj_overlap >= 0.65:
@@ -109,7 +122,7 @@ class ArbitrationContradictionDetector:
             toks_a = set(_norm_tokens(text_a)) - years_a
             toks_b = set(_norm_tokens(text_b)) - years_b
             shared = toks_a.intersection(toks_b)
-            if len(shared) >= 2 and (len(shared) / max(1, min(len(toks_a), len(toks_b)))) >= 0.50:
+            if len(shared) >= 3 and (len(shared) / max(1, min(len(toks_a), len(toks_b)))) >= 0.65:
                 subj_lbl = " ".join(sorted(shared)[:4])
                 return ContradictionRecord(
                     contradiction_id=f"contra-yr-{id_a}-{id_b}",
