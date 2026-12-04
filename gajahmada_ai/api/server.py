@@ -1259,7 +1259,7 @@ async def ai_chat(req: ChatRequest, request: Request):
 
     def _internal_matches_query_entity(txt: str) -> bool:
         tl = (txt or "").lower()
-        if _is_who_query and any(np in tl for np in ("mata uang ", "ibu kota ", "luas wilayah", "bendera ")):
+        if _is_who_query and any(np in tl for np in ("mata uang ", "ibu kota ", "luas wilayah", "bendera ", "deklarasi kemerdekaan")):
             return False
         if _is_when_query and "urutan presiden" in tl:
             return False

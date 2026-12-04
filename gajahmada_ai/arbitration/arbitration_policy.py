@@ -233,6 +233,7 @@ class UniversalArbitrationPolicy:
             "kota bandung", "provinsi jawa", "wikipedia bahasa", "dampak penemuan",
             "ibu kota", "penemu lampu", "sejarah lampu", "vitamin c",
             "dolar amerika", "mata uang", "bank indonesia", "pemilu sela", "ktt apec",
+            "deklarasi kemerdekaan", "perbesar ilustrasi",
         }
         _DATE_RE = re.compile(
             r"(?i)\b(\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:1[5-9]\d{2}|20[0-2]\d))\b"
@@ -264,7 +265,7 @@ class UniversalArbitrationPolicy:
                     if len(s_clean) < 28 or len(s_clean) > 420:
                         continue
                     s_low = s_clean.lower()
-                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "urutan presiden", "login ", "menu ", "berita dan informasi")):
+                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "urutan presiden", "login ", "menu ", "berita dan informasi", "perbesar ", "ilustrasi ", "foto:", "gambar:", "baca juga:")):
                         continue
                     if any(bp in s_low for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten", "loading...")):
                         continue
@@ -281,11 +282,13 @@ class UniversalArbitrationPolicy:
                     fact_bonus = 0.20 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ", " diproklamasikan ", " memproklamasikan ", " berperan ", " berfungsi ", " bermanfaat ", " melindungi ", " meningkatkan ", " membantu ", " menjaga ", " mencegah ")) else 0.0
                     who_bonus = 0.0
                     if is_who_q:
-                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera")):
-                            who_bonus -= 0.60
+                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera ", "deklarasi kemerdekaan", "ditandatangani pada")):
+                            who_bonus -= 0.65
                         persons = [m.group(1) for m in _PERSON_RE.finditer(s_clean) if m.group(1).lower() not in _NON_PERSON_CAPS]
                         if persons:
-                            who_bonus += 0.35
+                            who_bonus += 0.40
+                        else:
+                            who_bonus -= 0.35
                     when_bonus = 0.0
                     if is_when_q:
                         if _DATE_RE.search(s_clean):
