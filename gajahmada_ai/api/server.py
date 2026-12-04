@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.metadata
 import os
+import re
 import sys
 import time
 from typing import Any, Dict, List, Optional
@@ -996,7 +997,13 @@ async def ai_chat(req: ChatRequest, request: Request):
     dialogue_act = None if legacy_style else (
         detect_dialogue_act(req.prompt) if intent_res.intent == ConversationIntent.CASUAL_CONVERSATION else None
     )
-    if not legacy_style and dialogue_act is None and not use_knowledge:
+    _is_pure_math_prompt = bool(
+        re.search(r"(?<!\d)\d+(?:\.\d+)?\s*[\+\-\*\/×÷\^]\s*\d+(?:\.\d+)?(?!\d)", query_text)
+        and not re.search(r"\b\d{4}-\d{1,2}-\d{1,2}\b", query_text)
+    )
+    if _is_pure_math_prompt:
+        use_knowledge = False
+    if not legacy_style and dialogue_act is None and not use_knowledge and not _is_pure_math_prompt:
         _ql_fact = f" {query_text.lower()} "
         if any(
             kw in _ql_fact
@@ -1094,12 +1101,24 @@ async def ai_chat(req: ChatRequest, request: Request):
     )
     raw_response = reasoning_res.conclusion
 
-    crawled_refs = getattr(engine, "last_crawled_knowledge", None) if engine else None
-    extra_sources = [
-        {"title": r.get("title", "Sumber"), "url": r.get("url", ""), "kind": "web"}
-        for r in ((crawled_refs or {}).get("references") or [])
-        if isinstance(r, dict) and str(r.get("url", "")).startswith("http")
-    ]
+    is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
+    crawled_refs = (
+        getattr(engine, "last_crawled_knowledge", None)
+        if (engine and use_knowledge and not _is_pure_math_prompt and not is_exact_math_call)
+        else None
+    )
+    extra_sources = []
+    if crawled_refs and isinstance(crawled_refs, dict):
+        _cr_blob = f"{crawled_refs.get('title', '')} {crawled_refs.get('extract', '')}".lower()
+        _cr_entities = [w for w in re.findall(r"[a-z0-9]{4,}", query_text.lower()) if w not in {"siapa", "mana", "berapa", "kapan", "dimana", "adalah", "kota", "ibukota", "negara", "presiden", "menteri", "what", "where", "when", "which"}]
+        if (not _cr_entities) or any(e in _cr_blob for e in _cr_entities):
+            extra_sources = [
+                {"title": r.get("title", "Sumber"), "url": r.get("url", ""), "kind": "web"}
+                for r in (crawled_refs.get("references") or [])
+                if isinstance(r, dict) and str(r.get("url", "")).startswith("http")
+            ]
+        else:
+            crawled_refs = None
     composed = None
     if legacy_style:
         response = raw_response
@@ -1142,10 +1161,18 @@ async def ai_chat(req: ChatRequest, request: Request):
             ]
             _resp_low = (response or "").lower()
             _missing_entity = bool(_q_entities) and not any(e in _resp_low for e in _q_entities)
+            _when_missing_date = bool(
+                re.match(r"^(kapan|when|tanggal\s+berapa)\b", query_text.strip().lower())
+                and (
+                    _resp_low.startswith(("urutan presiden", "konteks internal: urutan presiden"))
+                    or not re.search(r"\b\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\s+\d{4}\b", _resp_low)
+                )
+            )
             insufficient_internal = (
                 (composed and composed.origin == "unavailable")
                 or "belum menemukan" in _resp_low
                 or _missing_entity
+                or _when_missing_date
                 or (
                     composed is not None
                     and composed.origin == "native_bumblecore"
@@ -1156,6 +1183,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             already_answered_well = (
                 not insufficient_internal
                 and not _missing_entity
+                and not _when_missing_date
                 and not extra_sources
                 and bool(response)
                 and _cur_rel >= 0.65
@@ -1327,6 +1355,8 @@ async def ai_chat(req: ChatRequest, request: Request):
             })
 
     is_exact_math_call = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
+    if is_exact_math_call or _is_pure_math_prompt:
+        arb_evidence = []
     det_policy: Optional[Dict[str, Any]] = None
     if "NATIVE_MODEL_UNAVAILABLE" in (response or ""):
         det_policy = {

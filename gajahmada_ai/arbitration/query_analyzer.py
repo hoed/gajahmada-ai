@@ -28,6 +28,10 @@ _SIMPLE_CLASSIFY_RE = re.compile(
 _UNANSWERABLE_RE = re.compile(
     r"(?i)\b(pemenang\s+piala\s+dunia\s+20(?:3\d|4\d|5\d)|prediksi\s+pasti\s+harga|password\s+pribadi|pin\s+atm|rahasia\s+pribadi\s+seseorang|siapa\s+presiden\s+indonesia\s+tahun\s+20(?:3\d|4\d|5\d)|penduduk\s+planet\s+xanthor|kerajaan\s+atlantis\s+modern)\b"
 )
+_FICTIONAL_ENTITY_ROLE_RE = re.compile(
+    r"(?i)\b(presiden|president|raja|king|perdana\s+menteri|prime\s+minister|gubernur|ibu\s+kota|capital|penduduk|mata\s+uang)\b"
+    r".{0,28}\b(?:planet\s+)?(mars|venus|jupiter|saturnus|saturn|merkurius|mercury|uranus|neptunus|neptune|pluto|atlantis|wakanda|narnia|hogwarts)\b"
+)
 _AMBIGUOUS_SHORT_RE = re.compile(r"(?i)^(itu|ini|dia|mereka|hal\s+tersebut|gimana|bagaimana\s+itu|apa\s+itu)\??$")
 
 
@@ -48,7 +52,11 @@ class QueryAnalyzer:
         future_unanswerable = any(y > self.current_year + 1 for y in years) and not re.search(
             r"(?i)\b(target|rencana|visi|roadmap|proyeksi|tujuan|rencanakan)\b", q
         )
-        should_abstain = bool(_UNANSWERABLE_RE.search(q) or future_unanswerable)
+        should_abstain = bool(
+            _UNANSWERABLE_RE.search(q)
+            or _FICTIONAL_ENTITY_ROLE_RE.search(q)
+            or future_unanswerable
+        )
         if should_abstain:
             reasons.append("UNANSWERABLE_FUTURE_OR_PRIVATE_OR_FICTIONAL_QUERY")
 
