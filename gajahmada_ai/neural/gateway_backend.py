@@ -40,9 +40,21 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
         timeout_sec: float = 30.0,
         retry_cooldown_sec: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
+        *,
+        url_env_var: str = "GAJAHMADA_INFERENCE_URL",
+        key_env_var: str = "GAJAHMADA_INFERENCE_KEY",
+        fallback_key_env_var: Optional[str] = None,
+        backend_name: str = "bumblecore-gateway",
     ):
-        self._raw_url = (inference_url if inference_url is not None else os.environ.get("GAJAHMADA_INFERENCE_URL", "")).strip()
-        self._api_key = (inference_key if inference_key is not None else os.environ.get("GAJAHMADA_INFERENCE_KEY", "")).strip()
+        self._url_env_var = url_env_var
+        self._key_env_var = key_env_var
+        self._fallback_key_env_var = fallback_key_env_var
+        self._backend_name = backend_name
+        self._raw_url = (inference_url if inference_url is not None else os.environ.get(url_env_var, "")).strip()
+        raw_key = inference_key if inference_key is not None else os.environ.get(key_env_var, "")
+        if not raw_key and fallback_key_env_var:
+            raw_key = os.environ.get(fallback_key_env_var, "")
+        self._api_key = raw_key.strip()
         self.timeout_sec = max(1.0, float(timeout_sec))
         self.retry_cooldown_sec = max(0.0, float(retry_cooldown_sec))
         self._transport = transport
@@ -53,7 +65,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
         self._active_remote_model: Optional[str] = None
         self.metadata = ModelCapabilityMetadata(
             model_id="GNNM-BumbleCore-Remote",
-            backend_type="bumblecore-gateway",
+            backend_type=backend_name,
             model_path="remote-gateway",
             context_window=2048,
             quantization="Remote-Native",
@@ -73,9 +85,12 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
 
     def _refresh_env_if_unset(self) -> None:
         if not self._raw_url:
-            self._raw_url = os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
+            self._raw_url = os.environ.get(self._url_env_var, "").strip()
         if not self._api_key:
-            self._api_key = os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
+            val = os.environ.get(self._key_env_var, "").strip()
+            if not val and self._fallback_key_env_var:
+                val = os.environ.get(self._fallback_key_env_var, "").strip()
+            self._api_key = val
 
     def _safe_url_label(self) -> Optional[str]:
         if not self._base_url:
@@ -183,7 +198,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
         if not self.metadata.is_loaded or not self._base_url:
             return GenerationResult(
                 text="",
-                backend_name="bumblecore-gateway",
+                backend_name=self._backend_name,
                 model_id=self.metadata.model_id,
                 neural_used=False,
                 tokens_generated=0,
@@ -224,7 +239,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
                         self._mark_offline(f"Remote inference node offline (HTTP {r.status_code}).")
                     return GenerationResult(
                         text="",
-                        backend_name="bumblecore-gateway",
+                        backend_name=self._backend_name,
                         model_id=self.metadata.model_id,
                         neural_used=False,
                         tokens_generated=0,
@@ -236,7 +251,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
                 usage = body.get("usage") or {}
                 return GenerationResult(
                     text=str(body.get("text") or ""),
-                    backend_name="bumblecore-gateway",
+                    backend_name=self._backend_name,
                     model_id=str(body.get("model") or self.metadata.model_id),
                     neural_used=True,
                     tokens_generated=int(usage.get("completion_tokens") or 0),
@@ -256,7 +271,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
             self._mark_offline(f"Gateway connection error ({type(exc).__name__}).")
             return GenerationResult(
                 text="",
-                backend_name="bumblecore-gateway",
+                backend_name=self._backend_name,
                 model_id=self.metadata.model_id,
                 neural_used=False,
                 tokens_generated=0,
@@ -329,7 +344,7 @@ class RemoteBumbleCoreGatewayBackend(InferenceBackend):
     def health(self) -> Dict[str, Any]:
         model_info = self._remote_health.get("model") or {}
         return {
-            "backend": "bumblecore-gateway",
+            "backend": self._backend_name,
             "model_id": self.metadata.model_id,
             "model_path": "remote-gateway",
             "gateway_configured": bool(self._raw_url and self._api_key),

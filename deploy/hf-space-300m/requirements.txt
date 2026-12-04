@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+safetensors
+gradio>=5.0.0
+git+https://github.com/hoed/gajahmada-ai.git@main

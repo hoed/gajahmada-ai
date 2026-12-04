@@ -34,11 +34,20 @@ class ModelRouter:
             inference_key=inference_gateway_key,
             transport=gateway_transport,
         )
+        self.gateway_300m_backend = RemoteBumbleCoreGatewayBackend(
+            timeout_sec=45.0,
+            transport=gateway_transport,
+            url_env_var="GAJAHMADA_INFERENCE_URL_300M",
+            key_env_var="GAJAHMADA_INFERENCE_KEY_300M",
+            fallback_key_env_var="GAJAHMADA_INFERENCE_KEY",
+            backend_name="bumblecore-300m-gateway",
+        )
         self.llama_backend = LlamaCppBackend(model_path=gguf_model_path, context_window=context_window)
         self.onnx_backend = OnnxBackend(model_path=onnx_model_path, context_window=context_window)
 
         self.registry.register_backend("gajahmada-native", self.native_backend, set_active=True)
         self.registry.register_backend("bumblecore-gateway", self.gateway_backend)
+        self.registry.register_backend("bumblecore-300m-gateway", self.gateway_300m_backend)
         self.registry.register_backend("llama.cpp", self.llama_backend)
         self.registry.register_backend("onnx", self.onnx_backend)
 
@@ -53,6 +62,7 @@ class ModelRouter:
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
         results: Dict[str, bool] = {
             "bumblecore-gateway": self.gateway_backend.load_model(),
+            "bumblecore-300m-gateway": self.gateway_300m_backend.load_model() if os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip() else False,
             "gajahmada-native": False if is_vercel else self.native_backend.load_model(),
             "llama.cpp": False,
             "onnx": False,
@@ -61,11 +71,11 @@ class ModelRouter:
             results["llama.cpp"] = self.llama_backend.load_model()
             results["onnx"] = self.onnx_backend.load_model()
 
-        # Priority: local native BumbleCore -> remote BumbleCore gateway -> optional ONNX/GGUF
+        # Priority: local native BumbleCore -> remote BumbleCore gateway -> remote 300M gateway -> optional ONNX/GGUF
         priority = (
-            ("bumblecore-gateway",)
+            ("bumblecore-gateway", "bumblecore-300m-gateway")
             if is_vercel
-            else ("gajahmada-native", "bumblecore-gateway", "onnx", "llama.cpp")
+            else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "onnx", "llama.cpp")
         )
         for name in priority:
             if results.get(name):
@@ -77,14 +87,14 @@ class ModelRouter:
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
         allow_legacy = self._allow_external_or_gguf()
         allowed_names = (
-            ("bumblecore-gateway",)
+            ("bumblecore-gateway", "bumblecore-300m-gateway")
             if is_vercel
-            else (("gajahmada-native", "bumblecore-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway"))
+            else (("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway"))
         )
         if preferred_backend and preferred_backend in allowed_names:
             pref = self.registry.get_backend(preferred_backend)
             if pref:
-                if preferred_backend == "bumblecore-gateway" and not pref.health().get("neural_inference_active"):
+                if preferred_backend in ("bumblecore-gateway", "bumblecore-300m-gateway") and not pref.health().get("neural_inference_active"):
                     maybe_reconnect = getattr(pref, "maybe_reconnect", None)
                     if callable(maybe_reconnect):
                         maybe_reconnect()
@@ -97,7 +107,7 @@ class ModelRouter:
             b = self.registry.get_backend(name)
             if not b:
                 continue
-            if name == "bumblecore-gateway" and not b.health().get("neural_inference_active"):
+            if name in ("bumblecore-gateway", "bumblecore-300m-gateway") and not b.health().get("neural_inference_active"):
                 maybe_reconnect = getattr(b, "maybe_reconnect", None)
                 if callable(maybe_reconnect):
                     maybe_reconnect()
@@ -262,6 +272,27 @@ class ModelRouter:
                     "reason": None,
                 })
 
+        gw300_url = os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
+        if gw300_url:
+            gw300_health = self.gateway_300m_backend.health()
+            if not gw300_health.get("neural_inference_active"):
+                maybe_300 = getattr(self.gateway_300m_backend, "maybe_reconnect", None)
+                if callable(maybe_300):
+                    maybe_300()
+                    gw300_health = self.gateway_300m_backend.health()
+            gw300_active = bool(gw300_health.get("neural_inference_active"))
+            models.append({
+                "id": "bumblecore-300m-gateway",
+                "label": "GNNM-BumbleCore-300M (303M) · Remote Gateway",
+                "family": "BUMBLECORE",
+                "backend": "bumblecore-300m-gateway",
+                "remote_model_id": gw300_health.get("model_id") or "GNNM-BumbleCore-300M",
+                "available": gw300_active,
+                "status": "ACTIVE" if gw300_active else "UNAVAILABLE",
+                "description": "Node inferensi GNNM-BumbleCore-300M via GAJAHMADA_INFERENCE_URL_300M",
+                "reason": None if gw300_active else (gw300_health.get("reason_unavailable") or "Gateway 300M belum terhubung"),
+            })
+
         for mid, info in self._discover_selectable_artifacts(models_dir).items():
             if info["kind"] == "gnnm_checkpoint":
                 avail = (not is_vercel) and torch_ready
@@ -344,6 +375,26 @@ class ModelRouter:
             }
 
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
+        if req == "bumblecore-300m-gateway":
+            b300 = self.get_active_neural_backend(preferred_backend="bumblecore-300m-gateway")
+            if b300 is not None and b300.metadata.backend_type == "bumblecore-300m-gateway":
+                return {
+                    "requested_model": req,
+                    "effective_model": b300.metadata.model_id or "GNNM-BumbleCore-300M",
+                    "preferred_backend": "bumblecore-300m-gateway",
+                    "use_neural": True,
+                    "available": True,
+                    "warning": None,
+                }
+            return {
+                "requested_model": req,
+                "effective_model": "auto",
+                "preferred_backend": None,
+                "use_neural": True,
+                "available": False,
+                "warning": "BumbleCore-300M Gateway belum terhubung; fallback ke Hybrid Auto.",
+            }
+
         if req == "bumblecore-gateway" or req.startswith("gateway:"):
             target_alias = req.split(":", 1)[1].strip() if req.startswith("gateway:") else None
             b = self.get_active_neural_backend(preferred_backend="bumblecore-gateway")
