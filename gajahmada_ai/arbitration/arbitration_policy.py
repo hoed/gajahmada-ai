@@ -31,6 +31,7 @@ from gajahmada_ai.arbitration.schemas import (
     EvidenceItem,
     NormalizedCandidate,
     QueryAnalysis,
+    SourceTier,
 )
 
 
@@ -231,6 +232,7 @@ class UniversalArbitrationPolicy:
             "republik indonesia", "presiden amerika", "perdana menteri", "kota surabaya",
             "kota bandung", "provinsi jawa", "wikipedia bahasa", "dampak penemuan",
             "ibu kota", "penemu lampu", "sejarah lampu", "vitamin c",
+            "dolar amerika", "mata uang", "bank indonesia", "pemilu sela", "ktt apec",
         }
         _DATE_RE = re.compile(
             r"(?i)\b(\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:1[5-9]\d{2}|20[0-2]\d))\b"
@@ -252,18 +254,19 @@ class UniversalArbitrationPolicy:
             best_sent: Optional[str] = None
             for ev_item in clean_ev:
                 rel_w = float(getattr(ev_item, "reliability_score", 0.7) or 0.7)
-                raw = re.sub(r"\s+", " ", (ev_item.content or "")).strip()
-                raw = re.sub(r"^(?:Lompat ke isi|Dari Wikipedia bahasa Indonesia, ensiklopedia bebas|Jump to content)\s*", "", raw, flags=re.I)
-                raw = re.sub(r"^Dari Wikipedia bahasa Indonesia, ensiklopedia bebas\s*", "", raw, flags=re.I)
-                sents = re.split(r"(?<=[.!?])\s+", raw)
+                raw = (ev_item.content or "").replace("\r", "\n")
+                raw = re.sub(r"^(?:Lompat ke isi|Dari Wikipedia bahasa Indonesia, ensiklopedia bebas|Jump to content|login register logout[^\n]*|MENU detikcom|Langsung ke konten utama)\s*", "", raw, flags=re.I)
+                raw = re.sub(r"(?:URL berhasil disalin|Tautan telah disalin|Cancel Yang sedang ramai dicari|Loading\.\.\.)\s*", "\n", raw, flags=re.I)
+                raw = re.sub(r"[ \t]+", " ", raw).strip()
+                sents = re.split(r"(?<=[.!?])\s+|\n+", raw)
                 for s in sents:
                     s_clean = s.strip()
                     if len(s_clean) < 28 or len(s_clean) > 420:
                         continue
                     s_low = s_clean.lower()
-                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "urutan presiden")):
+                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "urutan presiden", "login ", "menu ", "berita dan informasi")):
                         continue
-                    if any(bp in s_low for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten")):
+                    if any(bp in s_low for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten", "loading...")):
                         continue
                     hits = sum(1 for t in q_toks if t in s_low)
                     if hits == 0:
@@ -275,11 +278,11 @@ class UniversalArbitrationPolicy:
                             comp_bonus = 0.35
                         else:
                             comp_bonus = -0.30
-                    fact_bonus = 0.20 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ", " diproklamasikan ", " berperan ", " berfungsi ", " membantu ")) else 0.0
+                    fact_bonus = 0.20 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ", " diproklamasikan ", " memproklamasikan ", " berperan ", " berfungsi ", " bermanfaat ", " melindungi ", " meningkatkan ", " membantu ", " menjaga ", " mencegah ")) else 0.0
                     who_bonus = 0.0
                     if is_who_q:
-                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi")):
-                            who_bonus -= 0.45
+                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera")):
+                            who_bonus -= 0.60
                         persons = [m.group(1) for m in _PERSON_RE.finditer(s_clean) if m.group(1).lower() not in _NON_PERSON_CAPS]
                         if persons:
                             who_bonus += 0.35
@@ -346,8 +349,13 @@ class UniversalArbitrationPolicy:
         # 8. REVISE gate: if we have verified claims (from winning or multi-model candidates) while stripping unsupported/contradicted claims
         # Guard: if ALL candidates were strictly contradicted (`best_eval.disqualified` / `contradicted_claims > 0`) with ZERO
         # verified claims and NO AWI retrieval candidate, do not synthesize over contradicted local predictions — let Step 10 ABSTAIN.
-        _has_awi_cand = any(
-            getattr(c, "source_type", "") in ("awi_fused", "awi_web") or c.model_id == "awi-web-intelligence"
+        _has_awi_ev = any(
+            e.source_tier == SourceTier.REPUTABLE_REPORTING or bool(e.source_url)
+            for e in clean_ev
+        )
+        _has_awi_cand = _has_awi_ev or any(
+            c.model_id == "awi-web-intelligence"
+            or (c.generation_metadata or {}).get("source_type") in ("awi_fused", "awi_web")
             for c in candidates
         )
         _allow_ev_grounding = (not best_eval.disqualified and best_eval.contradicted_claims == 0) or bool(verified_claims) or _has_awi_cand

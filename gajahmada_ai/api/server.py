@@ -1254,10 +1254,17 @@ async def ai_chat(req: ChatRequest, request: Request):
     arb_evidence: List[Dict[str, Any]] = []
     _has_web_evidence = bool(awi_payload and awi_payload.get("sources"))
 
+    _is_who_query = bool(re.match(r"^(siapa|who)\b", query_text.strip().lower()))
+    _is_when_query = bool(re.match(r"^(kapan|when|tanggal\s+berapa|tahun\s+berapa)\b", query_text.strip().lower()))
+
     def _internal_matches_query_entity(txt: str) -> bool:
+        tl = (txt or "").lower()
+        if _is_who_query and any(np in tl for np in ("mata uang ", "ibu kota ", "luas wilayah", "bendera ")):
+            return False
+        if _is_when_query and "urutan presiden" in tl:
+            return False
         if not (_has_web_evidence and _q_entities):
             return True
-        tl = (txt or "").lower()
         return any(ent in tl for ent in _q_entities)
 
     for m_rec in memory_records:
@@ -1321,7 +1328,8 @@ async def ai_chat(req: ChatRequest, request: Request):
             from gajahmada_ai.cognition.answer_relevance import select_best_passage as _sel_wf
             from gajahmada_ai.knowledge.world_facts import get_world_knowledge_corpus as _build_wf
 
-            wf_match = _sel_wf(query_text, _build_wf())
+            wf_pool = _build_wf() + (get_indonesia_knowledge_corpus() if _is_when_query else [])
+            wf_match = _sel_wf(query_text, wf_pool)
             if wf_match and _internal_matches_query_entity(wf_match):
                 arb_evidence.append({
                     "content": wf_match,
