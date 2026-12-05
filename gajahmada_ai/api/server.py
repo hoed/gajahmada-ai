@@ -16,6 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from gajahmada_ai.agents.scheduler import AutonomousTaskScheduler
+from gajahmada_ai.api.contribution_routes import (
+    configure_contribution_routes,
+    router as contribution_router,
+)
 from gajahmada_ai.api.http_utils import resolve_client_ip
 from gajahmada_ai.api.observatory_routes import create_observatory_router
 from gajahmada_ai.api.platform_routes import create_platform_router
@@ -685,6 +689,8 @@ app.include_router(create_gip_id_router(get_runtime_context))
 app.include_router(create_awi_router(get_runtime_context))
 app.include_router(create_bitcoin_router(get_runtime_context))
 app.include_router(create_arbitration_router(get_runtime_context))
+configure_contribution_routes(auth_getter=lambda: auth_manager)
+app.include_router(contribution_router)
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────
