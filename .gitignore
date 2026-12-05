@@ -71,3 +71,6 @@ datasets/gnnm_general_knowledge/validated/*_v1.1.jsonl
 datasets/gnnm_general_knowledge/train/*_v1.1.jsonl
 datasets/gnnm_general_knowledge/validation/*_v1.1.jsonl
 datasets/gnnm_general_knowledge/test/*_v1.1.jsonl
+
+# Runtime node state, SQLite WAL queues, and local ledger files
+/data/
