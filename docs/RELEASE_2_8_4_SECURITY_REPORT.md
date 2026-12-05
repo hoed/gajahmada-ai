@@ -100,7 +100,7 @@ python3 -m pytest -q -p no:cacheprovider \
 1. **BIP-322 Script Coverage:** `P2WPKH` (SegWit v0) and `P2TR` (Taproot v1) are implemented and cryptographically verified. `P2WSH` and `P2SH` BIP-322 script evaluation are explicitly unsupported and fail closed.
 2. **Bitcoin Core Live Regtest/Mainnet Integration:** Unit and mock-transport RPC tests pass, but live `bitcoind` regtest/signet/mainnet daemon integration has not yet been executed inside GitHub Actions CI.
 3. **Federated Learning Scale:** End-to-end checkpoint delta application, persistence, signed approval, and rollback are verified locally on disk; distributed multi-node WAN federated training over GIP/2.0 has not yet been benchmarked on a live multi-GPU cluster.
-4. **BumbleCore-300M Convergence:** Remains an experimental checkpoint (`global_step = 760`, `26.87M` tokens, `val_loss = 5.90179`) independent of Release 2.8.4 security hardening.
+4. **BumbleCore-300M Convergence:** Remains an experimental checkpoint (`global_step = 944`, `32.90M` tokens, `val_loss = 5.3303`) independent of Release 2.8.4 security hardening.
 
 ---
 

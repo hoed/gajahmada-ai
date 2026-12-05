@@ -89,6 +89,6 @@ Executed via `gajahmada_ai/arbitration/benchmark.py` (`U-UAAE-ID-1000/1.0`, `1,0
 ---
 
 ## 7. Known Limitations, Deployment & Rollback
-- **Known Limitations:** Claim verification and contradiction detection are deterministic lexical/copula/numeric engines (CPU-fast, zero LLM judge dependency), so subtle semantic paraphrases without shared content tokens may require tighter retrieval or human review. Live multi-GPU PyTorch inference of `BumbleCore-300M` remains experimental (`global_step = 760`).
+- **Known Limitations:** Claim verification and contradiction detection are deterministic lexical/copula/numeric engines (CPU-fast, zero LLM judge dependency), so subtle semantic paraphrases without shared content tokens may require tighter retrieval or human review. Live multi-GPU PyTorch inference of `BumbleCore-300M` remains experimental (`global_step = 944`, `32,899,072` tokens, `val_loss = 5.3303`).
 - **Deployment:** Zero destructive migrations required; `arbitration_feedback.db` initializes automatically in SQLite WAL mode. Shadow/rollout mode can be inspected via `GET /api/v2/arbitration/status` and `POST /ai/chat` (`arbitration` payload).
 - **Rollback:** Revert the U-UAAE commit cleanly (`git revert <commit>`); no existing checkpoints, database tables, or `/ai/chat` contract fields were destructively altered.

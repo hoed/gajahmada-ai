@@ -4,7 +4,7 @@
 **Target Model:** `GNNM-BumbleCore-300M` (`303,350,784` exact trainable parameters)  
 **Release Identity:** `Release 2.6`  
 **Published Initial Checkpoint (Release 2.6):** [`https://huggingface.co/Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m) (`global_step = 60`, `3,932,160` tokens, `val_loss = 8.79296`)  
-**Latest Continuation Checkpoint (Release 2.8.3+):** `global_step = 760`, `26,869,760` tokens (`~0.82%` of target), `val_loss = 5.90179` via `notebooks/train_bumblecore_300m_id5_colab.ipynb`  
+**Latest Continuation Checkpoint (Release 2.8.4+):** `global_step = 944`, `32,899,072` tokens (`~1.00%` of target), `val_loss = 5.3303` (exported `2026-12-05T12:51:53Z`; local & Colab continuation via `scripts/train_bumblecore_300m_local.py` & `notebooks/train_bumblecore_300m_5cat_colab.ipynb`)  
 **Full Pretraining Target:** `3,276,800,000` non-padding optimizer-consumed tokens (`50,000` steps × `65,536` tokens/step)
 
 ---

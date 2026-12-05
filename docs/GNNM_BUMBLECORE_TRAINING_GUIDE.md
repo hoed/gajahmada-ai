@@ -59,8 +59,14 @@ HF_REPO_ID=Hoedhud/GNNM_bumblecore_300m \
 bash scripts/train_bumblecore_300m_gpu.sh
 ```
 
-### 4C. Google Colab GPU Notebook (Google Drive Persistence + Incremental `--resume auto`)
-Open [notebooks/train_bumblecore_300m_colab.ipynb](../notebooks/train_bumblecore_300m_colab.ipynb) in Google Colab (`Runtime → Change runtime type → GPU`). The notebook curates Wikipedia ID+EN (`CC-BY-SA-4.0`) on local `/content` SSD, persists checkpoints to Google Drive every 5 steps (`--save-every 5`), resumes seamlessly across sessions (`EXACT_STATE_RESTORED`), verifies Safetensors parity, and publishes to `Hoedhud/GNNM_bumblecore_300m`.
+### 4C. Google Colab & Local GPU Streaming (27-Stream 5-Category + Domain Mix, Latest `step 944`)
+- **Latest Published Checkpoint (`Hoedhud/GNNM_bumblecore_300m`):** `global_step = 944`, `32,899,072` tokens (`~1.00%` of `3.28B`), `val_loss = 5.3303` (exported `2026-12-05T12:51:53Z`).
+- **Local Windows Launcher (Colab-style 6-step pipeline with `.venv312` + `.env` `HF_TOKEN`):**
+  ```powershell
+  .\train_bumblecore_local.bat --resume-local --until-total-tokens 163840000 --push-every-steps 25
+  ```
+- **Google Colab 27-Stream Notebook:** Open [notebooks/train_bumblecore_300m_5cat_colab.ipynb](../notebooks/train_bumblecore_300m_5cat_colab.ipynb) (auto-resumes from `Hoedhud/GNNM_bumblecore_300m` and syncs progress with local runs via `--until-total-tokens 163840000` for the 5% milestone; legacy 5-dataset Indonesian notebook remains at [notebooks/train_bumblecore_300m_id5_colab.ipynb](../notebooks/train_bumblecore_300m_id5_colab.ipynb)).
+- **Local Multi-Domain SFT Dataset Builder:** Generate a Release-2.6-validated SFT bundle (`datasets/sft_local_id_en_v1/`) via `scripts/prepare_bumblecore_sft_local.py`.
 
 ## 5. Fail-Closed Hugging Face Verification & Release CLI
 ```bash

@@ -2,7 +2,7 @@
 
 - **Full Name:** GajahMada GNNM BumbleCore 300M (`GNNM-BumbleCore-300M`)
 - **Release:** `2.6` — Training Integrity & Data Quality *(architecture preserved identically from Release 2.5)*
-- **Published Hugging Face Repository:** **[Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)** *(initial GPU pretraining checkpoint: `global_step = 50`, `3,276,800` Wikipedia ID+EN `CC-BY-SA-4.0` tokens, `val_loss = 9.03479`, Safetensors + native `model.pt` parity `max_logit_diff = 0.0`)*
+- **Published Hugging Face Repository:** **[Hoedhud/GNNM_bumblecore_300m](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)** *(initial GPU pretraining checkpoint: `global_step = 50`, `3,276,800` tokens, `val_loss = 9.03479`; latest continuation checkpoint: `global_step = 944`, `32,899,072` tokens, `val_loss = 5.3303`, Safetensors + native `model.pt` parity `max_logit_diff = 0.0`)*
 - **Control-Plane / Git Checkout State:** Because multi-GB weight binaries are excluded from Git and Vercel Free, a fresh checkout without `./models/bumblecore-300m/` staged locally reports `PRETRAINING_STATUS = NOT_STARTED` (`blocked_at_gate = GATE_C_PRETRAINING_CHECKPOINT_VALIDATED`) and transitions automatically to `TRAINED` (`COMPLETED`) when the verified checkpoint directory is present locally.
 - **Implementation:** `gajahmada_ai/gnnm/bumblecore/architecture.py` (`BumbleCoreConfig`, `BumbleCoreModel`) extending native `gajahmada_ai/gnnm/model.py` (`GNNMTransformer`).
 - **Architecture:** Dense Decoder-Only Autoregressive Transformer (`RMSNorm` + `RoPE` + `Grouped Query Attention 16:4` + `SwiGLU` + `Gradient Checkpointing` + `Tied Embeddings`).
