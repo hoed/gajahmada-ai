@@ -1,0 +1,921 @@
+#!/usr/bin/env python3
+"""
+GajahMada GNNM-BumbleCore-300M — Local Multi-Category Streaming Continuation Trainer.
+
+Covers all 5 categories defined in `configs/bumblecore_dataset_mix.yaml` plus specialized domains:
+  1. indonesian_language (34%): fineweb-2 (ind_Latn) 15%, mc4/id 9%, id_newspapers_2018 7%, cc100/id 3%
+  2. multilingual        (16%): fineweb-edu 7%, opus-100 (en-id) 3%, wiki/jv 3%, wiki/su 3%
+  3. reasoning           (13%): finemath-3plus 7%, gsm8k 3%, pentesting-explanations 3%
+  4. knowledge           (27%): wiki/id 5%, wiki/en 2%, tydiqa 2%, bitcoin_news 2%, blockchain_qa 2%,
+                                pq_crypto 2%, quantum_crypto 2%, quantum_tech 2%, quantum_ftqc 1%,
+                                quantum_web 2%, osint_qa 2%, osint_tools 1%, offsec_cve 1%, cve_records 1%
+  5. programming         (10%): codeparrot-clean (permissive) 6%, python_code_instructions 4%
+
+Tuned for local GPUs (including 8 GB VRAM GTX 1070 on Windows) with:
+  - Automatic `HF_HUB_DISABLE_XET=1` to avoid Windows Xet download stalls
+  - Local resume support (`--resume-dir` or `--resume-local`)
+  - Minimal checkpoint download (config/tokenizer/manifest + model.safetensors or model.pt)
+  - Safe local export by default (use `--push` explicitly to upload to HF Hub)
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import gc
+import hashlib
+import importlib
+import json
+import math
+import os
+import random
+import re
+import sys
+import time
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from gajahmada_ai.gnnm.data.huggingface.normalizer import TextNormalizer
+from scripts.hf_job_train_bumblecore_id5 import stream_cc100_id
+
+
+_TEXT_NORM = TextNormalizer(strip_html=True, enable_pii_redaction=True, preserve_newlines=True)
+_CODE_NORM = TextNormalizer(strip_html=False, enable_pii_redaction=True, preserve_newlines=True)
+_PERMISSIVE_CODE_LICENSES = {"mit", "apache-2.0", "bsd-3-clause", "bsd-2-clause", "isc", "0bsd"}
+_GSM8K_CALC_RE = re.compile(r"<<[^<>]*>>")
+
+
+def _clean_doc(text: str, is_code: bool = False, min_chars: int = 80) -> Optional[str]:
+    norm = _CODE_NORM if is_code else _TEXT_NORM
+    cleaned, diag = norm.normalize(text or "", is_code=is_code)
+    if diag.get("broken_encoding") or len(cleaned) < min_chars:
+        return None
+    return cleaned
+
+
+def _stream_hf_text(
+    repo: str,
+    config_name: Optional[str],
+    split: str,
+    extractor: Callable[[Dict[str, Any]], Optional[str]],
+) -> Iterator[str]:
+    load_dataset = importlib.import_module("datasets").load_dataset
+    ds = (
+        load_dataset(repo, config_name, split=split, streaming=True)
+        if config_name
+        else load_dataset(repo, split=split, streaming=True)
+    )
+    for row in ds:
+        txt = extractor(row)
+        if txt:
+            yield txt
+
+
+def _extract_text_field(field: str, min_chars: int = 100) -> Callable[[Dict[str, Any]], Optional[str]]:
+    def _fn(row: Dict[str, Any]) -> Optional[str]:
+        return _clean_doc(str(row.get(field) or ""), min_chars=min_chars)
+
+    return _fn
+
+
+def _extract_wiki(row: Dict[str, Any]) -> Optional[str]:
+    title = str(row.get("title") or "").strip()
+    body = str(row.get("text") or "").strip()
+    raw = f"{title}\n\n{body}".strip() if title else body
+    return _clean_doc(raw, min_chars=100)
+
+
+def _extract_newspapers(row: Dict[str, Any]) -> Optional[str]:
+    return _clean_doc(str(row.get("content") or row.get("text") or ""), min_chars=80)
+
+
+def stream_opus_id() -> Iterator[str]:
+    load_dataset = importlib.import_module("datasets").load_dataset
+    ds = load_dataset("Helsinki-NLP/opus-100", "en-id", split="train", streaming=True)
+    block: List[str] = []
+    flip = False
+    for row in ds:
+        tr = row.get("translation") or {}
+        en = _clean_doc(str(tr.get("en") or ""), min_chars=12)
+        id_txt = _clean_doc(str(tr.get("id") or ""), min_chars=12)
+        if not en or not id_txt:
+            continue
+        flip = not flip
+        if flip:
+            block.append(f"Terjemahan Inggris ke Indonesia:\nEN: {en}\nID: {id_txt}")
+        else:
+            block.append(f"Terjemahan Indonesia ke Inggris:\nID: {id_txt}\nEN: {en}")
+        if len(block) >= 6:
+            yield "\n\n".join(block)
+            block.clear()
+
+
+def _extract_gsm8k(row: Dict[str, Any]) -> Optional[str]:
+    q = str(row.get("question") or "").strip()
+    a = _GSM8K_CALC_RE.sub("", str(row.get("answer") or "")).replace("####", "\nFinal Answer:").strip()
+    if not q or not a:
+        return None
+    return _clean_doc(f"Math Problem:\n{q}\n\nStep-by-step Solution:\n{a}", min_chars=60)
+
+
+def _extract_tydiqa(row: Dict[str, Any]) -> Optional[str]:
+    row_id = str(row.get("id") or "").lower()
+    if not (row_id.startswith("indonesian-") or row_id.startswith("english-")):
+        return None
+    title = str(row.get("title") or "").strip()
+    ctx = str(row.get("context") or "").strip()
+    q = str(row.get("question") or "").strip()
+    ans_list = (row.get("answers") or {}).get("text") or []
+    ans = str(ans_list[0]).strip() if ans_list else ""
+    if not ctx or not q or not ans:
+        return None
+    if row_id.startswith("indonesian-"):
+        doc = f"Judul: {title}\nKonteks: {ctx}\nPertanyaan: {q}\nJawaban Berbasis Konteks: {ans}"
+    else:
+        doc = f"Title: {title}\nContext: {ctx}\nQuestion: {q}\nGrounded Answer: {ans}"
+    return _clean_doc(doc, min_chars=80)
+
+
+def _extract_codeparrot(row: Dict[str, Any]) -> Optional[str]:
+    lic = str(row.get("license") or "").strip().lower()
+    if lic and lic not in _PERMISSIVE_CODE_LICENSES:
+        return None
+    path = str(row.get("path") or "module.py").strip()
+    content = str(row.get("content") or "")
+    if len(content) > 12000:
+        content = content[:12000]
+    return _clean_doc(f"# File: {path}\n{content}", is_code=True, min_chars=80)
+
+
+def _extract_code_instruct(row: Dict[str, Any]) -> Optional[str]:
+    inst = str(row.get("instruction") or "").strip()
+    inp = str(row.get("input") or "").strip()
+    out = str(row.get("output") or "").strip()
+    if not inst or not out:
+        return None
+    parts = [f"### Instruction:\n{inst}"]
+    if inp:
+        parts.append(f"### Input:\n{inp}")
+    parts.append(f"### Solution:\n```python\n{out}\n```")
+    return _clean_doc("\n\n".join(parts), is_code=True, min_chars=60)
+
+
+def _non_empty(val: Any) -> str:
+    if val is None:
+        return ""
+    s = str(val).strip()
+    return "" if s.lower() == "none" else s
+
+
+def _extract_qa_pair(q_key: str, a_key: str, prefix: str = "", extra_key: str = "") -> Callable[[Dict[str, Any]], Optional[str]]:
+    def _fn(row: Dict[str, Any]) -> Optional[str]:
+        q = _non_empty(row.get(q_key))
+        a = _non_empty(row.get(a_key))
+        if not q or not a:
+            return None
+        parts: List[str] = []
+        if prefix:
+            parts.append(prefix)
+        if extra_key:
+            ex = _non_empty(row.get(extra_key))
+            if ex:
+                parts.append(f"Topic: {ex}")
+        parts.append(f"Question:\n{q}\n\nAnswer:\n{a}")
+        return _clean_doc("\n\n".join(parts), min_chars=60)
+
+    return _fn
+
+
+def _extract_bitcoin_news(row: Dict[str, Any]) -> Optional[str]:
+    title = _non_empty(row.get("title"))
+    summary = _non_empty(row.get("summary"))
+    excerpt = _non_empty(row.get("excerpt"))
+    body = summary if len(summary) >= len(excerpt) else excerpt
+    raw = f"{title}\n\n{body}".strip() if title else body
+    return _clean_doc(raw, min_chars=80)
+
+
+def _extract_neura_parse(row: Dict[str, Any]) -> Optional[str]:
+    parts: List[str] = []
+    domain = _non_empty(row.get("domain"))
+    cat = _non_empty(row.get("category"))
+    if domain or cat:
+        parts.append(f"Domain: {domain} | Category: {cat}".strip(" |"))
+    term = _non_empty(row.get("term"))
+    defn = _non_empty(row.get("definition"))
+    expl = _non_empty(row.get("explanation"))
+    if term and defn:
+        parts.append(f"Concept: {term}\nDefinition: {defn}")
+    if expl:
+        parts.append(f"Explanation: {expl}")
+    q = _non_empty(row.get("question"))
+    a = _non_empty(row.get("answer"))
+    rat = _non_empty(row.get("rationale"))
+    if q and a:
+        parts.append(f"Question: {q}\nAnswer: {a}")
+    if rat:
+        parts.append(f"Rationale: {rat}")
+    inst = _non_empty(row.get("instruction"))
+    out = _non_empty(row.get("output"))
+    if inst and out:
+        parts.append(f"Instruction: {inst}\nOutput: {out}")
+    txt = _non_empty(row.get("text"))
+    if txt:
+        parts.append(txt)
+    if not parts:
+        return None
+    return _clean_doc("\n\n".join(parts), min_chars=60)
+
+
+def _extract_pentest_qa(row: Dict[str, Any]) -> Optional[str]:
+    q = _non_empty(row.get("question"))
+    ans = _non_empty(row.get("correct_choice"))
+    expl = _non_empty(row.get("explanation"))
+    if not q or not (ans or expl):
+        return None
+    doc = f"Penetration Testing Question:\n{q}\n\nAnswer: {ans}\n\nExplanation:\n{expl}".strip()
+    return _clean_doc(doc, min_chars=80)
+
+
+def _extract_messages_doc(row: Dict[str, Any]) -> Optional[str]:
+    msgs = row.get("messages")
+    if not isinstance(msgs, list) or not msgs:
+        return None
+    lines: List[str] = []
+    for m in msgs:
+        if not isinstance(m, dict):
+            continue
+        role = _non_empty(m.get("role")).upper()
+        content = _non_empty(m.get("content"))
+        if role and content:
+            lines.append(f"{role}: {content}")
+    if len(lines) < 2:
+        return None
+    return _clean_doc("\n\n".join(lines), min_chars=80)
+
+
+def _extract_osint_tool(row: Dict[str, Any]) -> Optional[str]:
+    name = _non_empty(row.get("name"))
+    cat = _non_empty(row.get("category"))
+    what = _non_empty(row.get("what"))
+    limit = _non_empty(row.get("limit"))
+    if not name or not what:
+        return None
+    parts = [f"OSINT Tool: {name}"]
+    if cat:
+        parts.append(f"Category: {cat}")
+    parts.append(f"Capabilities: {what}")
+    if limit:
+        parts.append(f"Limitations: {limit}")
+    return _clean_doc("\n".join(parts), min_chars=60)
+
+
+def _extract_cve_record(row: Dict[str, Any]) -> Optional[str]:
+    meta = row.get("cveMetadata") or {}
+    cont = row.get("containers") or {}
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta)
+        except Exception:
+            meta = {}
+    if isinstance(cont, str):
+        try:
+            cont = json.loads(cont)
+        except Exception:
+            cont = {}
+    cna = cont.get("cna") if isinstance(cont, dict) else {}
+    if not isinstance(cna, dict):
+        return None
+    cve_id = _non_empty(meta.get("cveId") if isinstance(meta, dict) else "")
+    descs = cna.get("descriptions") or []
+    desc_text = ""
+    for d in descs:
+        if isinstance(d, dict) and _non_empty(d.get("value")):
+            desc_text = _non_empty(d.get("value"))
+            break
+    if not desc_text:
+        return None
+    affected_list = cna.get("affected") or []
+    products = [
+        f"{_non_empty(a.get('vendor'))} {_non_empty(a.get('product'))}".strip()
+        for a in affected_list[:3]
+        if isinstance(a, dict)
+    ]
+    prod_str = ", ".join(p for p in products if p)
+    parts = [f"Vulnerability Advisory {cve_id}".strip()]
+    if prod_str:
+        parts.append(f"Affected Products: {prod_str}")
+    parts.append(f"Description: {desc_text}")
+    return _clean_doc("\n".join(parts), min_chars=60)
+
+
+DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
+    # 1. Indonesian Language (0.34)
+    "fineweb2_id": {
+        "category": "indonesian_language",
+        "weight": 0.15,
+        "factory": lambda: _stream_hf_text("HuggingFaceFW/fineweb-2", "ind_Latn", "train", _extract_text_field("text", 100)),
+    },
+    "cc100_id": {
+        "category": "indonesian_language",
+        "weight": 0.03,
+        "factory": stream_cc100_id,
+    },
+    "mc4_id": {
+        "category": "indonesian_language",
+        "weight": 0.09,
+        "factory": lambda: _stream_hf_text("allenai/c4", "id", "train", _extract_text_field("text", 80)),
+    },
+    "id_newspapers": {
+        "category": "indonesian_language",
+        "weight": 0.07,
+        "factory": lambda: _stream_hf_text("community-datasets/id_newspapers_2018", None, "train", _extract_newspapers),
+    },
+    # 2. Multilingual EN & Nusantara (0.16)
+    "fineweb_edu": {
+        "category": "multilingual",
+        "weight": 0.07,
+        "factory": lambda: _stream_hf_text("HuggingFaceFW/fineweb-edu", "sample-10BT", "train", _extract_text_field("text", 120)),
+    },
+    "opus_id": {
+        "category": "multilingual",
+        "weight": 0.03,
+        "factory": stream_opus_id,
+    },
+    "wiki_jv": {
+        "category": "multilingual",
+        "weight": 0.03,
+        "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.jv", "train", _extract_wiki),
+    },
+    "wiki_su": {
+        "category": "multilingual",
+        "weight": 0.03,
+        "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.su", "train", _extract_wiki),
+    },
+    # 3. Reasoning, Math & Security Analysis (0.13)
+    "finemath": {
+        "category": "reasoning",
+        "weight": 0.07,
+        "factory": lambda: _stream_hf_text("HuggingFaceTB/finemath", "finemath-3plus", "train", _extract_text_field("text", 120)),
+    },
+    "gsm8k": {
+        "category": "reasoning",
+        "weight": 0.03,
+        "factory": lambda: _stream_hf_text("openai/gsm8k", "main", "train", _extract_gsm8k),
+    },
+    "pentest_qa": {
+        "category": "reasoning",
+        "weight": 0.03,
+        "factory": lambda: _stream_hf_text("theelderemo/pentesting-explanations", None, "train", _extract_pentest_qa),
+    },
+    # 4. Knowledge, Bitcoin, Blockchain, Cryptography, OSINT, CVE & Quantum (0.27)
+    "wiki_id": {
+        "category": "knowledge",
+        "weight": 0.05,
+        "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.id", "train", _extract_wiki),
+    },
+    "wiki_en": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.en", "train", _extract_wiki),
+    },
+    "tydiqa": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("google-research-datasets/tydiqa", "secondary_task", "train", _extract_tydiqa),
+    },
+    "bitcoin_news": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("khaihernlow/bitcoin-news-articles-text-corpora", None, "train", _extract_bitcoin_news),
+    },
+    "blockchain_qa": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("jinhyeook/Crypto_Blockchain_QA_SFT", None, "train", _extract_qa_pair("input", "output", "Domain: Crypto & Blockchain")),
+    },
+    "pq_crypto": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("AYI-NEDJIMI/post-quantum-crypto-en", None, "train", _extract_qa_pair("question", "answer", "Domain: Post-Quantum Cryptography", "category")),
+    },
+    "quantum_crypto": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("Neura-parse/quantum-cryptography-and-post-quantum-security", None, "train", _extract_neura_parse),
+    },
+    "quantum_tech": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("Neura-parse/quantum-computing", None, "train", _extract_neura_parse),
+    },
+    "quantum_ftqc": {
+        "category": "knowledge",
+        "weight": 0.01,
+        "factory": lambda: _stream_hf_text("Neura-parse/fault-tolerant-quantum-computing", None, "train", _extract_neura_parse),
+    },
+    "quantum_web": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("Lambent/quantum-computing-2048-fineweb-sample", None, "train", _extract_text_field("text", 120)),
+    },
+    "osint_qa": {
+        "category": "knowledge",
+        "weight": 0.02,
+        "factory": lambda: _stream_hf_text("SZLHOLDINGS/killinchu-osint-sft-api-v1", None, "train", _extract_messages_doc),
+    },
+    "osint_tools": {
+        "category": "knowledge",
+        "weight": 0.01,
+        "factory": lambda: _stream_hf_text("Ghongha007/ai-for-osint", None, "train", _extract_osint_tool),
+    },
+    "offsec_cve": {
+        "category": "knowledge",
+        "weight": 0.01,
+        "factory": lambda: _stream_hf_text("PentesterFlow/OffsecCyber", None, "train", _extract_messages_doc),
+    },
+    "cve_records": {
+        "category": "knowledge",
+        "weight": 0.01,
+        "factory": lambda: _stream_hf_text("sarag9618/CVE_26052024", None, "train", _extract_cve_record),
+    },
+    # 5. Programming & Code (0.10)
+    "codeparrot": {
+        "category": "programming",
+        "weight": 0.06,
+        "factory": lambda: _stream_hf_text("codeparrot/codeparrot-clean", None, "train", _extract_codeparrot),
+    },
+    "code_instruct": {
+        "category": "programming",
+        "weight": 0.04,
+        "factory": lambda: _stream_hf_text("iamtarun/python_code_instructions_18k_alpaca", None, "train", _extract_code_instruct),
+    },
+}
+
+
+class MultiCategoryStreamingMixer:
+    """Weighted, fault-tolerant streaming mixer covering all 5 BumbleCore categories."""
+
+    def __init__(self, seed: int = 42, only_sources: Optional[List[str]] = None):
+        self.rng = random.Random(seed)
+        selected = only_sources or list(DATASET_STREAMS.keys())
+        self.streams = {k: DATASET_STREAMS[k] for k in selected}
+        self.iters: Dict[str, Optional[Iterator[str]]] = {k: None for k in self.streams}
+        self.doc_counts: Dict[str, int] = {k: 0 for k in self.streams}
+        self.error_counts: Dict[str, int] = {k: 0 for k in self.streams}
+        self.seen_hashes: set[str] = set()
+
+    def _next_from(self, name: str) -> Optional[str]:
+        for _ in range(3):
+            try:
+                if self.iters[name] is None:
+                    print(f"[DATA] Opening stream: {name} ({self.streams[name]['category']})", flush=True)
+                    self.iters[name] = iter(self.streams[name]["factory"]())
+                return next(self.iters[name])  # type: ignore[arg-type]
+            except StopIteration:
+                print(f"[DATA] Stream exhausted, restarting: {name}", flush=True)
+                self.iters[name] = None
+            except Exception as exc:
+                self.error_counts[name] += 1
+                print(f"[DATA][WARN] Stream {name} error #{self.error_counts[name]}: {exc}", flush=True)
+                self.iters[name] = None
+                if self.error_counts[name] >= 5:
+                    return None
+        return None
+
+    def next_document(self) -> Tuple[str, str]:
+        names = list(self.streams.keys())
+        while True:
+            active = [n for n in names if self.error_counts[n] < 5]
+            if not active:
+                raise RuntimeError("All dataset streams failed.")
+            weights = [self.streams[n]["weight"] for n in active]
+            chosen = self.rng.choices(active, weights=weights, k=1)[0]
+            txt = self._next_from(chosen)
+            if not txt:
+                continue
+            h = hashlib.sha256(txt[:1024].encode("utf-8", errors="ignore")).hexdigest()[:16]
+            if h in self.seen_hashes:
+                continue
+            if len(self.seen_hashes) > 400_000:
+                self.seen_hashes.clear()
+            self.seen_hashes.add(h)
+            self.doc_counts[chosen] += 1
+            return chosen, txt
+
+
+class CategoryTokenPacker:
+    """Packs variable-length documents into exact (seq_len + 1) token sequences."""
+
+    def __init__(self, mixer: MultiCategoryStreamingMixer, tokenizer: Any, seq_len: int):
+        self.mixer = mixer
+        self.tokenizer = tokenizer
+        self.seq_len = seq_len
+        self.eos_id = int(tokenizer.eos_id)
+        self.buf: List[int] = []
+        self.source_tokens: Dict[str, int] = {k: 0 for k in mixer.streams}
+        self.category_tokens: Dict[str, int] = {
+            "indonesian_language": 0,
+            "multilingual": 0,
+            "reasoning": 0,
+            "knowledge": 0,
+            "programming": 0,
+        }
+
+    def next_sequence(self) -> List[int]:
+        need = self.seq_len + 1
+        while len(self.buf) < need:
+            src, doc = self.mixer.next_document()
+            ids = self.tokenizer.encode(doc, add_bos=False, add_eos=False)
+            if not ids:
+                continue
+            ids.append(self.eos_id)
+            self.buf.extend(ids)
+            self.source_tokens[src] += len(ids)
+            cat = self.mixer.streams[src]["category"]
+            self.category_tokens[cat] = self.category_tokens.get(cat, 0) + len(ids)
+        seq = self.buf[:need]
+        self.buf = self.buf[need:]
+        return seq
+
+
+def evaluate_val_loss(
+    model: Any,
+    val_seqs: List[List[int]],
+    device: Any,
+    micro_batch: int = 1,
+    amp_dtype: Any = None,
+) -> float:
+    torch = importlib.import_module("torch")
+    if amp_dtype is None:
+        amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+    model.eval()
+    total_loss = 0.0
+    total_batches = 0
+    with torch.no_grad():
+        for i in range(0, len(val_seqs), micro_batch):
+            batch = val_seqs[i : i + micro_batch]
+            if not batch:
+                continue
+            t = torch.tensor(batch, dtype=torch.long, device=device)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=(device.type == "cuda")):
+                _, loss = model(t[:, :-1], targets=t[:, 1:])
+            total_loss += float(loss.item())
+            total_batches += 1
+    model.train()
+    return round(total_loss / max(total_batches, 1), 5)
+
+
+def resolve_checkpoint_source(args: argparse.Namespace) -> str:
+    """Resolve local resume directory or download minimal checkpoint from Hugging Face Hub."""
+    candidates: List[str] = []
+    if args.resume_dir:
+        candidates.append(args.resume_dir)
+    if args.resume_local:
+        candidates.extend(
+            [
+                os.path.join(args.work_dir, "export_latest"),
+                os.path.join(args.work_dir, "checkpoint_latest"),
+                os.path.join("runs", "bumblecore_id5", "export_latest"),
+            ]
+        )
+    for cand in candidates:
+        has_weights = os.path.isfile(os.path.join(cand, "model.safetensors")) or os.path.isfile(os.path.join(cand, "model.pt"))
+        if os.path.isfile(os.path.join(cand, "config.json")) and has_weights:
+            print(f"[INIT] Resuming from local checkpoint directory: {cand}", flush=True)
+            return cand
+
+    snapshot_download = importlib.import_module("huggingface_hub").snapshot_download
+    src_dir = os.path.join(args.work_dir, "hf_source")
+    print(f"[INIT] Downloading base checkpoint from {args.repo_id} ...", flush=True)
+    snapshot_download(
+        repo_id=args.repo_id,
+        local_dir=src_dir,
+        token=os.environ.get("HF_TOKEN"),
+        allow_patterns=["config.json", "tokenizer.json", "artifact_manifest.json", "model.safetensors"],
+    )
+    if not os.path.isfile(os.path.join(src_dir, "model.safetensors")):
+        snapshot_download(
+            repo_id=args.repo_id,
+            local_dir=src_dir,
+            token=os.environ.get("HF_TOKEN"),
+            allow_patterns=["model.pt"],
+        )
+    return src_dir
+
+
+def export_checkpoint(
+    *,
+    model: Any,
+    cfg: Any,
+    tokenizer: Any,
+    repo_id: str,
+    work_dir: str,
+    global_step: int,
+    session_steps: int,
+    total_tokens_processed: int,
+    val_loss: float,
+    source_tokens: Dict[str, int],
+    category_tokens: Dict[str, int],
+    doc_counts: Dict[str, int],
+    push: bool = False,
+) -> Dict[str, Any]:
+    torch = importlib.import_module("torch")
+    from gajahmada_ai.gnnm.bumblecore.export import export_inference_artifact, verify_export_import_parity
+
+    ckpt_dir = os.path.join(work_dir, "checkpoint_latest")
+    export_dir = os.path.join(work_dir, "export_latest")
+    os.makedirs(ckpt_dir, exist_ok=True)
+    os.makedirs(export_dir, exist_ok=True)
+
+    cfg.save(os.path.join(ckpt_dir, "config.json"))
+    tokenizer.save(os.path.join(ckpt_dir, "tokenizer.json"))
+    cpu_sd = {k: v.detach().to("cpu") for k, v in model.state_dict().items()}
+    torch.save(cpu_sd, os.path.join(ckpt_dir, "model.pt"))
+    del cpu_sd
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    run_meta = {
+        "stage": "pretraining",
+        "smoke_mode": False,
+        "global_step": int(global_step),
+        "actual_steps": int(session_steps),
+        "actual_tokens_processed": int(total_tokens_processed),
+        "val_loss": float(val_loss),
+        "validation_metrics": {"val_loss": float(val_loss)},
+        "dataset_mix_local_5cat": {
+            "category_tokens": category_tokens,
+            "source_tokens": source_tokens,
+            "source_documents": doc_counts,
+        },
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    with open(os.path.join(ckpt_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(run_meta, f, indent=2)
+
+    manifest = export_inference_artifact(
+        source_checkpoint_dir=ckpt_dir,
+        export_dir=export_dir,
+        repo_id=repo_id,
+        training_metadata=run_meta,
+        require_trained=True,
+    )
+    parity = verify_export_import_parity(ckpt_dir, export_dir)
+    if not parity.get("parity_verified"):
+        raise RuntimeError(f"Export parity verification failed: {parity}")
+
+    if push:
+        HfApi = importlib.import_module("huggingface_hub").HfApi
+        api = HfApi(token=os.environ.get("HF_TOKEN"))
+        msg = (
+            f"Continue pretraining BumbleCore-300M 5-category mix "
+            f"(step {global_step:,}, {total_tokens_processed:,} tokens, val_loss={val_loss:.5f})"
+        )
+        print(f"[HUB] Uploading verified bundle to {repo_id}: {msg}", flush=True)
+        api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
+    return manifest
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="BumbleCore-300M Local 5-Category Streaming Trainer")
+    p.add_argument("--repo-id", default="Hoedhud/GNNM_bumblecore_300m")
+    p.add_argument("--resume-dir", default=None, help="Explicit local checkpoint/export directory to resume from.")
+    p.add_argument("--resume-local", action="store_true", help="Auto-resume from local work-dir or runs/bumblecore_id5/export_latest.")
+    p.add_argument("--target-tokens", type=int, default=2_000_000)
+    p.add_argument(
+        "--until-total-tokens",
+        type=int,
+        default=None,
+        help="Optional cumulative token target (e.g. 163840000 for 5%% of 3.28B); overrides --target-tokens.",
+    )
+    p.add_argument("--micro-batch-size", type=int, default=1)
+    p.add_argument("--grad-accum", type=int, default=32)
+    p.add_argument("--seq-len", type=int, default=1024)
+    p.add_argument("--lr", type=float, default=1.5e-4)
+    p.add_argument("--min-lr", type=float, default=3.0e-5)
+    p.add_argument("--warmup-steps", type=int, default=20)
+    p.add_argument("--val-seqs", type=int, default=16)
+    p.add_argument("--save-every-steps", type=int, default=25)
+    p.add_argument("--log-every-steps", type=int, default=1)
+    p.add_argument("--work-dir", default=os.path.join("runs", "bumblecore_local"))
+    p.add_argument("--push", action="store_true", help="Push checkpoints to --repo-id (requires HF_TOKEN).")
+    p.add_argument("--dry-run-check", action="store_true", help="Verify imports & stream definitions only.")
+    p.add_argument("--probe-streams", action="store_true", help="Fetch 1 document from each configured stream and exit.")
+    return p.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    if args.dry_run_check:
+        cat_totals: Dict[str, float] = {}
+        for meta in DATASET_STREAMS.values():
+            cat_totals[meta["category"]] = round(cat_totals.get(meta["category"], 0.0) + meta["weight"], 4)
+        print(f"[DRY-RUN] {len(DATASET_STREAMS)} streams ready across 5 categories: {cat_totals}", flush=True)
+        return 0
+
+    if args.probe_streams:
+        for name, meta in DATASET_STREAMS.items():
+            doc = next(iter(meta["factory"]()))
+            print(f"[PROBE][OK] {name:<14} ({meta['category']:<19}) len={len(doc):>5}", flush=True)
+        return 0
+
+    torch = importlib.import_module("torch")
+    from gajahmada_ai.gnnm.config import GNNMConfig
+    from gajahmada_ai.gnnm.model import GNNMTransformer
+    from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU is required for BumbleCore-300M local training.")
+
+    device = torch.device("cuda")
+    use_bf16 = bool(torch.cuda.is_bf16_supported())
+    amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
+    scaler = torch.amp.GradScaler("cuda", enabled=(not use_bf16))
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+
+    print(
+        f"[GPU] {torch.cuda.get_device_name(0)} | VRAM: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB | "
+        f"PyTorch: {torch.__version__} | Precision: {'bf16' if use_bf16 else 'fp16+GradScaler'}",
+        flush=True,
+    )
+
+    os.makedirs(args.work_dir, exist_ok=True)
+    src_dir = resolve_checkpoint_source(args)
+    cfg = GNNMConfig.load(os.path.join(src_dir, "config.json"))
+    cfg.gradient_checkpointing = True
+    if args.seq_len > int(cfg.max_seq_len):
+        raise ValueError(f"--seq-len ({args.seq_len}) exceeds model max_seq_len ({cfg.max_seq_len})")
+    tokenizer = GNNMBPETokenizer.load(os.path.join(src_dir, "tokenizer.json"))
+
+    prev_global_step = 0
+    prev_tokens = 0
+    manifest_path = os.path.join(src_dir, "artifact_manifest.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            prov = (json.load(mf).get("training_provenance") or {})
+        prev_global_step = int(prov.get("global_step") or 0)
+        prev_tokens = int(prov.get("actual_tokens_processed") or 0)
+
+    print(
+        f"[INIT] Loaded {cfg.name} ({cfg.estimate_parameters():,} params) | "
+        f"Resuming from global_step={prev_global_step:,}, tokens={prev_tokens:,}",
+        flush=True,
+    )
+
+    session_target_tokens = int(args.target_tokens)
+    if args.until_total_tokens is not None:
+        session_target_tokens = max(0, int(args.until_total_tokens) - prev_tokens)
+        print(
+            f"[PLAN] Cumulative target={int(args.until_total_tokens):,} tok "
+            f"({100.0 * int(args.until_total_tokens) / 3_276_800_000:.2f}% of 3.28B) | "
+            f"Remaining={session_target_tokens:,} tok",
+            flush=True,
+        )
+        if session_target_tokens <= 0:
+            print("[DONE] Cumulative token target already reached. Nothing to train.", flush=True)
+            return 0
+
+    model = GNNMTransformer(cfg)
+    st_path = os.path.join(src_dir, "model.safetensors")
+    if os.path.isfile(st_path):
+        load_file = importlib.import_module("safetensors.torch").load_file
+        sd = load_file(st_path)
+    else:
+        sd = torch.load(os.path.join(src_dir, "model.pt"), map_location="cpu", weights_only=True)
+    model.load_state_dict(sd, strict=True)
+    del sd
+    gc.collect()
+    model.to(device)
+    model.train()
+
+    tokens_per_step = args.micro_batch_size * args.grad_accum * args.seq_len
+    total_steps = max(1, math.ceil(session_target_tokens / tokens_per_step))
+    print(
+        f"[PLAN] Target={session_target_tokens:,} tok | Tokens/step={tokens_per_step:,} | "
+        f"Steps={total_steps:,} (global {prev_global_step} -> {prev_global_step + total_steps})",
+        flush=True,
+    )
+
+    mixer = MultiCategoryStreamingMixer(seed=42 + prev_global_step)
+    packer = CategoryTokenPacker(mixer, tokenizer, seq_len=args.seq_len)
+
+    print(f"[DATA] Building held-out validation set ({args.val_seqs} sequences) ...", flush=True)
+    val_seqs = [packer.next_sequence() for _ in range(args.val_seqs)]
+    init_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+    print(f"[EVAL] Baseline validation loss (step {prev_global_step}): {init_val_loss:.5f}", flush=True)
+
+    try:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
+    except Exception:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
+
+    def lr_for_step(step_idx: int) -> float:
+        if step_idx < args.warmup_steps:
+            return args.lr * float(step_idx + 1) / float(max(1, args.warmup_steps))
+        progress = float(step_idx - args.warmup_steps) / float(max(1, total_steps - args.warmup_steps))
+        progress = min(max(progress, 0.0), 1.0)
+        return args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * progress))
+
+    t0 = time.time()
+    session_tokens = 0
+    for step in range(1, total_steps + 1):
+        lr = lr_for_step(step - 1)
+        for pg in optimizer.param_groups:
+            pg["lr"] = lr
+
+        optimizer.zero_grad(set_to_none=True)
+        accum_loss = 0.0
+        for _ in range(args.grad_accum):
+            seqs = [packer.next_sequence() for _ in range(args.micro_batch_size)]
+            batch_t = torch.tensor(seqs, dtype=torch.long, device=device)
+            with torch.amp.autocast("cuda", dtype=amp_dtype):
+                _, loss = model(batch_t[:, :-1], targets=batch_t[:, 1:])
+                scaled_loss = loss / args.grad_accum
+            if scaler.is_enabled():
+                scaler.scale(scaled_loss).backward()
+            else:
+                scaled_loss.backward()
+            accum_loss += float(loss.item()) / args.grad_accum
+
+        if scaler.is_enabled():
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+        session_tokens += tokens_per_step
+        global_step = prev_global_step + step
+        cum_tokens = prev_tokens + session_tokens
+
+        if step == 1 or step % args.log_every_steps == 0 or step == total_steps:
+            elapsed = max(time.time() - t0, 1e-6)
+            tps = session_tokens / elapsed
+            eta_min = (total_steps - step) * (elapsed / step) / 60.0
+            print(
+                f"[STEP {step:>4}/{total_steps} | global={global_step}] "
+                f"loss={accum_loss:.4f} | lr={lr:.2e} | tok/s={tps:,.0f} | "
+                f"eta={eta_min:.1f}m | cats={packer.category_tokens}",
+                flush=True,
+            )
+
+        if step % args.save_every_steps == 0 and step < total_steps:
+            val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+            print(f"[EVAL] Checkpoint val_loss (step {global_step}): {val_loss:.5f}", flush=True)
+            export_checkpoint(
+                model=model,
+                cfg=cfg,
+                tokenizer=tokenizer,
+                repo_id=args.repo_id,
+                work_dir=args.work_dir,
+                global_step=global_step,
+                session_steps=step,
+                total_tokens_processed=cum_tokens,
+                val_loss=val_loss,
+                source_tokens=dict(packer.source_tokens),
+                category_tokens=dict(packer.category_tokens),
+                doc_counts=dict(mixer.doc_counts),
+                push=args.push,
+            )
+
+    latest_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+    final_global_step = prev_global_step + total_steps
+    final_cum_tokens = prev_tokens + session_tokens
+    print(
+        f"[DONE] global_step={final_global_step:,} | session_tokens={session_tokens:,} | "
+        f"cumulative_tokens={final_cum_tokens:,} | val_loss: {init_val_loss:.5f} -> {latest_val_loss:.5f}",
+        flush=True,
+    )
+    print(f"[DATA] Category tokens: {packer.category_tokens}", flush=True)
+    print(f"[DATA] Source tokens: {packer.source_tokens}", flush=True)
+
+    export_checkpoint(
+        model=model,
+        cfg=cfg,
+        tokenizer=tokenizer,
+        repo_id=args.repo_id,
+        work_dir=args.work_dir,
+        global_step=final_global_step,
+        session_steps=total_steps,
+        total_tokens_processed=final_cum_tokens,
+        val_loss=latest_val_loss,
+        source_tokens=dict(packer.source_tokens),
+        category_tokens=dict(packer.category_tokens),
+        doc_counts=dict(mixer.doc_counts),
+        push=args.push,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -74,3 +74,6 @@ datasets/gnnm_general_knowledge/test/*_v1.1.jsonl
 
 # Runtime node state, SQLite WAL queues, and local ledger files
 /data/
+
+# Local training runs & BumbleCore-300M model weights (push weights to Hugging Face, not GitHub)
+/runs/
