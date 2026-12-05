@@ -233,16 +233,21 @@ class UniversalArbitrationPolicy:
             "kota bandung", "provinsi jawa", "wikipedia bahasa", "dampak penemuan",
             "ibu kota", "penemu lampu", "sejarah lampu", "vitamin c",
             "dolar amerika", "mata uang", "bank indonesia", "pemilu sela", "ktt apec",
-            "deklarasi kemerdekaan", "perbesar ilustrasi",
+            "deklarasi kemerdekaan", "perbesar ilustrasi", "ekonomi modern", "presidensi",
+            "budaya unesco", "asia tenggara", "visi indonesia", "indonesia emas",
+            "era reformasi", "mahkamah konstitusi", "otonomi daerah",
         }
         _DATE_RE = re.compile(
             r"(?i)\b(\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:1[5-9]\d{2}|20[0-2]\d))\b"
         )
-        _PERSON_RE = re.compile(r"\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z\.]{1,}){1,3})\b")
+        _PERSON_RE = re.compile(
+            r"\b((?:(?:Prof|Dr|Ir|Ing|Drs)\.\s+){1,3}[A-Z][a-zA-Z\.]{1,}(?:\s+[A-Z][a-zA-Z\.]{1,}){0,3}|[A-Z][a-z]{2,}(?:\s+[A-Z][a-z\.]{1,}){1,3})\b"
+        )
 
         def _extract_best_evidence_answer() -> Optional[str]:
             if not clean_ev:
                 return None
+            ord_q = re.search(r"\bke-(\d+)\b", q_low)
             stop = {
                 "siapa", "mana", "berapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa",
                 "adalah", "yang", "dari", "untuk", "dengan", "tentang", "nama", "pada", "saat",
@@ -262,10 +267,14 @@ class UniversalArbitrationPolicy:
                 sents = re.split(r"(?<=[.!?])\s+|\n+", raw)
                 for s in sents:
                     s_clean = s.strip()
-                    if len(s_clean) < 28 or len(s_clean) > 420:
+                    if len(s_clean) < 28 or len(s_clean) > 750:
                         continue
                     s_low = s_clean.lower()
-                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "urutan presiden", "login ", "menu ", "berita dan informasi", "perbesar ", "ilustrasi ", "foto:", "gambar:", "baca juga:")):
+                    if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "login ", "menu ", "berita dan informasi", "perbesar ", "ilustrasi ", "foto:", "gambar:", "baca juga:")):
+                        continue
+                    if is_when_q and s_low.startswith("urutan presiden"):
+                        continue
+                    if ord_q and f"ke-{ord_q.group(1)}" not in s_low and f"({ord_q.group(1)})" not in s_low:
                         continue
                     if any(bp in s_low for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten", "loading...")):
                         continue
@@ -282,7 +291,7 @@ class UniversalArbitrationPolicy:
                     fact_bonus = 0.20 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ", " diproklamasikan ", " memproklamasikan ", " berperan ", " berfungsi ", " bermanfaat ", " melindungi ", " meningkatkan ", " membantu ", " menjaga ", " mencegah ")) else 0.0
                     who_bonus = 0.0
                     if is_who_q:
-                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera ", "deklarasi kemerdekaan", "ditandatangani pada")):
+                        if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera ", "deklarasi kemerdekaan", "ditandatangani pada", "ekonomi terbesar")):
                             who_bonus -= 0.65
                         persons = [m.group(1) for m in _PERSON_RE.finditer(s_clean) if m.group(1).lower() not in _NON_PERSON_CAPS]
                         if persons:
@@ -308,7 +317,10 @@ class UniversalArbitrationPolicy:
             if not ev_answer or not ans_text:
                 return False
             al = ans_text.strip().lower()
-            if al.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "urutan presiden")):
+            ord_m = re.search(r"\bke-(\d+)\b", q_low)
+            if ord_m and f"ke-{ord_m.group(1)}" in al:
+                return False
+            if al.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan")) or (is_when_q and al.startswith("urutan presiden")):
                 return True
             if any(bp in al for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten")):
                 return True

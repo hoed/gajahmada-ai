@@ -1269,9 +1269,9 @@ async def ai_chat(req: ChatRequest, request: Request):
             return False
         if _is_when_query and "urutan presiden" in tl:
             return False
-        if not (_has_web_evidence and _q_entities):
-            return True
-        return any(ent in tl for ent in _q_entities)
+        if _q_entities and (_has_web_evidence or _is_who_query):
+            return any(ent in tl for ent in _q_entities)
+        return True
 
     for m_rec in memory_records:
         if isinstance(m_rec, dict) and m_rec.get("content") and _internal_matches_query_entity(str(m_rec.get("content"))):
@@ -1329,16 +1329,17 @@ async def ai_chat(req: ChatRequest, request: Request):
             "verification_status": "VERIFIED",
         })
     # Include matching curated offline world fact when available so native candidates are verified against it
-    if use_knowledge:
+    if use_knowledge and os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() != "NATIVE_ONLY":
         try:
             from gajahmada_ai.cognition.answer_relevance import select_best_passage as _sel_wf
             from gajahmada_ai.knowledge.world_facts import get_world_knowledge_corpus as _build_wf
 
             wf_pool = _build_wf() + (get_indonesia_knowledge_corpus() if _is_when_query else [])
-            wf_match = _sel_wf(query_text, wf_pool)
-            if wf_match and _internal_matches_query_entity(wf_match):
+            wf_res = _sel_wf(query_text, wf_pool)
+            wf_match = wf_res[0] if isinstance(wf_res, tuple) else wf_res
+            if wf_match and _internal_matches_query_entity(str(wf_match)):
                 arb_evidence.append({
-                    "content": wf_match,
+                    "content": str(wf_match),
                     "source_name": "sovereign_world_facts",
                     "source_type": "trusted_dataset",
                     "published_at": "2026-01-01",
@@ -1394,7 +1395,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             "validated": True,
         }
     elif (
-        "creative" in (intent_res.intent.value or "").lower()
+        (not use_knowledge or "creative" in (intent_res.intent.value or "").lower())
         and composed is not None
         and composed.origin == "native_bumblecore"
         and response
