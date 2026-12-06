@@ -826,94 +826,112 @@ def main() -> int:
 
     t0 = time.time()
     session_tokens = 0
-    for step in range(1, total_steps + 1):
-        lr = lr_for_step(step - 1)
-        for pg in optimizer.param_groups:
-            pg["lr"] = lr
+    completed_steps = 0
+    last_saved_step = 0
+    interrupted = False
 
-        optimizer.zero_grad(set_to_none=True)
-        accum_loss = 0.0
-        for _ in range(args.grad_accum):
-            seqs = [packer.next_sequence() for _ in range(args.micro_batch_size)]
-            batch_t = torch.tensor(seqs, dtype=torch.long, device=device)
-            with torch.amp.autocast("cuda", dtype=amp_dtype):
-                _, loss = model(batch_t[:, :-1], targets=batch_t[:, 1:])
-                scaled_loss = loss / args.grad_accum
+    try:
+        for step in range(1, total_steps + 1):
+            lr = lr_for_step(step - 1)
+            for pg in optimizer.param_groups:
+                pg["lr"] = lr
+
+            optimizer.zero_grad(set_to_none=True)
+            accum_loss = 0.0
+            for _ in range(args.grad_accum):
+                seqs = [packer.next_sequence() for _ in range(args.micro_batch_size)]
+                batch_t = torch.tensor(seqs, dtype=torch.long, device=device)
+                with torch.amp.autocast("cuda", dtype=amp_dtype):
+                    _, loss = model(batch_t[:, :-1], targets=batch_t[:, 1:])
+                    scaled_loss = loss / args.grad_accum
+                if scaler.is_enabled():
+                    scaler.scale(scaled_loss).backward()
+                else:
+                    scaled_loss.backward()
+                accum_loss += float(loss.item()) / args.grad_accum
+
             if scaler.is_enabled():
-                scaler.scale(scaled_loss).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                scaler.step(optimizer)
+                scaler.update()
             else:
-                scaled_loss.backward()
-            accum_loss += float(loss.item()) / args.grad_accum
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
 
-        if scaler.is_enabled():
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(optimizer)
-            scaler.update()
-        else:
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            completed_steps = step
+            session_tokens += tokens_per_step
+            global_step = prev_global_step + step
+            cum_tokens = prev_tokens + session_tokens
 
-        session_tokens += tokens_per_step
-        global_step = prev_global_step + step
-        cum_tokens = prev_tokens + session_tokens
+            if step == 1 or step % args.log_every_steps == 0 or step == total_steps:
+                elapsed = max(time.time() - t0, 1e-6)
+                tps = session_tokens / elapsed
+                eta_min = (total_steps - step) * (elapsed / step) / 60.0
+                print(
+                    f"[STEP {step:>4}/{total_steps} | global={global_step}] "
+                    f"loss={accum_loss:.4f} | lr={lr:.2e} | tok/s={tps:,.0f} | "
+                    f"eta={eta_min:.1f}m | cats={packer.category_tokens}",
+                    flush=True,
+                )
 
-        if step == 1 or step % args.log_every_steps == 0 or step == total_steps:
-            elapsed = max(time.time() - t0, 1e-6)
-            tps = session_tokens / elapsed
-            eta_min = (total_steps - step) * (elapsed / step) / 60.0
-            print(
-                f"[STEP {step:>4}/{total_steps} | global={global_step}] "
-                f"loss={accum_loss:.4f} | lr={lr:.2e} | tok/s={tps:,.0f} | "
-                f"eta={eta_min:.1f}m | cats={packer.category_tokens}",
-                flush=True,
-            )
+            if step % args.save_every_steps == 0 and step < total_steps:
+                val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+                print(f"[EVAL] Checkpoint val_loss (step {global_step}): {val_loss:.5f}", flush=True)
+                export_checkpoint(
+                    model=model,
+                    cfg=cfg,
+                    tokenizer=tokenizer,
+                    repo_id=args.repo_id,
+                    work_dir=args.work_dir,
+                    global_step=global_step,
+                    session_steps=step,
+                    total_tokens_processed=cum_tokens,
+                    val_loss=val_loss,
+                    source_tokens=dict(packer.source_tokens),
+                    category_tokens=dict(packer.category_tokens),
+                    doc_counts=dict(mixer.doc_counts),
+                    push=args.push,
+                )
+                last_saved_step = step
+    except KeyboardInterrupt:
+        interrupted = True
+        print(f"\n[STOP] Interrupted by user at completed_steps={completed_steps}. Saving latest checkpoint...", flush=True)
 
-        if step % args.save_every_steps == 0 and step < total_steps:
-            val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
-            print(f"[EVAL] Checkpoint val_loss (step {global_step}): {val_loss:.5f}", flush=True)
-            export_checkpoint(
-                model=model,
-                cfg=cfg,
-                tokenizer=tokenizer,
-                repo_id=args.repo_id,
-                work_dir=args.work_dir,
-                global_step=global_step,
-                session_steps=step,
-                total_tokens_processed=cum_tokens,
-                val_loss=val_loss,
-                source_tokens=dict(packer.source_tokens),
-                category_tokens=dict(packer.category_tokens),
-                doc_counts=dict(mixer.doc_counts),
-                push=args.push,
-            )
+    if completed_steps == 0:
+        print("[STOP] Stopped before completing step 1; nothing new to save.", flush=True)
+        return 0
 
-    latest_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
-    final_global_step = prev_global_step + total_steps
+    final_global_step = prev_global_step + completed_steps
     final_cum_tokens = prev_tokens + session_tokens
-    print(
-        f"[DONE] global_step={final_global_step:,} | session_tokens={session_tokens:,} | "
-        f"cumulative_tokens={final_cum_tokens:,} | val_loss: {init_val_loss:.5f} -> {latest_val_loss:.5f}",
-        flush=True,
-    )
-    print(f"[DATA] Category tokens: {packer.category_tokens}", flush=True)
-    print(f"[DATA] Source tokens: {packer.source_tokens}", flush=True)
+    if completed_steps > last_saved_step:
+        latest_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+        status_tag = "INTERRUPTED_SAVED" if interrupted else "DONE"
+        print(
+            f"[{status_tag}] global_step={final_global_step:,} | session_tokens={session_tokens:,} | "
+            f"cumulative_tokens={final_cum_tokens:,} | val_loss: {init_val_loss:.5f} -> {latest_val_loss:.5f}",
+            flush=True,
+        )
+        print(f"[DATA] Category tokens: {packer.category_tokens}", flush=True)
+        print(f"[DATA] Source tokens: {packer.source_tokens}", flush=True)
 
-    export_checkpoint(
-        model=model,
-        cfg=cfg,
-        tokenizer=tokenizer,
-        repo_id=args.repo_id,
-        work_dir=args.work_dir,
-        global_step=final_global_step,
-        session_steps=total_steps,
-        total_tokens_processed=final_cum_tokens,
-        val_loss=latest_val_loss,
-        source_tokens=dict(packer.source_tokens),
-        category_tokens=dict(packer.category_tokens),
-        doc_counts=dict(mixer.doc_counts),
-        push=args.push,
-    )
+        export_checkpoint(
+            model=model,
+            cfg=cfg,
+            tokenizer=tokenizer,
+            repo_id=args.repo_id,
+            work_dir=args.work_dir,
+            global_step=final_global_step,
+            session_steps=completed_steps,
+            total_tokens_processed=final_cum_tokens,
+            val_loss=latest_val_loss,
+            source_tokens=dict(packer.source_tokens),
+            category_tokens=dict(packer.category_tokens),
+            doc_counts=dict(mixer.doc_counts),
+            push=args.push,
+        )
+    else:
+        print(f"[DONE] Already saved at step {final_global_step:,} ({final_cum_tokens:,} tokens).", flush=True)
     return 0
 
 
