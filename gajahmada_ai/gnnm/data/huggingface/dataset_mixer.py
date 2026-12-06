@@ -309,7 +309,7 @@ class WeightedDatasetMixer:
 
         # Emit Release 2.6 compatible `dataset_manifest.json` so `train.py` can consume `output_dir` directly
         all_licenses = sorted({s.license for s in sources})
-        primary_license = all_licenses[0] if len(all_licenses) == 1 else "MIT"
+        primary_license = all_licenses[0] if len(all_licenses) == 1 else "COMPOSITE_MULTI_LICENSE"
         created_at = datetime.now(timezone.utc).isoformat()
         manifest: Dict[str, Any] = {
             "dataset_id": self.cfg.mix_id,
@@ -338,6 +338,7 @@ class WeightedDatasetMixer:
             "split_token_counts": split_token_counts,
             "split_hashes": split_hashes,
             "tokenizer_sha256": self.tokenizer_sha256,
+            "tokenizer_hash": self.tokenizer_sha256,
         }
         manifest["manifest_checksum"] = sha256_bytes_canonical(manifest)
 

@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.9.0] - 2026-12-06 — Autonomous Collaborative Training, Exact Recovery, Independent Evaluation, Dataset Governance & Production Quality Gates
+
+### Added & Fixed
+- **Training-State Recovery (`gajahmada_ai/gnnm/recovery.py`, `trainer.py`, `train.py`, `bumblecore/streaming_loader.py`, `scripts/train_bumblecore_300m_local.py`):** Implemented 20-item `weights_only=True`-safe checkpointing, `AtomicCheckpointManager` (temp staging + `fsync` + SHA-256 `checkpoint_manifest.json` + N-snapshot fallback), O(1) byte-offset & shuffle-buffer stream recovery, and explicit `exact_resume`, `best_effort_resume`, and `weights_only_resume` modes (`TRAINING_RECOVERY_SPEC.md`).
+- **Independent Model Evaluation (`gajahmada_ai/gnnm/evaluation/`, `learning/training_pipeline.py`, `bumblecore/gate_evidence.py`):** Fixed train/validation leakage in `train_bumblecore_300m_local.py` & `training_pipeline.py`, fixed Gate E/G key mismatches in `gate_evidence.py`, added Exact/SimHash/8-gram decontamination, and built `IndependentModelEvaluator` across Suites A–G with real PyTorch inference and full numerator/denominator accounting (`MODEL_EVALUATION_PROTOCOL.md`, `MODEL_EVALUATION_REPORT.md`).
+- **Dataset License Governance (`gajahmada_ai/gnnm/governance.py`, `data/huggingface/dataset_mixer.py`, `bumblecore/dataset_governance.py`):** Added 22-field SQLite WAL `DatasetGovernanceRegistry` separating legal vs technical statuses, 12-step approval pipeline with human gate, checkpoint-to-dataset lineage, quarantined `sft_local_id_en_v1`, enforced stream license filtering, and fixed `"MIT"` blanket relabeling in `WeightedDatasetMixer` (`DATASET_LICENSE_GOVERNANCE.md`, `DATASET_GOVERNANCE_REPORT.md`).
+- **Automatic Collaborative Training (`gajahmada_ai/learning/collaborative.py`, `node_agent.py`, `safetensors_aggregation.py`, `api/collaborative_routes.py`):** Added persistent SQLite WAL `CollaborativeTrainingCoordinator`, autonomous Ed25519 `NodeTrainingAgent`, compressed chunked `.safetensors.gz` transport, 5 aggregation strategies (`fedavg`, `fedprox`, `coordinate_median`, `trimmed_mean`, `validation_weighted`), lease reaping, quarantine + independent validation, and `ContributionTracker`/`AIBlockchain` integration (`COLLABORATIVE_TRAINING_ARCHITECTURE.md`, `COLLABORATIVE_TRAINING_REPORT.md`).
+- **Production Model Quality (`gajahmada_ai/gnnm/quality.py`, `arbitration/model_adapter.py`, `learning/model_registry.py`):** Added 12-point `evaluate_12_point_quality_gate()`, 7-dimension `compare_checkpoint_regression()`, 11-stage `ModelReleaseLifecycleManager` with mandatory operator approval & rollback, and fixed `UniversalModelAdapter.load()` (`BumbleCoreInferenceRuntime`) + Safetensors checksum support (`PRODUCTION_MODEL_QUALITY.md`, `PRODUCTION_MODEL_QUALITY_REPORT.md`, `MIGRATION_NOTES.md`). Status produksi `BumbleCore-300M` tetap **`NOT ESTABLISHED`**.
+
+---
+
 ## [2.8.4] - 2026-12-03 — Critical Security & Federated Learning Hardening (P0-1 through P0-4)
 
 ### Security

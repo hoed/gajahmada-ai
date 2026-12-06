@@ -357,8 +357,17 @@ def validate_dataset_and_manifest(
             errors.append("MANIFEST_CHECKSUM_MISMATCH: manifest was modified after checksum generation.")
 
     lic = str(manifest.get("license") or "").strip()
-    if require_approved and lic not in APPROVED_LICENSES:
-        errors.append(f"UNAPPROVED_LICENSE: '{lic}' is not in approved license allowlist.")
+    if require_approved:
+        if lic == "COMPOSITE_MULTI_LICENSE":
+            src_lics = manifest.get("source_licenses")
+            if not isinstance(src_lics, dict) or not src_lics:
+                errors.append("UNAPPROVED_LICENSE: COMPOSITE_MULTI_LICENSE requires non-empty per-source 'source_licenses'.")
+            else:
+                bad_srcs = {k: v for k, v in src_lics.items() if str(v or "").strip() not in APPROVED_LICENSES}
+                if bad_srcs:
+                    errors.append(f"UNAPPROVED_LICENSE: composite sources contain unapproved licenses: {bad_srcs}.")
+        elif lic not in APPROVED_LICENSES:
+            errors.append(f"UNAPPROVED_LICENSE: '{lic}' is not in approved license allowlist.")
     if require_approved and str(manifest.get("approval_status", "")).lower() != "approved":
         errors.append(f"UNAPPROVED_DATASET: approval_status is '{manifest.get('approval_status')}' (must be 'approved').")
     if require_approval_evidence:

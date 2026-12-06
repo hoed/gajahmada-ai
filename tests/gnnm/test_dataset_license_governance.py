@@ -1,0 +1,116 @@
+"""
+Phase 3 Tests — Dataset License Governance, 12-Step Approval Pipeline & Checkpoint Lineage.
+"""
+from __future__ import annotations
+
+from gajahmada_ai.gnnm.governance import (
+    STREAM_SOURCE_LICENSES,
+    DatasetGovernanceError,
+    DatasetGovernanceRegistry,
+    DatasetSourceRecord,
+    filter_approved_stream_keys,
+)
+
+
+def _sample_record(ds_id: str = "ds-mit-01", license_id: str = "MIT", commercial: str = "ALLOWED") -> DatasetSourceRecord:
+    return DatasetSourceRecord(
+        dataset_id=ds_id,
+        dataset_name="Sample Indonesian Corpus",
+        source_url="https://huggingface.co/datasets/example/id-corpus",
+        publisher_owner="example-org",
+        version="1.0.0",
+        download_timestamp="2026-12-06T00:00:00Z",
+        license_identifier=license_id,
+        license_url="https://opensource.org/licenses/MIT",
+        copyright_info="Copyright (c) 2026 example-org",
+        terms_of_use="Permissive open-source terms",
+        attribution_requirements="Retain copyright notice",
+        commercial_use_permission=commercial,
+        redistribution_permission="ALLOWED",
+        derivative_work_permission="ALLOWED",
+        data_processing_method="utf8_normalize_dedup",
+        language="id",
+        domain_category="indonesian_language",
+        dataset_hash="a" * 64,
+        dataset_size_bytes=102400,
+        record_count=500,
+    )
+
+
+def test_source_level_governance_12_step_pipeline_and_lineage(tmp_path):
+    reg = DatasetGovernanceRegistry(db_path=str(tmp_path / "gov.db"))
+
+    # 1. Register permissive MIT source -> automated pipeline leaves it LICENSE_REVIEWED (human gate required)
+    rec = _sample_record("ds-mit-01", "MIT", "ALLOWED")
+    reg.register_source(rec)
+    pipe = reg.run_approval_pipeline("ds-mit-01")
+    assert pipe["technical_status"] == "TECHNICAL_VALIDATED"
+    assert pipe["approval_status"] == "LICENSE_REVIEWED"
+    assert pipe["human_approval_required"] is True
+
+    # Training gate MUST block LICENSE_REVIEWED before human approval
+    try:
+        reg.assert_training_eligible(["ds-mit-01"])
+        raise AssertionError("Expected DatasetGovernanceError before human approval")
+    except DatasetGovernanceError as exc:
+        assert exc.code == "TRAINING_ELIGIBILITY_FAILED"
+
+    # 2. Human approval -> APPROVED_FOR_COMMERCIAL_USE -> manifest -> eligible
+    reg.human_approve("ds-mit-01", reviewer="lead-operator", target_status="APPROVED_FOR_COMMERCIAL_USE")
+    manifest = reg.generate_dataset_manifest("ds-mit-01")
+    assert manifest["manifest_version"] == 1
+    assert manifest["approval"]["approved_by"] == "lead-operator"
+
+    elig = reg.assert_training_eligible(["ds-mit-01"], require_commercial=True)
+    assert elig["eligible"] is True
+
+    # 3. Dataset content hash change automatically bumps manifest version
+    rec_v2 = _sample_record("ds-mit-01", "MIT", "ALLOWED")
+    rec_v2.dataset_hash = "b" * 64
+    reg.register_source(rec_v2)
+    m2 = reg.generate_dataset_manifest("ds-mit-01")
+    assert m2["manifest_version"] == 2
+
+    # 4. Checkpoint lineage binding
+    lin = reg.record_checkpoint_lineage(
+        checkpoint_sha256="c" * 64,
+        model_name="GNNM-BumbleCore-300M",
+        dataset_ids=["ds-mit-01"],
+        training_manifest_sha256=m2["integrity"]["manifest_sha256"],
+        preprocessing_version="2.9.0",
+        training_config={"lr": 1.5e-4, "seq_len": 1024},
+        node_contributors=["node-alpha"],
+        global_step=100,
+        tokens_processed=6553600,
+    )
+    fetched = reg.get_checkpoint_lineage("c" * 64)
+    assert fetched is not None
+    assert fetched["lineage_id"] == lin["lineage_id"]
+    assert fetched["dataset_hashes"]["ds-mit-01"] == "b" * 64
+
+
+def test_unknown_noncommercial_and_rejected_sources_blocked(tmp_path):
+    reg = DatasetGovernanceRegistry(db_path=str(tmp_path / "gov_block.db"))
+
+    # Unknown license -> UNKNOWN / LICENSE_REVIEW_REQUIRED -> blocked
+    reg.register_source(_sample_record("ds-unk", "UNKNOWN", "UNKNOWN"))
+    p_unk = reg.run_approval_pipeline("ds-unk")
+    assert p_unk["approval_status"] == "UNKNOWN"
+
+    # Non-commercial -> LICENSE_REJECTED -> cannot human-approve for training
+    reg.register_source(_sample_record("ds-nc", "CC-BY-NC-4.0", "PROHIBITED"))
+    p_nc = reg.run_approval_pipeline("ds-nc")
+    assert p_nc["approval_status"] == "LICENSE_REJECTED"
+
+    for bad_id in ("ds-unk", "ds-nc"):
+        try:
+            reg.assert_training_eligible([bad_id])
+            raise AssertionError(f"Expected {bad_id} to be blocked")
+        except DatasetGovernanceError as exc:
+            assert exc.code == "TRAINING_ELIGIBILITY_FAILED"
+
+    # Verify stream filter blocks offsec_cve & unreviewed community streams
+    filtered = filter_approved_stream_keys(list(STREAM_SOURCE_LICENSES.keys()))
+    assert "offsec_cve" not in filtered
+    assert "gsm8k" in filtered and "tydiqa" in filtered
+    assert len(reg.list_audit_log()) >= 4

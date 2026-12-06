@@ -179,39 +179,47 @@ class KnowledgeToModelPipeline:
                 for it in ds_pkg["items"]:
                     cb.add_document(it["text"], source=it.get("source_id", "approved"))
                 pairs = cb.pack_token_blocks(tok, seq_len=min(64, cfg.max_seq_len))
-                if not pairs:
+                if len(pairs) < 2:
                     self.model_registry.update_status(run_id, ModelPromotionStatus.REJECTED)
                     return {
                         "run_id": run_id,
                         "status": "TRAINING_NOT_EXECUTED",
-                        "reason": "insufficient_tokens_for_sequence_packing",
+                        "reason": "insufficient_tokens_for_disjoint_train_val_split",
                         "active_version_id": self.model_registry.active_version_id,
                     }
-                tm = trainer.train_steps(pairs, steps=steps, batch_size=min(2, len(pairs)))
-                val_m = trainer.evaluate_loss(pairs[:4])
+                val_count = max(1, min(4, len(pairs) // 5))
+                train_split = pairs[:-val_count]
+                val_split = pairs[-val_count:]
+                tm = trainer.train_steps(train_split, steps=steps, batch_size=min(2, len(train_split)))
+                val_m = trainer.evaluate_loss(val_split)
                 cand_ppl = val_m["perplexity"]
                 train_metrics.update({
                     **tm,
                     **val_m,
+                    "val_disjoint_from_train": True,
                     "loss_history": list(trainer.loss_history),
                     "torch_executed": True,
                 })
             else:
                 sft_pairs = cb.pack_instruction_pairs(tok, ds_pkg["items"], seq_len=min(64, cfg.max_seq_len))
-                if not sft_pairs:
+                if len(sft_pairs) < 2:
                     self.model_registry.update_status(run_id, ModelPromotionStatus.REJECTED)
                     return {
                         "run_id": run_id,
                         "status": "TRAINING_NOT_EXECUTED",
-                        "reason": "no_valid_sft_pairs",
+                        "reason": "insufficient_sft_pairs_for_disjoint_train_val_split",
                         "active_version_id": self.model_registry.active_version_id,
                     }
-                tm = trainer.train_sft(sft_pairs, steps=steps, batch_size=min(2, len(sft_pairs)), sft_lr=lr)
-                val_m = trainer.evaluate_loss(sft_pairs[:4])
+                val_count = max(1, min(4, len(sft_pairs) // 5))
+                train_sft_split = sft_pairs[:-val_count]
+                val_sft_split = sft_pairs[-val_count:]
+                tm = trainer.train_sft(train_sft_split, steps=steps, batch_size=min(2, len(train_sft_split)), sft_lr=lr)
+                val_m = trainer.evaluate_loss(val_sft_split)
                 cand_ppl = val_m["perplexity"]
                 train_metrics.update({
                     **tm,
                     **val_m,
+                    "val_disjoint_from_train": True,
                     "loss_history": list(trainer.loss_history),
                     "torch_executed": True,
                 })

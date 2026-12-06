@@ -64,10 +64,10 @@ class UniversalModelAdapter:
                 self._load_error = self.spec.unavailable_reason or "MODEL_UNAVAILABLE"
                 return False
             try:
-                from gajahmada_ai.gnnm.inference import GNNMInferenceRuntime
+                from gajahmada_ai.gnnm.inference import BumbleCoreInferenceRuntime
 
                 ckpt = self.spec.checkpoint_dir
-                self._runtime = GNNMInferenceRuntime(checkpoint_dir=ckpt)
+                self._runtime = BumbleCoreInferenceRuntime(checkpoint_dir=ckpt)
                 self.spec.loaded = True
                 self.spec.last_used_ts = time.time()
                 self._load_error = None

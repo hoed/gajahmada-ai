@@ -74,7 +74,8 @@ def compute_checkpoint_checksum(checkpoint_dir: str) -> Tuple[bool, str, Dict[st
     """
     if not checkpoint_dir or not os.path.isdir(checkpoint_dir):
         return False, "", {}
-    mandatory = ("config.json", "tokenizer.json", "model.pt")
+    weight_file = "model.safetensors" if os.path.isfile(os.path.join(checkpoint_dir, "model.safetensors")) else "model.pt"
+    mandatory = ("config.json", "tokenizer.json", weight_file)
     file_hashes: Dict[str, str] = {}
     for fname in mandatory:
         fpath = os.path.join(checkpoint_dir, fname)

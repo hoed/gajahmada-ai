@@ -358,7 +358,18 @@ def execute_training_run(
             val_pairs = StreamingPretrainDataset(va_file, tokenizer, seq_len=seq_len, shuffle_buffer_size=1, seed=seed_val, cycle=False) if (va_file and os.path.isfile(va_file)) else []
 
     # ── 5. Initialize Trainer with Exact Configured LR & Provenance Hashes ──
+    from gajahmada_ai.gnnm.recovery import atomic_write_json
+
     configured_lr = float(tr_cfg.get("lr", 5e-5 if stage == "sft" else 3e-4))
+    steps = steps_override if steps_override is not None else (4 if smoke else int(tr_cfg.get("max_steps", 100)))
+    batch_size = 2 if smoke else int(tr_cfg.get("micro_batch_size", 2))
+    grad_accum = 1 if smoke else int(tr_cfg.get("gradient_accumulation_steps", 16))
+    warmup = 1 if smoke else int(tr_cfg.get("warmup_steps", 500))
+    target_toks = target_tokens_override if target_tokens_override is not None else (
+        None if smoke else tr_cfg.get("target_tokens")
+    )
+    ckpt_every = save_every if save_every is not None else (0 if smoke else int(tr_cfg.get("save_every", 10)))
+
     trainer = GNNMTrainer(
         cfg=cfg,
         tokenizer=tokenizer,
@@ -373,6 +384,8 @@ def execute_training_run(
             "dataset_manifest_sha256": dataset_manifest_sha256,
             "tokenizer_sha256": tokenizer_sha256,
         },
+        stage=stage,
+        smoke_mode=smoke,
     )
 
     initialized_info = None
@@ -385,28 +398,35 @@ def execute_training_run(
         )
 
     resumed_info = None
-    if resume == "auto" and os.path.isfile(os.path.join(out_dir, "model.pt")):
+    has_auto_ckpt = os.path.isfile(os.path.join(out_dir, "model.pt")) or os.path.isdir(os.path.join(out_dir, "_snapshots"))
+    if resume == "auto" and has_auto_ckpt:
         resumed_info = trainer.resume_from_checkpoint(
             out_dir,
             expected_dataset_hash=dataset_manifest_sha256,
             expected_tokenizer_hash=tokenizer_sha256,
+            expected_config_hash=config_sha256,
+            expected_target_tokens=int(target_toks) if target_toks is not None else None,
             allow_resume_mismatch=allow_resume_mismatch,
+            stream_source=train_pairs,
         )
     elif resume not in ("none", "auto") and os.path.isdir(resume):
         resumed_info = trainer.resume_from_checkpoint(
             resume,
             expected_dataset_hash=dataset_manifest_sha256,
             expected_tokenizer_hash=tokenizer_sha256,
+            expected_config_hash=config_sha256,
+            expected_target_tokens=int(target_toks) if target_toks is not None else None,
             allow_resume_mismatch=allow_resume_mismatch,
+            stream_source=train_pairs,
         )
 
     if resumed_info:
         print(
-            f"[BumbleCore] RESUMED checkpoint -> global_step={trainer.global_step}, "
+            f"[BumbleCore] RESUMED checkpoint ({resumed_info.get('recovery_mode')}) -> global_step={trainer.global_step}, "
             f"tokens_consumed={trainer.tokens_consumed:,} ({os.path.abspath(out_dir)})",
             flush=True,
         )
-        if hasattr(train_pairs, "skip_sequences"):
+        if not resumed_info.get("stream_restored") and hasattr(train_pairs, "skip_sequences"):
             train_pairs.skip_sequences = trainer.dataset_cursor
     else:
         print(
@@ -414,23 +434,16 @@ def execute_training_run(
             flush=True,
         )
 
-    steps = steps_override if steps_override is not None else (4 if smoke else int(tr_cfg.get("max_steps", 100)))
-    batch_size = 2 if smoke else int(tr_cfg.get("micro_batch_size", 2))
-    grad_accum = 1 if smoke else int(tr_cfg.get("gradient_accumulation_steps", 16))
-    warmup = 1 if smoke else int(tr_cfg.get("warmup_steps", 500))
-    target_toks = target_tokens_override if target_tokens_override is not None else (
-        None if smoke else tr_cfg.get("target_tokens")
-    )
-
-    ckpt_every = save_every if save_every is not None else (0 if smoke else int(tr_cfg.get("save_every", 10)))
-
     def _flush_checkpoint_and_metadata(current_train_metrics: Dict[str, Any], quick_val: bool = False) -> Dict[str, Any]:
         v_metrics = trainer.evaluate_loss(val_pairs, max_batches=4 if quick_val else 16)
         trainer.model.train()
         os.makedirs(out_dir, exist_ok=True)
-        with open(os.path.join(out_dir, "dataset_manifest.json"), "w", encoding="utf-8") as mf:
-            json.dump(manifest, mf, indent=2)
-        trainer.save_resumable_checkpoint(out_dir, metrics={"train": current_train_metrics, "validation": v_metrics})
+        atomic_write_json(os.path.join(out_dir, "dataset_manifest.json"), manifest)
+        trainer.save_resumable_checkpoint(
+            out_dir,
+            metrics={"train": current_train_metrics, "validation": v_metrics},
+            stream_source=train_pairs,
+        )
         c_sha = sha256_file(os.path.join(out_dir, "model.pt"))
         meta = {
             "release": "bumblecore-2.6",
@@ -467,8 +480,7 @@ def execute_training_run(
                 meta = sign_training_manifest(meta, NodeIdentity(key_path="node_key.pem"))
         except Exception:
             pass
-        with open(os.path.join(out_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
+        atomic_write_json(os.path.join(out_dir, "run_metadata.json"), meta)
         return meta
 
     def _periodic_on_step(entry: Dict[str, Any]) -> None:

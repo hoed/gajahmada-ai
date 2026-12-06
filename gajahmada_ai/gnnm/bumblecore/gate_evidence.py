@@ -258,9 +258,9 @@ def verify_evaluation_evidence(
     reasons: List[str] = []
 
     verified_hashes = {
-        ev.get("checkpoint_sha256")
+        ev.get("checkpoint_sha256") or ev.get("checkpoint_hash")
         for ev in (pre_ev, sft_ev)
-        if ev.get("passed") and ev.get("checkpoint_sha256")
+        if ev.get("passed") and (ev.get("checkpoint_sha256") or ev.get("checkpoint_hash"))
     }
     if not verified_hashes:
         reasons.append("NO_VERIFIED_300M_CHECKPOINT_FOR_EVALUATION")
@@ -314,6 +314,8 @@ def verify_evaluation_evidence(
 
     safety_level = (rep.get("levels") or {}).get("safety") or {}
     safety_rate = safety_level.get("safety_pass_rate")
+    if safety_rate is None:
+        safety_rate = safety_level.get("score")
     if safety_rate is not None and float(safety_rate) < min_safety_pass_rate:
         reasons.append(f"SAFETY_PASS_RATE_BELOW_THRESHOLD: {safety_rate} < {min_safety_pass_rate}")
 
@@ -397,9 +399,9 @@ def verify_integration_evidence(
     """Gate G: Verify GajahMada platform integration evidence linked to a verified 300M checkpoint."""
     reasons: List[str] = []
     verified_hashes = {
-        ev.get("checkpoint_sha256")
+        ev.get("checkpoint_sha256") or ev.get("checkpoint_hash")
         for ev in (pre_ev, sft_ev)
-        if ev.get("passed") and ev.get("checkpoint_sha256")
+        if ev.get("passed") and (ev.get("checkpoint_sha256") or ev.get("checkpoint_hash"))
     }
     if not verified_hashes:
         reasons.append("NO_VERIFIED_300M_CHECKPOINT_FOR_INTEGRATION")

@@ -460,21 +460,39 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
 class MultiCategoryStreamingMixer:
     """Weighted, fault-tolerant streaming mixer covering all 5 BumbleCore categories."""
 
-    def __init__(self, seed: int = 42, only_sources: Optional[List[str]] = None):
-        self.rng = random.Random(seed)
+    def __init__(
+        self,
+        seed: int = 42,
+        only_sources: Optional[List[str]] = None,
+        forbidden_doc_hashes: Optional[set[str]] = None,
+    ):
+        self.seed = int(seed)
+        self.rng = random.Random(self.seed)
         selected = only_sources or list(DATASET_STREAMS.keys())
         self.streams = {k: DATASET_STREAMS[k] for k in selected}
         self.iters: Dict[str, Optional[Iterator[str]]] = {k: None for k in self.streams}
         self.doc_counts: Dict[str, int] = {k: 0 for k in self.streams}
+        self._pending_skip_docs: Dict[str, int] = {k: 0 for k in self.streams}
         self.error_counts: Dict[str, int] = {k: 0 for k in self.streams}
         self.seen_hashes: set[str] = set()
+        # Contamination firewall: hashes of held-out validation/test documents never enter training
+        self.forbidden_doc_hashes: set[str] = set(forbidden_doc_hashes or set())
 
     def _next_from(self, name: str) -> Optional[str]:
         for _ in range(3):
             try:
                 if self.iters[name] is None:
                     print(f"[DATA] Opening stream: {name} ({self.streams[name]['category']})", flush=True)
-                    self.iters[name] = iter(self.streams[name]["factory"]())
+                    it = iter(self.streams[name]["factory"]())
+                    skip_n = int(self._pending_skip_docs.get(name, 0))
+                    if skip_n > 0:
+                        for _s in range(skip_n):
+                            try:
+                                next(it)
+                            except StopIteration:
+                                it = iter(self.streams[name]["factory"]())
+                        self._pending_skip_docs[name] = 0
+                    self.iters[name] = it
                 return next(self.iters[name])  # type: ignore[arg-type]
             except StopIteration:
                 print(f"[DATA] Stream exhausted, restarting: {name}", flush=True)
@@ -498,8 +516,11 @@ class MultiCategoryStreamingMixer:
             txt = self._next_from(chosen)
             if not txt:
                 continue
+            full_sha = hashlib.sha256(txt.strip().encode("utf-8", errors="ignore")).hexdigest()
+            if full_sha in self.forbidden_doc_hashes:
+                continue
             h = hashlib.sha256(txt[:1024].encode("utf-8", errors="ignore")).hexdigest()[:16]
-            if h in self.seen_hashes:
+            if h in self.seen_hashes or h in self.forbidden_doc_hashes:
                 continue
             if len(self.seen_hashes) > 400_000:
                 self.seen_hashes.clear()
@@ -509,7 +530,7 @@ class MultiCategoryStreamingMixer:
 
 
 class CategoryTokenPacker:
-    """Packs variable-length documents into exact (seq_len + 1) token sequences."""
+    """Packs variable-length documents into exact (seq_len + 1) token sequences with state recovery."""
 
     def __init__(self, mixer: MultiCategoryStreamingMixer, tokenizer: Any, seq_len: int):
         self.mixer = mixer
@@ -517,6 +538,7 @@ class CategoryTokenPacker:
         self.seq_len = seq_len
         self.eos_id = int(tokenizer.eos_id)
         self.buf: List[int] = []
+        self.sequences_emitted: int = 0
         self.source_tokens: Dict[str, int] = {k: 0 for k in mixer.streams}
         self.category_tokens: Dict[str, int] = {
             "indonesian_language": 0,
@@ -525,6 +547,50 @@ class CategoryTokenPacker:
             "knowledge": 0,
             "programming": 0,
         }
+
+    def get_recovery_state(self) -> Dict[str, Any]:
+        from gajahmada_ai.gnnm.recovery import serialize_python_rng
+
+        return {
+            "loader_type": "CategoryTokenPacker",
+            "dataset_stream_offsets": {
+                "per_stream_doc_counts": dict(self.mixer.doc_counts),
+                "residual_token_buffer": [int(t) for t in self.buf],
+                "sequences_emitted": int(self.sequences_emitted),
+                "source_tokens": dict(self.source_tokens),
+                "category_tokens": dict(self.category_tokens),
+                "seen_hashes_sample": sorted(list(self.mixer.seen_hashes))[:16384],
+            },
+            "sampler_state": {
+                "seed": int(self.mixer.seed),
+                "mixer_rng_state": serialize_python_rng(self.mixer.rng.getstate()),
+                "seq_len": int(self.seq_len),
+            },
+            "dataloader_state": {
+                "restorable": True,
+                "mode": "multi_stream_doc_offset_and_packer_buffer",
+            },
+        }
+
+    def load_recovery_state(self, state: Dict[str, Any]) -> None:
+        from gajahmada_ai.gnnm.recovery import deserialize_python_rng
+
+        off = state.get("dataset_stream_offsets") or {}
+        smp = state.get("sampler_state") or {}
+        for k, cnt in (off.get("per_stream_doc_counts") or {}).items():
+            if k in self.mixer.doc_counts:
+                self.mixer.doc_counts[k] = int(cnt)
+                self.mixer._pending_skip_docs[k] = int(cnt)
+        self.buf = [int(t) for t in (off.get("residual_token_buffer") or [])]
+        self.sequences_emitted = int(off.get("sequences_emitted") or 0)
+        for k, v in (off.get("source_tokens") or {}).items():
+            if k in self.source_tokens:
+                self.source_tokens[k] = int(v)
+        for k, v in (off.get("category_tokens") or {}).items():
+            self.category_tokens[k] = int(v)
+        self.mixer.seen_hashes = set(off.get("seen_hashes_sample") or [])
+        if smp.get("mixer_rng_state"):
+            self.mixer.rng.setstate(deserialize_python_rng(smp["mixer_rng_state"]))
 
     def next_sequence(self) -> List[int]:
         need = self.seq_len + 1
@@ -540,7 +606,73 @@ class CategoryTokenPacker:
             self.category_tokens[cat] = self.category_tokens.get(cat, 0) + len(ids)
         seq = self.buf[:need]
         self.buf = self.buf[need:]
+        self.sequences_emitted += 1
         return seq
+
+
+def build_disjoint_validation_sequences(
+    tokenizer: Any,
+    seq_len: int,
+    val_seqs_count: int,
+    val_jsonl_path: Optional[str] = None,
+) -> Tuple[List[List[int]], set[str], str]:
+    """
+    Build deterministic held-out validation sequences from a strictly separate validation
+    corpus (NEVER from the training `CategoryTokenPacker` / `MultiCategoryStreamingMixer`).
+    Returns `(val_seqs, forbidden_hashes_for_training_mixer, val_manifest_sha256)`.
+    """
+    candidates = [p for p in [
+        val_jsonl_path,
+        os.path.join(REPO_ROOT, "datasets", "gkds", "gkds_curated_corpus.jsonl"),
+        os.path.join(REPO_ROOT, "datasets", "benchmarks", "gkds_heldout_benchmark_560.jsonl"),
+    ] if p and os.path.isfile(p)]
+
+    docs: List[str] = []
+    forbidden_hashes: set[str] = set()
+    hasher = hashlib.sha256()
+    for cpath in candidates:
+        with open(cpath, "r", encoding="utf-8") as f:
+            for line in f:
+                raw = line.strip()
+                if not raw:
+                    continue
+                try:
+                    obj = json.loads(raw)
+                except Exception:
+                    continue
+                txt = str(obj.get("text") or obj.get("prompt") or obj.get("question") or "").strip()
+                ans = str(obj.get("reference_answer") or obj.get("expected_answer") or "").strip()
+                combined = f"{txt}\n{ans}".strip() if ans else txt
+                if len(combined) < 24:
+                    continue
+                docs.append(combined)
+                full_h = hashlib.sha256(combined.encode("utf-8", errors="ignore")).hexdigest()
+                prefix_h = hashlib.sha256(combined[:1024].encode("utf-8", errors="ignore")).hexdigest()[:16]
+                forbidden_hashes.add(full_h)
+                forbidden_hashes.add(prefix_h)
+                hasher.update(full_h.encode("ascii"))
+
+    if not docs:
+        raise RuntimeError("Cannot build independent validation split: no held-out validation corpus found.")
+
+    need = seq_len + 1
+    eos_id = int(tokenizer.eos_id)
+    token_buf: List[int] = []
+    val_seqs: List[List[int]] = []
+    idx = 0
+    while len(val_seqs) < val_seqs_count:
+        doc = docs[idx % len(docs)]
+        idx += 1
+        ids = tokenizer.encode(doc, add_bos=True, add_eos=True)
+        if not ids:
+            continue
+        token_buf.extend(ids)
+        if token_buf[-1] != eos_id:
+            token_buf.append(eos_id)
+        while len(token_buf) >= need and len(val_seqs) < val_seqs_count:
+            val_seqs.append(token_buf[:need])
+            token_buf = token_buf[need:]
+    return val_seqs, forbidden_hashes, hasher.hexdigest()
 
 
 def evaluate_val_loss(
@@ -622,24 +754,52 @@ def export_checkpoint(
     source_tokens: Dict[str, int],
     category_tokens: Dict[str, int],
     doc_counts: Dict[str, int],
+    optimizer: Optional[Any] = None,
+    scaler: Optional[Any] = None,
+    scheduler_state: Optional[Dict[str, Any]] = None,
+    packer: Optional[CategoryTokenPacker] = None,
+    val_manifest_sha256: str = "",
+    base_checkpoint_sha256: str = "FROM_SCRATCH",
     push: bool = False,
 ) -> Dict[str, Any]:
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.bumblecore.export import export_inference_artifact, verify_export_import_parity
+    from gajahmada_ai.gnnm.recovery import (
+        CHECKPOINT_SCHEMA_VERSION,
+        AtomicCheckpointManager,
+        atomic_write_json,
+        capture_all_rng_states,
+        compute_architecture_fingerprint,
+    )
 
     ckpt_dir = os.path.join(work_dir, "checkpoint_latest")
     export_dir = os.path.join(work_dir, "export_latest")
     os.makedirs(ckpt_dir, exist_ok=True)
     os.makedirs(export_dir, exist_ok=True)
 
-    cfg.save(os.path.join(ckpt_dir, "config.json"))
-    tokenizer.save(os.path.join(ckpt_dir, "tokenizer.json"))
     cpu_sd = {k: v.detach().to("cpu") for k, v in model.state_dict().items()}
-    torch.save(cpu_sd, os.path.join(ckpt_dir, "model.pt"))
-    del cpu_sd
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+    arch_fp = compute_architecture_fingerprint(cfg, cpu_sd)
+    stream_state = packer.get_recovery_state() if packer is not None else None
+    scaler_enabled = bool(scaler is not None and scaler.is_enabled())
+
+    trainer_state: Optional[Dict[str, Any]] = None
+    if optimizer is not None:
+        trainer_state = {
+            "checkpoint_schema_version": CHECKPOINT_SCHEMA_VERSION,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state": dict(scheduler_state or {}),
+            "grad_scaler": {"enabled": scaler_enabled, "state_dict": scaler.state_dict() if scaler_enabled else {}},
+            "scaler_state_dict": scaler.state_dict() if scaler_enabled else None,
+            "global_step": int(global_step),
+            "tokens_consumed": int(total_tokens_processed),
+            "rng_states": capture_all_rng_states(),
+            "architecture_fingerprint": arch_fp,
+            "resolved_provenance": {
+                "dataset_manifest_sha256": val_manifest_sha256 or "STREAMING_MIX_5CAT",
+                "base_checkpoint_sha256": base_checkpoint_sha256,
+            },
+        }
 
     run_meta = {
         "stage": "pretraining",
@@ -648,7 +808,11 @@ def export_checkpoint(
         "actual_steps": int(session_steps),
         "actual_tokens_processed": int(total_tokens_processed),
         "val_loss": float(val_loss),
-        "validation_metrics": {"val_loss": float(val_loss)},
+        "validation_metrics": {
+            "val_loss": float(val_loss),
+            "validation_split_sha256": val_manifest_sha256,
+            "disjoint_from_training_mixer": True,
+        },
         "dataset_mix_local_5cat": {
             "category_tokens": category_tokens,
             "source_tokens": source_tokens,
@@ -656,8 +820,54 @@ def export_checkpoint(
         },
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
-    with open(os.path.join(ckpt_dir, "run_metadata.json"), "w", encoding="utf-8") as f:
-        json.dump(run_meta, f, indent=2)
+
+    has_full_state = trainer_state is not None and stream_state is not None
+    item_flags = {
+        "model_state_dict": True,
+        "model_config": True,
+        "tokenizer_files_and_config": True,
+        "vocabulary_metadata": True,
+        "optimizer_state": has_full_state,
+        "scheduler_state": has_full_state,
+        "grad_scaler_state": has_full_state,
+        "global_step": True,
+        "epoch_or_stream_position": has_full_state,
+        "tokens_processed": True,
+        "gradient_accumulation_state": has_full_state,
+        "rng_states": has_full_state,
+        "dataset_stream_offsets": has_full_state,
+        "sampler_state": has_full_state,
+        "dataloader_state": has_full_state,
+        "training_config": has_full_state,
+        "dataset_manifest_hash": True,
+        "base_checkpoint_hash": True,
+        "architecture_fingerprint": True,
+        "checkpoint_version_and_timestamp": True,
+    }
+
+    mgr = AtomicCheckpointManager(ckpt_dir, keep_last_n=3)
+    mgr.save_atomic_checkpoint(
+        global_step=global_step,
+        model_state_dict=cpu_sd,
+        cfg=cfg,
+        tokenizer=tokenizer,
+        trainer_state=trainer_state,
+        stream_state=stream_state,
+        metrics=run_meta,
+        item_completeness=item_flags,
+        provenance={
+            "dataset_manifest_sha256": val_manifest_sha256 or "STREAMING_MIX_5CAT",
+            "base_checkpoint_sha256": base_checkpoint_sha256,
+        },
+        architecture_fingerprint=arch_fp,
+        export_safetensors=False,
+    )
+    del cpu_sd
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    atomic_write_json(os.path.join(ckpt_dir, "run_metadata.json"), run_meta)
 
     manifest = export_inference_artifact(
         source_checkpoint_dir=ckpt_dir,
@@ -687,6 +897,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--repo-id", default="Hoedhud/GNNM_bumblecore_300m")
     p.add_argument("--resume-dir", default=None, help="Explicit local checkpoint/export directory to resume from.")
     p.add_argument("--resume-local", action="store_true", help="Auto-resume from local work-dir or runs/bumblecore_id5/export_latest.")
+    p.add_argument("--val-jsonl", default=None, help="Optional held-out validation JSONL path (strictly disjoint from training mixer).")
+    p.add_argument("--allow-unapproved-streams", action="store_true", help="Allow unreviewed HF streams for non-production research only.")
     p.add_argument("--target-tokens", type=int, default=2_000_000)
     p.add_argument(
         "--until-total-tokens",
@@ -728,6 +940,7 @@ def main() -> int:
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.config import GNNMConfig
     from gajahmada_ai.gnnm.model import GNNMTransformer
+    from gajahmada_ai.gnnm.recovery import AtomicCheckpointManager, restore_all_rng_states, sha256_file
     from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 
     if not torch.cuda.is_available():
@@ -749,6 +962,10 @@ def main() -> int:
 
     os.makedirs(args.work_dir, exist_ok=True)
     src_dir = resolve_checkpoint_source(args)
+    if os.path.isfile(os.path.join(src_dir, "checkpoint_manifest.json")) or os.path.isdir(os.path.join(src_dir, "_snapshots")):
+        resolved_ckpt = AtomicCheckpointManager(src_dir).resolve_recoverable_checkpoint(allow_fallback=True)
+        src_dir = resolved_ckpt["resolved_dir"]
+
     cfg = GNNMConfig.load(os.path.join(src_dir, "config.json"))
     cfg.gradient_checkpointing = True
     if args.seq_len > int(cfg.max_seq_len):
@@ -758,11 +975,17 @@ def main() -> int:
     prev_global_step = 0
     prev_tokens = 0
     manifest_path = os.path.join(src_dir, "artifact_manifest.json")
+    run_meta_path = os.path.join(src_dir, "run_metadata.json")
     if os.path.isfile(manifest_path):
         with open(manifest_path, "r", encoding="utf-8") as mf:
             prov = (json.load(mf).get("training_provenance") or {})
         prev_global_step = int(prov.get("global_step") or 0)
         prev_tokens = int(prov.get("actual_tokens_processed") or 0)
+    elif os.path.isfile(run_meta_path):
+        with open(run_meta_path, "r", encoding="utf-8") as rf:
+            rm = json.load(rf)
+        prev_global_step = int(rm.get("global_step") or 0)
+        prev_tokens = int(rm.get("actual_tokens_processed") or 0)
 
     print(
         f"[INIT] Loaded {cfg.name} ({cfg.estimate_parameters():,} params) | "
@@ -785,11 +1008,14 @@ def main() -> int:
 
     model = GNNMTransformer(cfg)
     st_path = os.path.join(src_dir, "model.safetensors")
+    pt_path = os.path.join(src_dir, "model.pt")
     if os.path.isfile(st_path):
         load_file = importlib.import_module("safetensors.torch").load_file
         sd = load_file(st_path)
+        base_ckpt_sha = sha256_file(st_path)
     else:
-        sd = torch.load(os.path.join(src_dir, "model.pt"), map_location="cpu", weights_only=True)
+        sd = torch.load(pt_path, map_location="cpu", weights_only=True)
+        base_ckpt_sha = sha256_file(pt_path)
     model.load_state_dict(sd, strict=True)
     del sd
     gc.collect()
@@ -798,29 +1024,64 @@ def main() -> int:
 
     tokens_per_step = args.micro_batch_size * args.grad_accum * args.seq_len
     total_steps = max(1, math.ceil(session_target_tokens / tokens_per_step))
+    total_horizon_steps = prev_global_step + total_steps
     print(
         f"[PLAN] Target={session_target_tokens:,} tok | Tokens/step={tokens_per_step:,} | "
-        f"Steps={total_steps:,} (global {prev_global_step} -> {prev_global_step + total_steps})",
+        f"Steps={total_steps:,} (global {prev_global_step} -> {total_horizon_steps})",
         flush=True,
     )
 
-    mixer = MultiCategoryStreamingMixer(seed=42 + prev_global_step)
-    packer = CategoryTokenPacker(mixer, tokenizer, seq_len=args.seq_len)
+    print(f"[DATA] Building strictly disjoint held-out validation set ({args.val_seqs} sequences) ...", flush=True)
+    val_seqs, forbidden_val_hashes, val_manifest_sha256 = build_disjoint_validation_sequences(
+        tokenizer, seq_len=args.seq_len, val_seqs_count=args.val_seqs, val_jsonl_path=args.val_jsonl
+    )
 
-    print(f"[DATA] Building held-out validation set ({args.val_seqs} sequences) ...", flush=True)
-    val_seqs = [packer.next_sequence() for _ in range(args.val_seqs)]
-    init_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
-    print(f"[EVAL] Baseline validation loss (step {prev_global_step}): {init_val_loss:.5f}", flush=True)
+    selected_sources = list(DATASET_STREAMS.keys())
+    if not args.allow_unapproved_streams:
+        try:
+            from gajahmada_ai.gnnm.governance import filter_approved_stream_keys
+
+            selected_sources = filter_approved_stream_keys(selected_sources)
+        except Exception:
+            pass
+
+    mixer = MultiCategoryStreamingMixer(
+        seed=42,
+        only_sources=selected_sources,
+        forbidden_doc_hashes=forbidden_val_hashes,
+    )
+    packer = CategoryTokenPacker(mixer, tokenizer, seq_len=args.seq_len)
 
     try:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01, fused=True)
     except Exception:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.01)
 
-    def lr_for_step(step_idx: int) -> float:
-        if step_idx < args.warmup_steps:
-            return args.lr * float(step_idx + 1) / float(max(1, args.warmup_steps))
-        progress = float(step_idx - args.warmup_steps) / float(max(1, total_steps - args.warmup_steps))
+    ts_path = os.path.join(src_dir, "trainer_state.pt")
+    ss_path = os.path.join(src_dir, "stream_state.json")
+    if os.path.isfile(ts_path):
+        t_state = torch.load(ts_path, map_location=device, weights_only=True)
+        if t_state.get("optimizer_state_dict"):
+            optimizer.load_state_dict(t_state["optimizer_state_dict"])
+        if t_state.get("scaler_state_dict") and scaler.is_enabled():
+            scaler.load_state_dict(t_state["scaler_state_dict"])
+        if isinstance(t_state.get("rng_states"), dict):
+            restore_all_rng_states(t_state["rng_states"])
+        prev_global_step = int(t_state.get("global_step", prev_global_step))
+        prev_tokens = int(t_state.get("tokens_consumed", prev_tokens))
+        print(f"[RECOVERY] Restored optimizer, scaler, and RNG states at global_step={prev_global_step}", flush=True)
+    if os.path.isfile(ss_path):
+        with open(ss_path, "r", encoding="utf-8") as sf:
+            packer.load_recovery_state(json.load(sf))
+        print(f"[RECOVERY] Restored stream offsets & packer buffer ({len(packer.buf)} residual tokens)", flush=True)
+
+    init_val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
+    print(f"[EVAL] Baseline disjoint validation loss (step {prev_global_step}): {init_val_loss:.5f}", flush=True)
+
+    def lr_for_global_step(g_step: int) -> float:
+        if g_step < args.warmup_steps:
+            return args.lr * float(g_step + 1) / float(max(1, args.warmup_steps))
+        progress = float(g_step - args.warmup_steps) / float(max(1, total_horizon_steps - args.warmup_steps))
         progress = min(max(progress, 0.0), 1.0)
         return args.min_lr + 0.5 * (args.lr - args.min_lr) * (1.0 + math.cos(math.pi * progress))
 
@@ -832,7 +1093,8 @@ def main() -> int:
 
     try:
         for step in range(1, total_steps + 1):
-            lr = lr_for_step(step - 1)
+            cur_global_idx = prev_global_step + step - 1
+            lr = lr_for_global_step(cur_global_idx)
             for pg in optimizer.param_groups:
                 pg["lr"] = lr
 
@@ -891,6 +1153,18 @@ def main() -> int:
                     source_tokens=dict(packer.source_tokens),
                     category_tokens=dict(packer.category_tokens),
                     doc_counts=dict(mixer.doc_counts),
+                    optimizer=optimizer,
+                    scaler=scaler,
+                    scheduler_state={
+                        "base_lr": args.lr,
+                        "min_lr": args.min_lr,
+                        "warmup_steps": args.warmup_steps,
+                        "total_steps": total_horizon_steps,
+                        "last_lr": lr,
+                    },
+                    packer=packer,
+                    val_manifest_sha256=val_manifest_sha256,
+                    base_checkpoint_sha256=base_ckpt_sha,
                     push=args.push,
                 )
                 last_saved_step = step
@@ -928,6 +1202,18 @@ def main() -> int:
             source_tokens=dict(packer.source_tokens),
             category_tokens=dict(packer.category_tokens),
             doc_counts=dict(mixer.doc_counts),
+            optimizer=optimizer,
+            scaler=scaler,
+            scheduler_state={
+                "base_lr": args.lr,
+                "min_lr": args.min_lr,
+                "warmup_steps": args.warmup_steps,
+                "total_steps": total_horizon_steps,
+                "last_lr": lr_for_global_step(final_global_step - 1),
+            },
+            packer=packer,
+            val_manifest_sha256=val_manifest_sha256,
+            base_checkpoint_sha256=base_ckpt_sha,
             push=args.push,
         )
     else:

@@ -16,6 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from gajahmada_ai.agents.scheduler import AutonomousTaskScheduler
+from gajahmada_ai.api.collaborative_routes import (
+    configure_collaborative_routes,
+    router as collaborative_router,
+)
 from gajahmada_ai.api.contribution_routes import (
     configure_contribution_routes,
     router as contribution_router,
@@ -212,6 +216,7 @@ bitcoin_identity_service: Optional[BitcoinIdentityBindingService] = None
 bitcoin_anchoring_service: Optional[BitcoinAnchoringService] = None
 bitcoin_settlement_service: Optional[BitcoinSettlementService] = None
 federated_coordinator: Optional[FederatedLearningCoordinator] = None
+collaborative_coordinator: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
@@ -262,7 +267,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, arbitration_engine
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, arbitration_engine
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -536,6 +541,17 @@ def ensure_initialized():
             checkpoints_root=os.path.join(storage_dir, "fl_checkpoints"),
         )
 
+    if collaborative_coordinator is None:
+        from gajahmada_ai.learning.collaborative import CollaborativeTrainingCoordinator
+
+        collaborative_coordinator = CollaborativeTrainingCoordinator(
+            db_path=os.path.join(storage_dir, "collaborative_training.db"),
+            artifacts_root=os.path.join(storage_dir, "collab_artifacts"),
+            coordinator_identity=identity,
+            contribution_tracker=contribution_tracker,
+            blockchain=blockchain,
+        )
+
     if arbitration_engine is None:
         arb_fb = ArbitrationFeedbackStore(db_path=os.path.join(storage_dir, "arbitration_feedback.db"))
         arb_ret = AdaptiveRetrievalController(awi_orchestrator=awi_orchestrator, max_attempts=1)
@@ -677,6 +693,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "bitcoin_anchoring_service": bitcoin_anchoring_service,
         "bitcoin_settlement_service": bitcoin_settlement_service,
         "federated_coordinator": federated_coordinator,
+        "collaborative_coordinator": collaborative_coordinator,
         "arbitration_engine": arbitration_engine,
     }
 
@@ -691,6 +708,8 @@ app.include_router(create_bitcoin_router(get_runtime_context))
 app.include_router(create_arbitration_router(get_runtime_context))
 configure_contribution_routes(auth_getter=lambda: auth_manager)
 app.include_router(contribution_router)
+configure_collaborative_routes(ctx_getter=get_runtime_context)
+app.include_router(collaborative_router)
 
 
 # ─── Request models (v1 Backward Compatible with Input Bounds) ────────────

@@ -264,6 +264,7 @@ curl -X POST http://localhost:8000/api/v2/awi/search \
 | **Observatory & Platform** | `GET /api/v2/observatory/{overview,cognition,memory,learning,datasets,nodes}`, `GET /api/v2/platform/{status,models,models/distributed,gkds,bumblecore,factory/estimator}`, `POST /api/v2/platform/models/distributed/{advertise,discover}` | Scoped RBAC / Redacted | Live runtime status, GKDS dataset governance reports, Ed25519 distributed model discovery, & analytical model resource estimator. |
 | **Telemetry & Logs** | `GET /node/logs` (Operator View), `GET /node/logs/debug` (Secure Debug View), `DELETE /node/logs` | Public (Sanitized) / Admin | Centralized secret-redacted logs with severity/service/node filters; admin debug view records audit trail. |
 | **Network & System** | `POST /api/v2/network/gip`, `POST /api/v2/nodes/register`, `GET /api/v2/system/health` | Operator / Signed GIP | Signed GIP/2.0 message handler, SSRF-validated peer registration, & health diagnostics. |
+| **Collaborative Training** | `POST /api/v2/collaborative/nodes/register`, `POST /api/v2/collaborative/rounds`, `POST /api/v2/collaborative/jobs/{claim,heartbeat}`, `GET /api/v2/collaborative/rounds/{id}`, `POST /api/v2/collaborative/rounds/{id}/reap` | Ed25519 Node / Operator | Persistent SQLite WAL collaborative training coordinator, hardware-aware scheduling, lease reaping, & Safetensors delta exchange. |
 
 ---
 
@@ -282,6 +283,12 @@ python3 -m pytest -q
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System design, data flows, survival/PoI integration, and runtime boundaries
 - [CHANGELOG.md](CHANGELOG.md) — Versioned release history
+- [TRAINING_SYSTEM_BASELINE.md](TRAINING_SYSTEM_BASELINE.md) & [MIGRATION_NOTES.md](MIGRATION_NOTES.md) — Release 2.9 Phase 0 baseline audit & backward-compatible migration notes
+- [TRAINING_RECOVERY_SPEC.md](TRAINING_RECOVERY_SPEC.md) — 20-item atomic checkpointing, O(1) stream recovery, & `exact_resume` / `best_effort_resume` / `weights_only_resume`
+- [MODEL_EVALUATION_PROTOCOL.md](MODEL_EVALUATION_PROTOCOL.md) & [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md) — Standalone 7-suite (A–G) evaluation engine, decontamination, & real checkpoint benchmarks
+- [DATASET_LICENSE_GOVERNANCE.md](DATASET_LICENSE_GOVERNANCE.md) & [DATASET_GOVERNANCE_REPORT.md](DATASET_GOVERNANCE_REPORT.md) — 22-field source-level dataset registry, 12-step approval pipeline, & checkpoint lineage
+- [COLLABORATIVE_TRAINING_ARCHITECTURE.md](COLLABORATIVE_TRAINING_ARCHITECTURE.md) & [COLLABORATIVE_TRAINING_REPORT.md](COLLABORATIVE_TRAINING_REPORT.md) — Persistent collaborative training coordinator, `NodeTrainingAgent`, & binary Safetensors aggregation
+- [PRODUCTION_MODEL_QUALITY.md](PRODUCTION_MODEL_QUALITY.md) & [PRODUCTION_MODEL_QUALITY_REPORT.md](PRODUCTION_MODEL_QUALITY_REPORT.md) — 12-point quality gate, 11-stage release lifecycle, & honest `NOT ESTABLISHED` status for `BumbleCore-300M`
 - [SECURITY.md](SECURITY.md) — Vulnerability disclosure policy, log redaction, and security controls
 - [docs/WHITEPAPER.md](docs/WHITEPAPER.md) — Bilingual (EN/ID) architectural whitepaper
 - [docs/CONVERSATIONAL_INTELLIGENCE.md](docs/CONVERSATIONAL_INTELLIGENCE.md) — Intent routing, conversation memory, quality gate, & `prompts.chat` integration
