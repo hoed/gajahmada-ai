@@ -313,7 +313,47 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--tokens-processed", type=int, default=3_932_160)
     parser.add_argument("--val-loss", type=float, default=8.79296)
     parser.add_argument("--confirm-upload", action="store_true", help="Commit directly to Hugging Face Hub (requires HF_TOKEN).")
+    parser.add_argument("--watch-seconds", type=int, default=0, help="Poll remote artifact_manifest.json every N seconds and auto-sync when checkpoint or README changes.")
     args = parser.parse_args(argv)
+
+    if args.watch_seconds > 0:
+        import time
+
+        interval = max(30, int(args.watch_seconds))
+        token = _resolve_hf_token()
+        last_sig: Optional[tuple] = None
+        print(f"[WATCH] Watching {args.repo_id} every {interval}s (confirm_upload={args.confirm_upload})...", flush=True)
+        while True:
+            try:
+                remote_man = _fetch_remote_json(args.repo_id, "artifact_manifest.json", token=token)
+                prov = (remote_man or {}).get("training_provenance") or {}
+                files_sha = (remote_man or {}).get("files_sha256") or {}
+                sig = (
+                    prov.get("global_step"),
+                    prov.get("actual_tokens_processed"),
+                    files_sha.get("README.md"),
+                )
+                needs_sync = (last_sig is None) or (sig != last_sig) or ("assets/training_progress.svg" not in files_sha)
+                if needs_sync:
+                    res = sync_model_card(
+                        repo_id=args.repo_id,
+                        staging_dir=args.staging_dir,
+                        export_dir=args.export_dir,
+                        stage=args.stage,
+                        global_step=args.global_step,
+                        actual_steps=args.actual_steps,
+                        tokens_processed=args.tokens_processed,
+                        val_loss=args.val_loss,
+                        confirm_upload=args.confirm_upload,
+                    )
+                    print(json.dumps({"watch_sync": res.get("status"), "step": prov.get("global_step"), "tokens": prov.get("actual_tokens_processed"), "commit_url": res.get("commit_url")}), flush=True)
+                    new_man = _fetch_remote_json(args.repo_id, "artifact_manifest.json", token=token)
+                    new_prov = (new_man or {}).get("training_provenance") or {}
+                    new_files = (new_man or {}).get("files_sha256") or {}
+                    last_sig = (new_prov.get("global_step"), new_prov.get("actual_tokens_processed"), new_files.get("README.md"))
+            except Exception as exc:
+                print(f"[WATCH] Error: {exc}", flush=True)
+            time.sleep(interval)
 
     result = sync_model_card(
         repo_id=args.repo_id,

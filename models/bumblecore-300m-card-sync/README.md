@@ -119,7 +119,7 @@ flowchart TD
 ## Training & Evaluation Status
 
 - **Training Status:** `TRAINED_WITH_PROVENANCE`
-- **Training Provenance:** Status: `TRAINED_WITH_PROVENANCE` | Stage: `pretraining` | Global step: `4,144` (last session steps: `2,100`) | Tokens processed: `137,756,672` / `3,276,800,000` (`4.20%`) | Validation loss: `2.98775`.
+- **Training Provenance:** Status: `TRAINED_WITH_PROVENANCE` | Stage: `pretraining` | Global step: `4,169` (last session steps: `2,125`) | Tokens processed: `138,575,872` / `3,276,800,000` (`4.23%`) | Validation loss: `2.97505`.
 - **Evaluation Status:** No production benchmark results attached yet.
 
 ![Live Training Checkpoint Progress](assets/training_progress.svg)
@@ -127,14 +127,14 @@ flowchart TD
 | Metric | Published value |
 | :--- | :--- |
 | Training stage | `pretraining` |
-| Global step | `4,144` |
-| Last session steps | `2,100` |
-| Tokens processed | `137,756,672` |
+| Global step | `4,169` |
+| Last session steps | `2,125` |
+| Tokens processed | `138,575,872` |
 | Target token budget | `3,276,800,000` |
-| Approximate target-budget progress | `4.20%` |
-| Validation loss | `2.98775` |
-| Checkpoint SHA-256 | `7c3b23ef895512e83ed35d46a287cf974d2b4ee2294521b410d340efbb624270` |
-| Last provenance sync | `2026-12-07T19:22:52.778811+00:00` |
+| Approximate target-budget progress | `4.23%` |
+| Validation loss | `2.97505` |
+| Checkpoint SHA-256 | `57ffa192bf31436fcfd1e01709982a8a8bb38ea6dc51370cbec1ce138f8a26c3` |
+| Last provenance sync | `2026-12-07T19:47:41.736418+00:00` |
 | Production benchmark | Not attached / not established |
 
 **Important:** These values describe the published training provenance, not proof of convergence or production readiness. Validation loss is meaningful only alongside the dataset split, tokenizer, evaluation procedure, and checkpoint identity.
