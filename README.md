@@ -342,7 +342,7 @@ python3 -m pytest -q
 
 ## Our Team
 
-**GNNM Research & Engineering — Team**
+**GajahMada Research & Engineering — Team**
 
 - Hoed
 - Ronald Chandra
