@@ -2713,8 +2713,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const elModalPeer  = document.getElementById('modal-peer');
   const elModalChain = document.getElementById('modal-chain');
 
-  const openModal  = (m) => m && m.classList.add('open');
-  const closeModal = (m) => m && m.classList.remove('open');
+  const openModal = (m) => {
+    const el = typeof m === 'string' ? document.getElementById(m) : m;
+    if (!el) return;
+    el.classList.add('open');
+    el.setAttribute('aria-hidden', 'false');
+  };
+  const closeModal = (m) => {
+    const el = typeof m === 'string' ? document.getElementById(m) : m;
+    if (!el) return;
+    el.classList.remove('open');
+    el.setAttribute('aria-hidden', 'true');
+  };
 
   document.getElementById('btn-open-rag')?.addEventListener('click', () => { openModal(elModalRag); refreshKnowledgeStats(); });
   document.getElementById('btn-inline-rag')?.addEventListener('click', () => { openModal(elModalRag); refreshKnowledgeStats(); });
@@ -2731,7 +2741,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.modal-close').forEach((btn) => {
     btn.addEventListener('click', () => closeModal(document.getElementById(btn.dataset.close)));
   });
-  [elModalRag, elModalPeer, elModalChain, document.getElementById('modal-gip-wallet')].forEach((m) => {
+  [elModalRag, elModalPeer, elModalChain, document.getElementById('modal-gip-wallet'), document.getElementById('modal-btc-hybrid')].forEach((m) => {
     m?.addEventListener('click', (e) => { if (e.target === m) closeModal(m); });
   });
 
@@ -3670,7 +3680,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btn-btc-hybrid')?.addEventListener('click', () => {
-    openModal('modal-btc-hybrid');
+    openModal(document.getElementById('modal-btc-hybrid'));
     refreshBitcoinHybridStatus();
   });
   document.getElementById('btn-btc-refresh')?.addEventListener('click', refreshBitcoinHybridStatus);
