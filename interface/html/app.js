@@ -667,68 +667,282 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  // 2. PANEL 01: 3D SYSTEM ARCHITECTURE GRAPH (WITH CLICK-TO-PROBE CLUSTERS)
+  // 2. PANEL 01: 3D LUMINOUS BRAIN NETWORK (HOME & DASHBOARD, CLICK-TO-PROBE)
   // ═════════════════════════════════════════════════════════════════════════
   const canvasU = document.getElementById('universe-canvas');
   const ctxU = canvasU.getContext('2d');
 
+  // 7 architectural hubs mapped to anatomical brain regions (preserves click & button diagnostics)
   const CLUSTERS = [
-    { name: 'gajahmada_ai.core',       color: '#2dd4bf', cx:  0.00, cy:  0.00, cz:  0.00, sub: ['engine.py', 'AIModelEngine', 'GNNM-BumbleCore', 'MiniLM-L6-v2'] },
-    { name: 'gajahmada_ai.knowledge',  color: '#a78bfa', cx: -0.55, cy: -0.24, cz:  0.35, sub: ['rag.py', 'LocalKnowledge', 'index.faiss', '384d-Vector'] },
-    { name: 'gajahmada_ai.api',        color: '#fb7185', cx:  0.55, cy: -0.20, cz: -0.30, sub: ['server.py', 'POST /ai/chat', 'POST /ai/ingest', 'GET /node/info'] },
-    { name: 'gajahmada_ai.blockchain', color: '#fbbf24', cx:  0.42, cy:  0.34, cz:  0.45, sub: ['chain.py', 'AIBlockchain', 'SHA256-PoW', 'GET /node/chain'] },
-    { name: 'gajahmada_ai.security',   color: '#38bdf8', cx: -0.48, cy:  0.32, cz: -0.40, sub: ['crypto.py', 'NodeIdentity', 'Ed25519-Key', 'node_key.pem'] },
-    { name: 'gajahmada_ai.network',    color: '#f97316', cx:  0.15, cy: -0.45, cz:  0.50, sub: ['p2p.py', 'P2PNetwork', 'POST /node/sync', 'Gossip-Mesh'] },
-    { name: 'gajahmada_ai.cli',        color: '#4ade80', cx: -0.20, cy:  0.42, cz:  0.20, sub: ['cli/main.py', 'config.yaml', 'gajahmada start', 'psutil-metrics'] },
+    { name: 'gajahmada_ai.core',       color: '#38bdf8', cx:  0.02, cy: -0.04, cz:  0.00, sub: ['engine.py', 'AIModelEngine', 'GNNM-BumbleCore', 'MiniLM-L6-v2'] },
+    { name: 'gajahmada_ai.knowledge',  color: '#67e8f9', cx: -0.34, cy: -0.26, cz:  0.20, sub: ['rag.py', 'LocalKnowledge', 'index.faiss', '384d-Vector'] },
+    { name: 'gajahmada_ai.api',        color: '#22d3ee', cx:  0.42, cy: -0.14, cz: -0.18, sub: ['server.py', 'POST /ai/chat', 'POST /ai/ingest', 'GET /node/info'] },
+    { name: 'gajahmada_ai.blockchain', color: '#7dd3fc', cx:  0.34, cy:  0.22, cz:  0.22, sub: ['chain.py', 'AIBlockchain', 'SHA256-PoW', 'GET /node/chain'] },
+    { name: 'gajahmada_ai.security',   color: '#00e5ff', cx: -0.44, cy:  0.14, cz: -0.16, sub: ['crypto.py', 'NodeIdentity', 'Ed25519-Key', 'GDPACS'] },
+    { name: 'gajahmada_ai.network',    color: '#38bdf8', cx:  0.08, cy: -0.38, cz:  0.16, sub: ['p2p.py', 'P2PNetwork', 'POST /node/sync', 'Gossip-Mesh'] },
+    { name: 'gajahmada_ai.cli',        color: '#a5f3fc', cx: -0.26, cy:  0.36, cz:  0.08, sub: ['cli/main.py', 'config.yaml', 'gajahmada start', 'psutil-metrics'] },
   ];
+
+  // Pre-rendered radial glow sprites for 60fps luminous neon bokeh nodes
+  function createGlowSprite(innerColor, midColor, outerColor, size = 48) {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+    const half = size / 2;
+    const grad = g.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, innerColor);
+    grad.addColorStop(0.22, midColor);
+    grad.addColorStop(0.55, outerColor);
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  const spriteCyanGlow = createGlowSprite(
+    'rgba(255, 255, 255, 1.0)',
+    'rgba(165, 243, 252, 0.85)',
+    'rgba(14, 165, 233, 0.28)',
+    48
+  );
+  const spritePulseFlare = createGlowSprite(
+    'rgba(255, 255, 255, 1.0)',
+    'rgba(186, 250, 255, 0.95)',
+    'rgba(0, 229, 255, 0.45)',
+    64
+  );
 
   let graphNodes = [];
   let graphEdges = [];
+  let brainFilaments = []; // Branching electric cortical veins
+  let wingNodes = [];      // Sweeping left/right horizontal neural mesh waves
+  let wingEdges = [];
   let projectedCache = [];
   let activeClusterIdx = 0;
-  let rotY = 0;
-  let rotX = 0.18;
+  let rotY = -0.35;
+  let rotX = 0.08;
+
+  // Deterministic PRNG so brain anatomy looks consistently balanced every load
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function sampleBrainPoint(rng, region) {
+    if (region === 'cerebellum') {
+      // Lower back-right tucked cerebellum lobe
+      const u = rng() * Math.PI * 2;
+      const v = Math.acos(2 * rng() - 1);
+      const r = 0.65 + 0.35 * Math.pow(rng(), 0.4);
+      const x = 0.24 + Math.sin(v) * Math.cos(u) * 0.26 * r;
+      const y = 0.28 + Math.cos(v) * 0.16 * r;
+      const z = Math.sin(v) * Math.sin(u) * 0.28 * r;
+      return { x, y, z, region };
+    }
+    if (region === 'stem') {
+      // Brainstem tapering downward & slightly left-back like the reference silhouette
+      const t = rng();
+      const angle = rng() * Math.PI * 2;
+      const rad = (0.11 - t * 0.065) * (0.55 + 0.45 * rng());
+      const x = -0.14 - t * 0.24 + Math.cos(angle) * rad;
+      const y = 0.26 + t * 0.38;
+      const z = Math.sin(angle) * rad * 0.9;
+      return { x, y, z, region };
+    }
+
+    // Cerebral hemispheres (left & right split by subtle longitudinal fissure)
+    const hemi = rng() < 0.5 ? -1 : 1;
+    const theta = rng() * Math.PI * 2;
+    const phi = Math.acos(2 * rng() - 1);
+    const shell = rng() < 0.78 ? (0.84 + 0.16 * rng()) : (0.35 + 0.50 * rng());
+
+    let ux = Math.sin(phi) * Math.cos(theta);
+    let uy = Math.cos(phi);
+    let uz = Math.sin(phi) * Math.sin(theta);
+
+    // Sculpt anatomical side profile: dome top, rounded frontal (+x), fuller parietal/occipital (-x), temporal bulge
+    let rx = 0.68;
+    let ry = 0.47;
+    let rz = 0.27;
+
+    // Slight arch/dome curvature along X and temporal lobe dip
+    let x = ux * rx * shell;
+    let y = uy * ry * shell - 0.07;
+    // Flatten underside slightly and carve front-bottom & back-bottom contour
+    if (y > 0.16) {
+      y = 0.16 + (y - 0.16) * 0.58;
+    }
+    // Slight forward-top slope (frontal cortex) & occipital roundness
+    y += 0.06 * Math.sin(x * 2.2) - 0.05 * Math.cos(x * 2.8);
+
+    // Hemispheric z-offset with longitudinal fissure gap
+    let z = hemi * (0.04 + Math.abs(uz) * rz * shell);
+
+    // Subtle organic gyri/sulci cortical folds
+    const fold = 1.0 + 0.045 * Math.sin(x * 14 + y * 11) * Math.cos(z * 13);
+    return { x: x * fold, y: y * fold, z: z * fold, region: 'cortex' };
+  }
 
   function initKnowledgeGraph() {
     graphNodes = [];
     graphEdges = [];
+    brainFilaments = [];
+    wingNodes = [];
+    wingEdges = [];
 
+    const rng = mulberry32(2026091);
+
+    // 1. Place the 7 clickable architecture hubs inside the brain
     CLUSTERS.forEach((cl, cIdx) => {
-      const hubIndex = graphNodes.length;
       graphNodes.push({
         x: cl.cx, y: cl.cy, z: cl.cz,
-        color: cl.color, radius: 4.5, isHub: true, clusterIdx: cIdx, label: cl.name,
+        color: cl.color,
+        radius: 3.4,
+        isHub: true,
+        isFlare: true,
+        clusterIdx: cIdx,
+        label: cl.name,
+        pulsePhase: rng() * Math.PI * 2,
+        pulseSpeed: 1.0 + rng() * 0.9,
       });
-
-      const memberIndices = [];
-      for (let i = 0; i < 24; i++) {
-        const spread = 0.28;
-        const idx = graphNodes.length;
-        memberIndices.push(idx);
-        graphNodes.push({
-          x: cl.cx + (Math.random() - 0.5) * spread * 2,
-          y: cl.cy + (Math.random() - 0.5) * spread * 1.4,
-          z: cl.cz + (Math.random() - 0.5) * spread * 2,
-          color: cl.color,
-          radius: i < 4 ? 2.4 : Math.random() * 1.4 + 0.7,
-          isHub: false,
-          clusterIdx: cIdx,
-          label: i < cl.sub.length ? cl.sub[i] : '',
-        });
-
-        graphEdges.push({ a: hubIndex, b: idx, clusterIdx: cIdx, isPrimary: i < 6 });
-        if (i > 0 && Math.random() < 0.65) {
-          graphEdges.push({ a: idx, b: memberIndices[i - 1], clusterIdx: cIdx, isPrimary: false });
-        }
-      }
     });
 
-    for (let i = 0; i < CLUSTERS.length; i++) {
-      const hubA = graphNodes.findIndex((n) => n.isHub && n.clusterIdx === i);
-      const hubB = graphNodes.findIndex((n) => n.isHub && n.clusterIdx === ((i + 1) % CLUSTERS.length));
-      const hubC = graphNodes.findIndex((n) => n.isHub && n.clusterIdx === ((i + 2) % CLUSTERS.length));
-      if (hubA >= 0 && hubB >= 0) graphEdges.push({ a: hubA, b: hubB, clusterIdx: i, isBridge: true });
-      if (hubA >= 0 && hubC >= 0) graphEdges.push({ a: hubA, b: hubC, clusterIdx: i, isBridge: true });
+    // 2. Populate dense 3D brain cortical, cerebellum, and brainstem nodes
+    const TOTAL_CORTEX = 310;
+    const TOTAL_CEREBELLUM = 48;
+    const TOTAL_STEM = 28;
+    const palette = ['#e0f7ff', '#a5f3fc', '#67e8f9', '#38bdf8', '#00e5ff', '#7dd3fc'];
+
+    function addBrainNode(pt, subIdx) {
+      // Assign nearest cluster so cluster focus & diagnostics stay coherent
+      let nearestC = 0;
+      let bestD = 999;
+      for (let c = 0; c < CLUSTERS.length; c++) {
+        const cl = CLUSTERS[c];
+        const d = (pt.x - cl.cx) ** 2 + (pt.y - cl.cy) ** 2 + (pt.z - cl.cz) ** 2;
+        if (d < bestD) { bestD = d; nearestC = c; }
+      }
+      const isFlare = rng() < 0.14;
+      graphNodes.push({
+        x: pt.x, y: pt.y, z: pt.z,
+        color: palette[Math.floor(rng() * palette.length)],
+        radius: isFlare ? (2.1 + rng() * 1.4) : (0.85 + rng() * 1.15),
+        isHub: false,
+        isFlare,
+        region: pt.region,
+        clusterIdx: nearestC,
+        label: '',
+        pulsePhase: rng() * Math.PI * 2,
+        pulseSpeed: 0.9 + rng() * 1.6,
+        subIdx,
+      });
+    }
+
+    for (let i = 0; i < TOTAL_CORTEX; i++) addBrainNode(sampleBrainPoint(rng, 'cortex'), i);
+    for (let i = 0; i < TOTAL_CEREBELLUM; i++) addBrainNode(sampleBrainPoint(rng, 'cerebellum'), i);
+    for (let i = 0; i < TOTAL_STEM; i++) addBrainNode(sampleBrainPoint(rng, 'stem'), i);
+
+    // 3. Connect K-nearest neighbor synaptic mesh edges inside the brain
+    const maxDistSq = 0.21 * 0.21;
+    const edgeSet = new Set();
+    for (let i = 0; i < graphNodes.length; i++) {
+      const a = graphNodes[i];
+      const neighbors = [];
+      for (let j = 0; j < graphNodes.length; j++) {
+        if (i === j) continue;
+        const b = graphNodes[j];
+        const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < maxDistSq) neighbors.push({ j, d2 });
+      }
+      neighbors.sort((p, q) => p.d2 - q.d2);
+      const limit = a.isHub ? 6 : 4;
+      for (let k = 0; k < Math.min(limit, neighbors.length); k++) {
+        const j = neighbors[k].j;
+        const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+        if (edgeSet.has(key)) continue;
+        edgeSet.add(key);
+        graphEdges.push({
+          a: i,
+          b: j,
+          clusterIdx: a.clusterIdx,
+          isPrimary: a.isHub || graphNodes[j].isHub,
+          isBridge: a.clusterIdx !== graphNodes[j].clusterIdx,
+        });
+      }
+    }
+
+    // 4. Build 16 branching electric neural filaments coursing through the brain
+    for (let f = 0; f < 16; f++) {
+      let cur = Math.floor(rng() * graphNodes.length);
+      const path = [cur];
+      const used = new Set([cur]);
+      const steps = 6 + Math.floor(rng() * 7);
+      for (let s = 0; s < steps; s++) {
+        const cn = graphNodes[cur];
+        let bestNext = -1;
+        let bestScore = 999;
+        for (let j = 0; j < graphNodes.length; j++) {
+          if (used.has(j)) continue;
+          const nb = graphNodes[j];
+          const d2 = (cn.x - nb.x) ** 2 + (cn.y - nb.y) ** 2 + (cn.z - nb.z) ** 2;
+          if (d2 > 0.01 && d2 < 0.065) {
+            const score = d2 + rng() * 0.018;
+            if (score < bestScore) { bestScore = score; bestNext = j; }
+          }
+        }
+        if (bestNext < 0) break;
+        path.push(bestNext);
+        used.add(bestNext);
+        cur = bestNext;
+      }
+      if (path.length >= 4) {
+        brainFilaments.push({
+          nodes: path,
+          phase: rng() * Math.PI * 2,
+          speed: 0.55 + rng() * 0.85,
+        });
+      }
+    }
+
+    // 5. Build sweeping horizontal left & right neural wave wings (matching reference image)
+    for (const side of [-1, 1]) {
+      const startIdx = wingNodes.length;
+      const count = 26;
+      for (let i = 0; i < count; i++) {
+        const t = i / (count - 1);
+        const x = side * (0.58 + t * 1.35 + (rng() - 0.5) * 0.14);
+        const y = (rng() - 0.5) * (0.42 + t * 0.52) + Math.sin(t * 4.2 + side) * 0.12;
+        const z = (rng() - 0.5) * 0.55;
+        wingNodes.push({
+          x, y, z, side,
+          radius: rng() < 0.28 ? (2.0 + rng() * 1.4) : (0.9 + rng() * 0.9),
+          isFlare: rng() < 0.34,
+          pulsePhase: rng() * Math.PI * 2,
+          pulseSpeed: 0.7 + rng() * 1.1,
+        });
+      }
+      for (let i = startIdx; i < startIdx + count; i++) {
+        const a = wingNodes[i];
+        const near = [];
+        for (let j = startIdx; j < startIdx + count; j++) {
+          if (i === j) continue;
+          const b = wingNodes[j];
+          const d2 = (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+          if (d2 < 0.42) near.push({ j, d2 });
+        }
+        near.sort((p, q) => p.d2 - q.d2);
+        for (let k = 0; k < Math.min(3, near.length); k++) {
+          wingEdges.push({ a: i, b: near[k].j });
+        }
+      }
     }
   }
 
@@ -752,7 +966,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (elBtnToggleView) {
       elBtnToggleView.textContent = isDashboard ? '🏠 COMMAND HOME' : '📊 DASHBOARD';
       elBtnToggleView.title = isDashboard
-        ? 'Kembali ke Homepage Command Center dengan latar 3D Network'
+        ? 'Kembali ke Homepage Command Center dengan latar 3D Brain Network'
         : 'Buka Full 8-Panel Tactical Cyberdeck Dashboard';
     }
     if (pushUrl && window.history && window.history.pushState) {
@@ -781,10 +995,12 @@ document.addEventListener('DOMContentLoaded', () => {
     applyViewMode((p.startsWith('/dashboard') || p.startsWith('/ui')) ? 'dashboard' : 'home', false);
   });
 
-  // ─── BRAIN THINKING TURBO ANIMATION STATE FOR 3D NETWORK ───
+  // ─── 3D BRAIN ROTATION & COGNITIVE PULSE STATE ───
+  // Idle: slow graceful spin (0.0022 rad/frame)
+  // Processing question: faster active spin (0.022 rad/frame) + vivid node & synaptic pulsing
   let brainThinking = false;
-  let currentRotSpeedY = 0.0036;
-  let thinkingEnergy = 0.0; // 0.0 (calm idle) -> 1.0 (fast cognitive spin)
+  let currentRotSpeedY = 0.0022;
+  let thinkingEnergy = 0.0; // 0.0 (calm slow idle) -> 1.0 (active pulsing + faster spin)
 
   function setBrainThinking(active) {
     brainThinking = Boolean(active);
@@ -796,132 +1012,228 @@ document.addEventListener('DOMContentLoaded', () => {
     const z1 = node.z * cosY + node.x * sinY;
     const y2 = node.y * cosX - z1 * sinX;
     const z2 = z1 * cosX + node.y * sinX;
-    const fov = 2.05;
-    const scale = fov / (fov + z2 + 0.35);
+    const fov = 2.45;
+    const scale = fov / (fov + z2 + 0.55);
     const isHome = document.body.classList.contains('view-home');
-    const spreadX = isHome ? (w < 768 ? 0.82 : 0.88) : 0.42;
-    const spreadY = isHome ? (w < 768 ? 0.60 : 0.78) : 0.42;
+    const unit = isHome
+      ? Math.min(w * 0.44, h * 0.56)
+      : Math.min(w * 0.46, h * 0.58);
     return {
-      sx: w * 0.5 + x1 * w * spreadX * scale,
-      sy: h * (isHome ? 0.50 : 0.46) + y2 * h * spreadY * scale,
+      sx: w * 0.5 + x1 * unit * scale,
+      sy: h * (isHome ? 0.50 : 0.48) + y2 * unit * scale,
       z: z2,
       scale,
     };
   }
 
   let focusPulse = 0;
+  let animTime = 0;
   function renderKnowledgeGraph() {
     const w = canvasU.width;
     const h = canvasU.height;
-    ctxU.clearRect(0, 0, w, h);
+    if (w <= 0 || h <= 0) {
+      requestAnimationFrame(renderKnowledgeGraph);
+      return;
+    }
 
-    // Smooth acceleration when Brain is thinking (idle 0.0036 -> turbo 0.058 rad/frame)
-    const targetSpeedY = brainThinking ? 0.058 : 0.0036;
+    // Smooth speed & energy transitions
+    const targetSpeedY = brainThinking ? 0.022 : 0.0022;
     const targetEnergy = brainThinking ? 1.0 : 0.0;
-    currentRotSpeedY += (targetSpeedY - currentRotSpeedY) * 0.09;
-    thinkingEnergy += (targetEnergy - thinkingEnergy) * 0.08;
+    currentRotSpeedY += (targetSpeedY - currentRotSpeedY) * 0.06;
+    thinkingEnergy += (targetEnergy - thinkingEnergy) * 0.07;
 
     rotY += currentRotSpeedY;
-    focusPulse += 0.06 + thinkingEnergy * 0.26;
-    if (brainThinking && Math.random() < 0.035) {
+    animTime += 0.022 + thinkingEnergy * 0.075;
+    focusPulse += 0.05 + thinkingEnergy * 0.18;
+    if (brainThinking && Math.random() < 0.025) {
       activeClusterIdx = (activeClusterIdx + 1) % CLUSTERS.length;
     }
 
+    // 1. Deep cosmic cyan-navy backdrop + central brain aura
+    ctxU.clearRect(0, 0, w, h);
+    const auraR = Math.min(w, h) * (0.46 + thinkingEnergy * 0.08);
+    const bgGrad = ctxU.createRadialGradient(w * 0.5, h * 0.49, auraR * 0.05, w * 0.5, h * 0.49, auraR * 1.15);
+    bgGrad.addColorStop(0.0, `rgba(14, 165, 233, ${0.20 + thinkingEnergy * 0.16})`);
+    bgGrad.addColorStop(0.45, `rgba(6, 78, 118, ${0.14 + thinkingEnergy * 0.09})`);
+    bgGrad.addColorStop(1.0, 'rgba(1, 6, 12, 0)');
+    ctxU.fillStyle = bgGrad;
+    ctxU.fillRect(0, 0, w, h);
+
     const cosY = Math.cos(rotY);
     const sinY = Math.sin(rotY);
-    const tiltAmp = 0.06 + thinkingEnergy * 0.14;
-    const cosX = Math.cos(rotX + Math.sin(rotY * 0.7) * tiltAmp);
-    const sinX = Math.sin(rotX + Math.sin(rotY * 0.7) * tiltAmp);
+    const tilt = rotX + Math.sin(rotY * 0.6) * (0.05 + thinkingEnergy * 0.05);
+    const cosX = Math.cos(tilt);
+    const sinX = Math.sin(tilt);
 
+    // 2. Sweeping horizontal left/right neural wave wings (subtle slow sway)
+    const wingCosY = Math.cos(Math.sin(animTime * 0.18) * 0.12);
+    const wingSinY = Math.sin(Math.sin(animTime * 0.18) * 0.12);
+    const wingProj = wingNodes.map((n) => {
+      const swayY = n.y + Math.sin(animTime * 0.6 + n.x * 2.5) * 0.022;
+      return project3D({ x: n.x, y: swayY, z: n.z }, w, h, wingCosY, wingSinY, 1, 0);
+    });
+
+    ctxU.save();
+    ctxU.globalCompositeOperation = 'lighter';
+
+    ctxU.lineWidth = 0.75 + thinkingEnergy * 0.35;
+    for (let i = 0; i < wingEdges.length; i++) {
+      const e = wingEdges[i];
+      const pa = wingProj[e.a];
+      const pb = wingProj[e.b];
+      const edgeFade = Math.max(0.04, 1.0 - Math.abs(wingNodes[e.a].x) * 0.45);
+      const alpha = (0.14 + thinkingEnergy * 0.18) * edgeFade;
+      ctxU.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+      ctxU.beginPath();
+      ctxU.moveTo(pa.sx, pa.sy);
+      ctxU.lineTo(pb.sx, pb.sy);
+      ctxU.stroke();
+    }
+
+    for (let i = 0; i < wingNodes.length; i++) {
+      const n = wingNodes[i];
+      const p = wingProj[i];
+      const pulse = 0.5 + 0.5 * Math.sin(animTime * n.pulseSpeed + n.pulsePhase);
+      const fade = Math.max(0.15, 1.0 - Math.abs(n.x) * 0.42);
+      const r = (n.radius * p.scale) * (1.0 + thinkingEnergy * pulse * 0.65);
+      if (n.isFlare || thinkingEnergy > 0.2) {
+        const gs = r * (5.5 + thinkingEnergy * pulse * 4.0);
+        ctxU.globalAlpha = Math.min(1, (0.35 + pulse * 0.35 + thinkingEnergy * 0.3) * fade);
+        ctxU.drawImage(spriteCyanGlow, p.sx - gs * 0.5, p.sy - gs * 0.5, gs, gs);
+      }
+      ctxU.globalAlpha = Math.min(1, (0.55 + pulse * 0.45) * fade);
+      ctxU.fillStyle = '#e0f7ff';
+      ctxU.beginPath();
+      ctxU.arc(p.sx, p.sy, Math.max(0.8, r), 0, Math.PI * 2);
+      ctxU.fill();
+    }
+
+    // 3. Project all 3D brain nodes
     projectedCache = graphNodes.map((n) => project3D(n, w, h, cosY, sinY, cosX, sinX));
 
-    ctxU.lineWidth = 0.6 + thinkingEnergy * 0.75;
+    // 4. Draw fine synaptic cortical mesh edges
+    ctxU.lineWidth = 0.55 + thinkingEnergy * 0.45;
     for (let i = 0; i < graphEdges.length; i++) {
       const e = graphEdges[i];
       const pa = projectedCache[e.a];
       const pb = projectedCache[e.b];
-      const isFocused = e.clusterIdx === activeClusterIdx;
-      if (isFocused && e.isPrimary) continue;
-
-      const depthAlpha = Math.max(0.05, Math.min(0.45, (1 - (pa.z + pb.z) * 0.4) * (0.22 + thinkingEnergy * 0.22)));
-      ctxU.strokeStyle = e.isBridge || thinkingEnergy > 0.35
-        ? `rgba(45, 212, 191, ${Math.min(0.75, depthAlpha * (1.1 + thinkingEnergy * 0.9))})`
-        : isFocused
-          ? `rgba(255, 255, 255, ${depthAlpha * 1.4})`
-          : `rgba(120, 160, 145, ${depthAlpha * 0.75})`;
+      const avgZ = (pa.z + pb.z) * 0.5;
+      const depth = Math.max(0.12, Math.min(1.0, 0.85 - avgZ * 0.55));
+      const wave = 0.5 + 0.5 * Math.sin(animTime * 1.9 + (pa.sx + pa.sy) * 0.015);
+      const alpha = depth * (0.16 + thinkingEnergy * (0.24 + wave * 0.28));
+      ctxU.strokeStyle = e.isPrimary
+        ? `rgba(165, 243, 252, ${Math.min(0.85, alpha * 1.45)})`
+        : `rgba(56, 189, 248, ${Math.min(0.70, alpha)})`;
       ctxU.beginPath();
       ctxU.moveTo(pa.sx, pa.sy);
       ctxU.lineTo(pb.sx, pb.sy);
       ctxU.stroke();
     }
 
-    ctxU.lineWidth = 1.15;
-    for (let i = 0; i < graphEdges.length; i++) {
-      const e = graphEdges[i];
-      if (e.clusterIdx !== activeClusterIdx || !e.isPrimary) continue;
-      const pa = projectedCache[e.a];
-      const pb = projectedCache[e.b];
-      ctxU.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    // 5. Draw bright branching electric cortical filaments + traveling synaptic surges
+    for (let f = 0; f < brainFilaments.length; f++) {
+      const fil = brainFilaments[f];
+      const pts = fil.nodes;
+      const filPulse = 0.5 + 0.5 * Math.sin(animTime * fil.speed * 1.5 + fil.phase);
+      const baseAlpha = 0.24 + filPulse * 0.22 + thinkingEnergy * (0.35 + filPulse * 0.20);
+
+      // Outer electric cyan glow
+      ctxU.lineWidth = 2.0 + thinkingEnergy * 1.6;
+      ctxU.strokeStyle = `rgba(0, 229, 255, ${Math.min(0.75, baseAlpha * 0.55)})`;
       ctxU.beginPath();
-      ctxU.moveTo(pa.sx, pa.sy);
-      ctxU.lineTo(pb.sx, pb.sy);
+      for (let s = 0; s < pts.length; s++) {
+        const p = projectedCache[pts[s]];
+        if (s === 0) ctxU.moveTo(p.sx, p.sy);
+        else ctxU.lineTo(p.sx, p.sy);
+      }
       ctxU.stroke();
+
+      // Inner crisp white-ice core filament
+      ctxU.lineWidth = 0.85 + thinkingEnergy * 0.55;
+      ctxU.strokeStyle = `rgba(235, 252, 255, ${Math.min(0.95, baseAlpha)})`;
+      ctxU.stroke();
+
+      // Traveling synaptic spark packet along the filament (vivid when thinking)
+      if (thinkingEnergy > 0.05 || filPulse > 0.65) {
+        const segFloat = ((animTime * fil.speed * (0.7 + thinkingEnergy * 1.8) + fil.phase) % (pts.length - 1));
+        const segIdx = Math.floor(Math.abs(segFloat)) % (pts.length - 1);
+        const frac = Math.abs(segFloat) - Math.floor(Math.abs(segFloat));
+        const p0 = projectedCache[pts[segIdx]];
+        const p1 = projectedCache[pts[segIdx + 1]];
+        const sx = p0.sx + (p1.sx - p0.sx) * frac;
+        const sy = p0.sy + (p1.sy - p0.sy) * frac;
+        const sparkSize = 14 + thinkingEnergy * 18;
+        ctxU.globalAlpha = Math.min(1, 0.45 + thinkingEnergy * 0.55);
+        ctxU.drawImage(spritePulseFlare, sx - sparkSize * 0.5, sy - sparkSize * 0.5, sparkSize, sparkSize);
+      }
     }
 
+    // 6. Draw all brain neural nodes with individual pulsing glow
     for (let i = 0; i < graphNodes.length; i++) {
       const n = graphNodes[i];
       const p = projectedCache[i];
-      const r = Math.max(0.6, n.radius * p.scale);
-      const isFocusedCluster = n.clusterIdx === activeClusterIdx;
+      const depth = Math.max(0.20, Math.min(1.0, 0.90 - p.z * 0.55));
+      // Individual node pulse: gentle shimmer at idle, vivid glowing pulse on every dot when thinking!
+      const rawWave = 0.5 + 0.5 * Math.sin(animTime * n.pulseSpeed * 1.8 + n.pulsePhase);
+      const pulseBoost = rawWave * rawWave; // sharper luminous peak
+      const nodeGlow = thinkingEnergy * (0.45 + pulseBoost * 0.85);
+      const r = Math.max(0.7, n.radius * p.scale * (1.0 + nodeGlow * 0.55));
 
+      // Draw soft glowing halo for flare nodes, hubs, and EVERY node while processing a question
+      if (n.isFlare || n.isHub || thinkingEnergy > 0.06) {
+        const haloMult = n.isHub ? 7.5 : (n.isFlare ? 6.5 : 5.2);
+        const gs = r * (haloMult + nodeGlow * 3.8);
+        const haloAlpha = n.isFlare || n.isHub
+          ? depth * (0.42 + pulseBoost * 0.35 + thinkingEnergy * 0.35)
+          : depth * thinkingEnergy * (0.30 + pulseBoost * 0.70);
+        ctxU.globalAlpha = Math.min(1, haloAlpha);
+        ctxU.drawImage(
+          (thinkingEnergy > 0.25 && pulseBoost > 0.55) ? spritePulseFlare : spriteCyanGlow,
+          p.sx - gs * 0.5,
+          p.sy - gs * 0.5,
+          gs,
+          gs
+        );
+      }
+
+      // Crisp glowing core dot
+      ctxU.globalAlpha = Math.min(1, depth * (0.58 + pulseBoost * 0.28 + thinkingEnergy * 0.38));
+      ctxU.fillStyle = (thinkingEnergy > 0.2 && pulseBoost > 0.5) || n.isFlare ? '#ffffff' : n.color;
       ctxU.beginPath();
       ctxU.arc(p.sx, p.sy, r, 0, Math.PI * 2);
-      ctxU.fillStyle = isFocusedCluster && n.isHub ? '#ffffff' : n.color;
-      ctxU.globalAlpha = Math.max(0.2, Math.min(1, p.scale * (isFocusedCluster ? 1.15 : 0.75)));
       ctxU.fill();
-      ctxU.globalAlpha = 1;
+    }
 
-      if (n.isHub && isFocusedCluster) {
-        const ringR = r + 7 + Math.sin(focusPulse) * 2;
-        ctxU.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-        ctxU.lineWidth = 1.3;
-        ctxU.beginPath();
-        ctxU.arc(p.sx, p.sy, ringR, 0, Math.PI * 2);
-        ctxU.stroke();
+    ctxU.restore();
 
-        ctxU.strokeStyle = n.color;
-        ctxU.lineWidth = 0.8;
-        ctxU.beginPath();
-        ctxU.arc(p.sx, p.sy, ringR + 5, 0, Math.PI * 2);
-        ctxU.stroke();
+    // 7. Subtle Dashboard cluster reticle on active hub (kept clean & minimal, hidden on Home hero)
+    const isHome = document.body.classList.contains('view-home');
+    if (!isHome) {
+      for (let i = 0; i < CLUSTERS.length; i++) {
+        const n = graphNodes[i];
+        const p = projectedCache[i];
+        if (!n || !p) continue;
+        const isFocused = i === activeClusterIdx;
+        if (isFocused) {
+          const ringR = 10 + Math.sin(focusPulse) * 2.2;
+          ctxU.strokeStyle = 'rgba(165, 243, 252, 0.85)';
+          ctxU.lineWidth = 1.1;
+          ctxU.beginPath();
+          ctxU.arc(p.sx, p.sy, ringR, 0, Math.PI * 2);
+          ctxU.stroke();
 
-        const lbl = n.label;
-        ctxU.font = '700 9.5px "JetBrains Mono"';
-        const tw = ctxU.measureText(lbl).width + 12;
-        const bx = p.sx - tw / 2;
-        const by = p.sy + ringR + 5;
-        ctxU.fillStyle = 'rgba(5, 8, 7, 0.92)';
-        ctxU.fillRect(bx, by, tw, 15);
-        ctxU.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-        ctxU.strokeRect(bx, by, tw, 15);
-        ctxU.fillStyle = '#ffffff';
-        ctxU.fillText(lbl, bx + 6, by + 11);
-      } else if (isFocusedCluster && n.label) {
-        ctxU.font = '500 8px "JetBrains Mono"';
-        const tw = ctxU.measureText(n.label).width + 8;
-        const bx = p.sx + 6;
-        const by = p.sy - 6;
-        ctxU.fillStyle = 'rgba(7, 12, 10, 0.85)';
-        ctxU.fillRect(bx, by, tw, 12);
-        ctxU.strokeStyle = n.color;
-        ctxU.lineWidth = 0.7;
-        ctxU.strokeRect(bx, by, tw, 12);
-        ctxU.fillStyle = '#d1fae5';
-        ctxU.fillText(n.label, bx + 4, by + 9);
-      } else if (n.isHub) {
-        ctxU.font = '500 8px "JetBrains Mono"';
-        ctxU.fillStyle = 'rgba(180, 200, 190, 0.55)';
-        ctxU.fillText(n.label, p.sx + 7, p.sy + 3);
+          const lbl = n.label;
+          ctxU.font = '700 9px "JetBrains Mono"';
+          const tw = ctxU.measureText(lbl).width + 10;
+          const bx = p.sx - tw / 2;
+          const by = p.sy + ringR + 5;
+          ctxU.fillStyle = 'rgba(2, 12, 22, 0.86)';
+          ctxU.fillRect(bx, by, tw, 14);
+          ctxU.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+          ctxU.strokeRect(bx, by, tw, 14);
+          ctxU.fillStyle = '#e0f7ff';
+          ctxU.fillText(lbl, bx + 5, by + 10);
+        }
       }
     }
 
