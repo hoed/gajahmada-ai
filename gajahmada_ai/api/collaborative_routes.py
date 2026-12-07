@@ -37,17 +37,24 @@ def _get_collab(request: Request):
 def _require_admin_or_operator(request: Request):
     ctx = _get_ctx(request)
     auth = ctx.get("auth")
-    if auth is None:
-        raise HTTPException(status_code=503, detail="AuthManager unavailable.")
+    gdpacs = ctx.get("gdpacs_service")
     api_key = request.headers.get("X-API-Key") or ""
     if not api_key:
         auth_hdr = request.headers.get("Authorization") or ""
         if auth_hdr.lower().startswith("bearer "):
             api_key = auth_hdr[7:].strip()
-    role = auth.authenticate_key(api_key) if hasattr(auth, "authenticate_key") else None
-    if role is None or str(getattr(role, "value", role)).upper() not in ("ADMIN", "OPERATOR"):
+    if gdpacs is not None and api_key.startswith(("gm_admin_", "gm_node_")):
+        v = gdpacs.authz.authorize(raw_token=api_key)
+        if v.get("authorized") and (
+            v.get("credential_type") == "ADMIN_API_KEY" or "node:admin" in (v.get("scopes") or [])
+        ):
+            return v
+    if auth is None:
+        raise HTTPException(status_code=503, detail="AuthManager unavailable.")
+    actor = auth.authenticate_request(request, required_capability="learning:propose")
+    if actor is None:
         raise HTTPException(status_code=401, detail="Operator or Admin API key required.")
-    return role
+    return actor
 
 
 class NodeRegisterBody(BaseModel):

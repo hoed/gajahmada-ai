@@ -125,15 +125,43 @@ def create_bitcoin_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRoute
         return str(ident.node_id) if ident is not None else "local-node"
 
     def _require_admin_or_operator(x_api_key: Optional[str]) -> None:
+        import hmac as _hmac
+
         rt = get_runtime()
         auth = rt.get("auth")
         if auth is None:
             raise HTTPException(status_code=503, detail="Auth service unavailable")
-        valid_keys = {
-            k for k in (getattr(auth, "admin_api_key", None), getattr(auth, "operator_api_key", None)) if k
-        }
-        if not x_api_key or x_api_key not in valid_keys:
+        if not x_api_key:
             raise HTTPException(status_code=401, detail="Operator or Admin X-API-Key required")
+
+        # 1. Legacy AuthManager constant-time check (admin / operator roles)
+        tokens_map = getattr(auth, "_tokens", None) or {}
+        for tok, meta in tokens_map.items():
+            role = meta.get("role", "") if isinstance(meta, dict) else ""
+            if role in ("admin", "operator") and _hmac.compare_digest(x_api_key, tok):
+                return
+        for legacy_attr in ("admin_api_key", "operator_api_key"):
+            legacy_val = getattr(auth, legacy_attr, None)
+            if legacy_val and _hmac.compare_digest(x_api_key, str(legacy_val)):
+                return
+
+        # 2. Additive GDPACS credential check (ADMIN_API_KEY / admin scope)
+        gdpacs = rt.get("gdpacs_service")
+        if gdpacs is not None and x_api_key.startswith(("gm_admin_", "gm_service_")):
+            decision = gdpacs.authorize(
+                raw_api_key=x_api_key,
+                required_scope="admin:bitcoin",
+            )
+            if decision.allowed:
+                return
+            decision_any = gdpacs.authorize(
+                raw_api_key=x_api_key,
+                required_scope="admin:pairing",
+            )
+            if decision_any.allowed:
+                return
+
+        raise HTTPException(status_code=401, detail="Operator or Admin X-API-Key required")
 
     @router.get("/status")
     def bitcoin_status():

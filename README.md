@@ -14,7 +14,7 @@
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 
-[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [Security Report 2.8.4](docs/RELEASE_2_8_4_SECURITY_REPORT.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [GDPACS Report](GDPACS_ARCHITECTURE_AND_REPORT.md) · [Security Report 2.8.4](docs/RELEASE_2_8_4_SECURITY_REPORT.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 
@@ -62,7 +62,7 @@ flowchart TD
 2. **Hybrid Retrieval, Scoped Memory & GIP/2.0 Quorum Replication (`gajahmada_ai/knowledge/`, `gajahmada_ai/memory/`):** Separates ingested external documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and SQLite-persisted quorum replication (`distributed_memory.db` over authenticated GIP/2.0 with replay-protected `replication_tx_id`, read-after-write consistency, dynamic revocation checks, and Ed25519 LWW). Enforces fail-closed 9-scope visibility rules and `COLLECTIVE`-scoped Supabase pgvector RPC queries. Unauthenticated chat queries are strictly read-only.
 3. **BumbleCore Native Inference & Dataset Pipeline (`gajahmada_ai/gnnm/`, `gajahmada_ai/inference_server/`, `gajahmada_ai/neural/`):** Implements `GNNMTransformer`, heap-indexed 32K Byte-Level BPE (`tokenizer.py`), standalone authenticated Inference API + non-root Docker container (`Dockerfile.inference`), Vercel remote gateway with DNS/HTTP auto-fallback & auto-reconnect (`gateway_backend.py`), and a 13-module Hugging Face dataset curation/governance stack (`data/huggingface/`). See [docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md).
 4. **Hardened Survival Intelligence & PoI Accounting (`gajahmada_ai/survival/`, `gajahmada_ai/blockchain/`):** Deterministic `SelfMonitor` & `ThreatDetector`, two-phase GIP/2.0 state migration with `X25519` recipient key wrapping + `AES-256-GCM` + `Ed25519` (`<50 MB`), signed `ACK`/`NACK` & partial-failure rollback, encrypted-at-rest `RefugeGuestVault`, dual-side `NodeScout` consent (`allow_refuge`) & `["ID"]` geo enforcement, single-use `HumanApprovalGateway` (`300s` timeout), immediate in-flight kill switch (`hard`/`soft`), persistent concurrency-safe `ContributionTracker` + atomic `CreditLedger` (`INTERNAL_POI_COMPUTE_CREDIT`), and 9 truthful runtime states (`LOCAL_ONLY`..`KILL_SWITCH_ACTIVE`). See [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md).
-5. **Security, Centralized Log Redaction & Peer Messaging (`gajahmada_ai/security/`, `gajahmada_ai/network/`):** Constant-time API key auth, centralized structured log redaction (`logging.py`) scrubbing secrets, URLs, and snapshot keys across Operator & audited Admin Debug views, XSS-safe DOM log rendering, CSPRNG Ed25519 node keys (`0600`), DNS/IPv6/`OSError`-resilient SSRF protection, verified live peer tracking (`mark_verified_contact`), and SQLite WAL replay protection for signed GIP/2.0 messages. See [SECURITY.md](SECURITY.md).
+5. **Security, GDPACS Dynamic Pairing, Log Redaction & Peer Messaging (`gajahmada_ai/security/`, `gajahmada_ai/network/`):** Constant-time API key auth (`AuthManager`), unified **GDPACS Dynamic Pairing & API Credential System** (`security/gdpacs/`, `api/gdpacs_routes.py` — 12-state automatic Ed25519 node pairing, GCID model pairing, CSPRNG 256-bit hashed keys with rotation/revocation, Ed25519-signed offline policy cache, & PQC readiness interfaces), centralized structured log redaction (`logging.py`), XSS-safe DOM rendering, CSPRNG Ed25519 node keys (`0600`), DNS/IPv6/`OSError`-resilient SSRF protection, and SQLite WAL replay protection for signed GIP/2.0 messages. See [SECURITY.md](SECURITY.md) and [GDPACS_ARCHITECTURE_AND_REPORT.md](GDPACS_ARCHITECTURE_AND_REPORT.md).
 
 ---
 
@@ -76,7 +76,7 @@ gajahmada/
 │   ├── bumblecore_300m.yaml             # BumbleCore 300M training config (303.35M params)
 │   └── bumblecore_dataset_mix.yaml      # 5-category HF dataset mix weights
 ├── gajahmada_ai/
-│   ├── api/                             # FastAPI routes (server, v2, observatory, platform, survival, awi, gip-id)
+│   ├── api/                             # FastAPI routes (server, v2, observatory, platform, survival, awi, gip-id, bitcoin, collaborative, gdpacs)
 │   ├── awi/                             # Automatic Web Intelligence (router, search, crawler, security, validator, fusion)
 │   ├── blockchain/                      # AIBlockchain, IntelligenceLedger, PoI ContributionTracker & CreditLedger
 │   ├── cognition/ & reasoning/          # Query pipeline, answer relevance gate, symbolic math/logic, evidence scoring
@@ -95,7 +95,7 @@ gajahmada/
 │   ├── learning/                        # CollaborativeTrainingCoordinator, NodeTrainingAgent, Safetensors aggregation, & local eval gate
 │   ├── memory/ & storage/               # 5-tier SQLite memory, 9-scope RBAC, quorum replicator, & optional Supabase client
 │   ├── network/                         # Signed GIP/2.0 HTTPS messaging, peer trust registry, & SSRF-guarded P2P
-│   ├── security/                        # AuthManager, AccessContext, GIP-ID 1.1 (SIWE/WCv2/EIP-6963), Ed25519, SSRF, & log redaction
+│   ├── security/                        # AuthManager, AccessContext, GDPACS (pairing/credentials/authz/pqc), GIP-ID 1.1, Ed25519, SSRF, & log redaction
 │   └── survival/                        # SelfMonitor, ThreatDetector, StateSerializer, NodeScout, SurvivalAgent, & Kill Switch
 ├── datasets/conversational/             # Curated bilingual ID/EN SFT seed dataset with provenance & license metadata
 ├── deploy/ & Dockerfile.inference       # Fail-closed Cloudflare Tunnel launcher & non-root Docker inference container

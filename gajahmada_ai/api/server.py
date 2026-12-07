@@ -96,6 +96,8 @@ from gajahmada_ai.survival import (
     ThreatDetector,
 )
 from gajahmada_ai.security.audit import SecurityAuditLogger
+from gajahmada_ai.security.gdpacs import GDPACSService
+from gajahmada_ai.api.gdpacs_routes import create_gdpacs_router
 from gajahmada_ai.security.logging import CentralizedSecurityLogger, sanitize_exception, sanitize_text
 from gajahmada_ai.security.auth import AuthManager
 from gajahmada_ai.security.crypto import NodeIdentity
@@ -168,7 +170,19 @@ app.add_middleware(
     allow_origins=_cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Node-Id", "X-Signature", "X-Timestamp"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-API-Key",
+        "X-Node-Id",
+        "X-Signature",
+        "X-Timestamp",
+        "X-GIP-ID-Session",
+        "X-Nonce",
+        "X-Body-Sha256",
+        "X-Auth-Audience",
+        "X-Inference-Key",
+    ],
 )
 
 # ─── Global singletons & live telemetry log buffer ────────────────────────
@@ -220,6 +234,7 @@ collaborative_coordinator: Optional[Any] = None
 bitcoin_bridge: Optional[Any] = None
 unified_training_survival_core: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
+gdpacs_service: Optional[GDPACSService] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -270,7 +285,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -309,6 +324,19 @@ def ensure_initialized():
             identity=identity,
             audit_logger=audit_logger,
             admin_key_file=admin_key_path,
+        )
+
+    if gdpacs_service is None and os.environ.get("GAJAHMADA_GDPACS_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off"):
+        gdpacs_db_path = os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip() or os.path.join(storage_dir, "gdpacs.db")
+        gdpacs_service = GDPACSService(
+            db_path=gdpacs_db_path,
+            authority_identity=identity,
+        )
+        record_log(
+            "security.gdpacs",
+            "OK",
+            f"GDPACS Dynamic Pairing & Credential System mounted (db={os.path.basename(gdpacs_db_path)})",
+            event="gdpacs.initialized",
         )
 
     if rate_limiter is None:
@@ -723,6 +751,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "bitcoin_bridge": bitcoin_bridge,
         "unified_training_survival_core": unified_training_survival_core,
         "arbitration_engine": arbitration_engine,
+        "gdpacs_service": gdpacs_service,
     }
 
 
@@ -734,6 +763,8 @@ app.include_router(create_gip_id_router(get_runtime_context))
 app.include_router(create_awi_router(get_runtime_context))
 app.include_router(create_bitcoin_router(get_runtime_context))
 app.include_router(create_arbitration_router(get_runtime_context))
+app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v2/gdpacs"))
+app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v1"))
 configure_contribution_routes(auth_getter=lambda: auth_manager)
 app.include_router(contribution_router)
 configure_collaborative_routes(ctx_getter=get_runtime_context)

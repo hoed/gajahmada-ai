@@ -1419,6 +1419,7 @@
           <button class="top-action-btn" id="btn-set-api-key" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Masukkan Admin API Key (disimpan di session browser untuk operasi mutasi)">🔑 AUTH</button>
           <button class="top-action-btn" id="btn-gip-wallet" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.12)" title="GIP-ID 1.0: Autentikasi Crypto Wallet (MetaMask SIWE) &amp; Kelola Node">🦊 WALLET</button>
           <button class="top-action-btn" id="btn-btc-hybrid" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Hybrid Bitcoin Intelligence Network: Node, Identity, Anchoring &amp; Settlement">₿ BITCOIN</button>
+          <button class="top-action-btn" id="btn-gdpacs-pairing" style="border-color:#10b981;color:#a7f3d0;background:rgba(16,185,129,0.12)" title="GDPACS: Dynamic Pairing, Node/Model Registry, API Credentials &amp; Audit">🔐 PAIRING &amp; KEYS</button>
         </div>
       </div>
 
@@ -2457,8 +2458,104 @@
     </div>
   </div>
 
+  <!-- ═══ MODAL: GDPACS Dynamic Pairing & API Credential System ═══ -->
+  <div class="modal-overlay" id="modal-gdpacs" style="display:none;position:fixed;inset:0;z-index:9998;background:rgba(2,8,14,0.82);backdrop-filter:blur(6px);align-items:center;justify-content:center;padding:16px">
+    <div class="modal-card" style="width:min(960px,96vw);max-height:90vh;overflow-y:auto;background:#07111a;border:1px solid rgba(16,185,129,0.45);border-radius:12px;padding:18px;color:#e2e8f0;font-family:'JetBrains Mono',monospace;font-size:12px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(16,185,129,0.25);padding-bottom:10px">
+        <div>
+          <div style="font-size:14px;font-weight:700;color:#6ee7b7">🔐 GDPACS — Dynamic Pairing &amp; API Credential System</div>
+          <div style="font-size:11px;color:#94a3b8">Node &amp; Model Enrollment • Identity Binding • Least-Privilege API Keys • Audit Trail</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="tiny-btn" id="btn-gdpacs-refresh">⟳ REFRESH</button>
+          <button type="button" class="tiny-btn" id="btn-gdpacs-close">✕ CLOSE</button>
+        </div>
+      </div>
+
+      <!-- One-time secret reveal banner (cleared on close or dismiss) -->
+      <div id="gdpacs-secret-banner" style="display:none;padding:10px;border:1px solid #f59e0b;border-radius:8px;background:rgba(245,158,11,0.12);color:#fef3c7;gap:8px;flex-direction:column">
+        <div style="font-weight:700">⚠ ONE-TIME SECRET — Simpan sekarang. Tidak akan ditampilkan lagi.</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <code id="gdpacs-secret-value" style="padding:4px 8px;background:#020617;border-radius:4px;word-break:break-all;color:#fcd34d"></code>
+          <button type="button" class="tiny-btn" id="btn-gdpacs-copy-secret">📋 COPY</button>
+          <button type="button" class="tiny-btn" id="btn-gdpacs-dismiss-secret">HIDE</button>
+        </div>
+      </div>
+
+      <!-- Summary cards -->
+      <div id="gdpacs-summary-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
+        <div style="padding:8px;border:1px solid rgba(16,185,129,0.25);border-radius:6px;background:rgba(4,12,16,0.55)">
+          <div style="color:#94a3b8;font-size:10px">ACTIVE NODES</div>
+          <div id="gdpacs-stat-nodes" style="font-size:16px;font-weight:700;color:#6ee7b7">0</div>
+        </div>
+        <div style="padding:8px;border:1px solid rgba(56,189,248,0.25);border-radius:6px;background:rgba(4,12,16,0.55)">
+          <div style="color:#94a3b8;font-size:10px">PAIRED MODELS</div>
+          <div id="gdpacs-stat-models" style="font-size:16px;font-weight:700;color:#7dd3fc">0</div>
+        </div>
+        <div style="padding:8px;border:1px solid rgba(245,158,11,0.25);border-radius:6px;background:rgba(4,12,16,0.55)">
+          <div style="color:#94a3b8;font-size:10px">ACTIVE CREDENTIALS</div>
+          <div id="gdpacs-stat-creds" style="font-size:16px;font-weight:700;color:#fcd34d">0</div>
+        </div>
+        <div style="padding:8px;border:1px solid rgba(192,132,252,0.25);border-radius:6px;background:rgba(4,12,16,0.55)">
+          <div style="color:#94a3b8;font-size:10px">PENDING REQUESTS</div>
+          <div id="gdpacs-stat-pending" style="font-size:16px;font-weight:700;color:#e9d5ff">0</div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:8px">
+        <button type="button" class="tiny-btn teal-btn gdpacs-tab" data-tab="overview">PAIRING &amp; APPROVALS</button>
+        <button type="button" class="tiny-btn gdpacs-tab" data-tab="nodes">NODES &amp; MODELS</button>
+        <button type="button" class="tiny-btn gdpacs-tab" data-tab="credentials">API CREDENTIALS</button>
+        <button type="button" class="tiny-btn gdpacs-tab" data-tab="audit">AUDIT LOG</button>
+      </div>
+
+      <div id="gdpacs-status-msg" style="font-size:11px;color:#94a3b8;min-height:16px"></div>
+
+      <!-- Tab: Overview & Pairing -->
+      <div class="gdpacs-panel" id="gdpacs-panel-overview" style="display:flex;flex-direction:column;gap:10px">
+        <div style="padding:10px;border:1px solid rgba(16,185,129,0.25);border-radius:8px;background:rgba(4,12,16,0.55);display:flex;flex-direction:column;gap:8px">
+          <div style="font-weight:700;color:#6ee7b7">Generate Single-Use Node Pairing Code</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="gdpacs-code-role" style="padding:5px 8px;background:#071117;border:1px solid rgba(16,185,129,0.35);border-radius:5px;color:#fff;font-size:11px">
+              <option value="worker">worker</option>
+              <option value="inference">inference</option>
+              <option value="validator">validator</option>
+              <option value="observer">observer</option>
+            </select>
+            <input type="number" id="gdpacs-code-ttl" value="300" min="30" max="1800" style="width:90px;padding:5px 8px;background:#071117;border:1px solid rgba(16,185,129,0.35);border-radius:5px;color:#fff;font-size:11px" title="TTL (detik)" />
+            <button type="button" class="tiny-btn teal-btn" id="btn-gdpacs-gen-code">+ GENERATE CODE</button>
+          </div>
+          <div id="gdpacs-generated-code" style="font-size:11px;color:#fcd34d"></div>
+        </div>
+        <div style="font-weight:700;color:#e2e8f0">Pending Pairing Requests</div>
+        <div id="gdpacs-pending-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto"></div>
+      </div>
+
+      <!-- Tab: Nodes & Models -->
+      <div class="gdpacs-panel" id="gdpacs-panel-nodes" style="display:none;flex-direction:column;gap:10px">
+        <div style="font-weight:700;color:#6ee7b7">Registered Nodes</div>
+        <div id="gdpacs-nodes-list" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto"></div>
+        <div style="font-weight:700;color:#7dd3fc">Paired Models (GCID)</div>
+        <div id="gdpacs-models-list" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto"></div>
+      </div>
+
+      <!-- Tab: API Credentials -->
+      <div class="gdpacs-panel" id="gdpacs-panel-credentials" style="display:none;flex-direction:column;gap:10px">
+        <div style="font-size:11px;color:#94a3b8">Hanya metadata &amp; prefix kredensial yang ditampilkan. Secret mentah tidak pernah disimpan atau dikirim ulang.</div>
+        <div id="gdpacs-creds-list" style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto"></div>
+      </div>
+
+      <!-- Tab: Audit Log -->
+      <div class="gdpacs-panel" id="gdpacs-panel-audit" style="display:none;flex-direction:column;gap:8px">
+        <div id="gdpacs-audit-list" style="display:flex;flex-direction:column;gap:4px;max-height:340px;overflow-y:auto"></div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="/ui/analytics.js?v=22.0"></script>
   <script src="/ui/app.js?v=22.0"></script>
+  <script src="/ui/gdpacs.js?v=1.0"></script>
 </body>
 
 </html>

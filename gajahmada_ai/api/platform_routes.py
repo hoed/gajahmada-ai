@@ -60,6 +60,7 @@ def create_platform_router(get_runtime: Callable[[], Dict[str, Any]], repo_root:
             model_router=getattr(engine, "router", None) if engine else None,
             provider_registry=_build_providers(rt),
             scheduler=rt.get("scheduler"),
+            gdpacs_service=rt.get("gdpacs_service"),
         )
 
     @router.get("/status")

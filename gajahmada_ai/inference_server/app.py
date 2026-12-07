@@ -71,6 +71,7 @@ class InferenceServiceConfig:
     max_timeout_sec: float = 120.0
     max_concurrent_requests: int = 4
     auto_load_on_startup: bool = True
+    gdpacs_db_path: Optional[str] = None
 
     @classmethod
     def from_env(cls) -> "InferenceServiceConfig":
@@ -93,6 +94,7 @@ class InferenceServiceConfig:
             default_timeout_sec=float(os.environ.get("GAJAHMADA_INFERENCE_TIMEOUT_SEC", "30.0")),
             max_timeout_sec=float(os.environ.get("GAJAHMADA_INFERENCE_MAX_TIMEOUT_SEC", "120.0")),
             max_concurrent_requests=max(1, int(os.environ.get("GAJAHMADA_INFERENCE_MAX_CONCURRENT", "4"))),
+            gdpacs_db_path=os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip() or None,
         )
 
 
@@ -103,6 +105,7 @@ class InferenceServiceState:
         self,
         config: InferenceServiceConfig,
         runtime: Optional[BumbleCoreInferenceRuntime] = None,
+        gdpacs_service: Optional[Any] = None,
     ):
         self.cfg = config
         self.started_at = time.time()
@@ -110,6 +113,14 @@ class InferenceServiceState:
         self.extra_runtimes: Dict[str, BumbleCoreInferenceRuntime] = {}
         self.load_status: str = "LOADED" if (runtime and runtime.is_loaded) else "NOT_LOADED"
         self.load_error: Optional[str] = None
+        self.gdpacs_service = gdpacs_service
+        if self.gdpacs_service is None and config.gdpacs_db_path:
+            try:
+                from gajahmada_ai.security.gdpacs import GDPACSService
+
+                self.gdpacs_service = GDPACSService(db_path=config.gdpacs_db_path)
+            except Exception:
+                self.gdpacs_service = None
         self.rate_limiter = SlidingWindowRateLimiter(
             max_requests=config.rate_limit_per_minute,
             window_seconds=60.0,
@@ -368,9 +379,10 @@ def _extract_bearer_or_header_key(request: Request) -> str:
 def create_inference_app(
     config: Optional[InferenceServiceConfig] = None,
     runtime: Optional[BumbleCoreInferenceRuntime] = None,
+    gdpacs_service: Optional[Any] = None,
 ) -> FastAPI:
     cfg = config or InferenceServiceConfig.from_env()
-    state = InferenceServiceState(config=cfg, runtime=runtime)
+    state = InferenceServiceState(config=cfg, runtime=runtime, gdpacs_service=gdpacs_service)
 
     app = FastAPI(
         title="GajahMada BumbleCore Native Inference API",
@@ -404,13 +416,26 @@ def create_inference_app(
             details=safe_errors,
         )
 
-    def _authenticate_and_rate_limit(request: Request) -> Optional[JSONResponse]:
+    def _authenticate_and_rate_limit(request: Request, target_model_id: Optional[str] = None) -> Optional[JSONResponse]:
         req_id = getattr(request.state, "request_id", f"inf-{uuid.uuid4().hex[:12]}")
         client_ip = resolve_client_ip(request)
 
-        # 1. Fail-closed server key configuration check
+        # 0. Never allow API keys in query strings (GDPACS security control)
+        for forbidden_q in ("api_key", "key", "token", "secret", "inference_key"):
+            if forbidden_q in request.query_params:
+                state.record_privacy_safe_log(req_id, request.url.path, client_ip, 400, 0.0, error_code="QUERY_PARAM_SECRET_FORBIDDEN")
+                return _error_json(
+                    status_code=400,
+                    code="QUERY_PARAM_SECRET_FORBIDDEN",
+                    message="API credentials must be passed via headers, never URL query parameters.",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
+
+        # 1. Fail-closed server key configuration check (unless GDPACS is attached)
         expected_key = state.cfg.api_key
-        if not expected_key or len(expected_key) < 16:
+        has_legacy_key = bool(expected_key and len(expected_key) >= 16)
+        if not has_legacy_key and state.gdpacs_service is None:
             state.record_privacy_safe_log(req_id, request.url.path, client_ip, 503, 0.0, error_code="SERVER_KEY_UNCONFIGURED")
             return _error_json(
                 status_code=503,
@@ -420,7 +445,7 @@ def create_inference_app(
                 node_id=cfg.node_id,
             )
 
-        # 2. Constant-time API key check
+        # 2. Extract header key
         provided_key = _extract_bearer_or_header_key(request)
         if not provided_key:
             state.record_privacy_safe_log(req_id, request.url.path, client_ip, 401, 0.0, error_code="MISSING_API_KEY")
@@ -431,15 +456,41 @@ def create_inference_app(
                 request_id=req_id,
                 node_id=cfg.node_id,
             )
-        if not hmac.compare_digest(provided_key, expected_key):
-            state.record_privacy_safe_log(req_id, request.url.path, client_ip, 403, 0.0, error_code="INVALID_API_KEY")
-            return _error_json(
-                status_code=403,
-                code="INVALID_API_KEY",
-                message="Invalid inference API key.",
-                request_id=req_id,
-                node_id=cfg.node_id,
+
+        # 2a. Additive GDPACS MODEL_API_KEY / SERVICE_API_KEY / NODE_API_KEY validation
+        authenticated = False
+        if state.gdpacs_service is not None and provided_key.startswith(("gm_model_", "gm_service_", "gm_node_", "gm_deploy_")):
+            model_id_check = target_model_id or request.headers.get("x-model-id", "").strip() or (
+                state.runtime.cfg.name if (state.runtime and state.runtime.is_loaded) else None
             )
+            decision = state.gdpacs_service.authorize(
+                raw_api_key=provided_key,
+                required_scope="model:inference",
+                model_id=model_id_check if provided_key.startswith("gm_model_") else None,
+            )
+            if decision.allowed:
+                authenticated = True
+            else:
+                state.record_privacy_safe_log(req_id, request.url.path, client_ip, 403, 0.0, error_code="GDPACS_AUTH_DENIED")
+                return _error_json(
+                    status_code=403,
+                    code="GDPACS_AUTH_DENIED",
+                    message=f"GDPACS authorization denied: {decision.reason}",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
+
+        # 2b. Constant-time legacy inference key fallback
+        if not authenticated:
+            if not has_legacy_key or not hmac.compare_digest(provided_key, expected_key):
+                state.record_privacy_safe_log(req_id, request.url.path, client_ip, 403, 0.0, error_code="INVALID_API_KEY")
+                return _error_json(
+                    status_code=403,
+                    code="INVALID_API_KEY",
+                    message="Invalid inference API key.",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
 
         # 3. Per-IP sliding-window rate limit
         allowed, _rem = state.rate_limiter.check(f"infer:{client_ip}")

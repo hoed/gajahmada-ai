@@ -88,8 +88,12 @@ SENSITIVE_ENV_VARS = frozenset({
     "HF_TOKEN",
     "HUGGING_FACE_HUB_TOKEN",
     "GAJAHMADA_INFERENCE_KEY",
+    "GAJAHMADA_INFERENCE_KEY_300M",
+    "GAJAHMADA_ADMIN_KEY",
+    "GAJAHMADA_OPERATOR_KEY",
     "GAJAHMADA_ADMIN_API_KEY",
     "GAJAHMADA_OPERATOR_API_KEY",
+    "GAJAHMADA_GDPACS_HASH_PEPPER",
     "GAJAHMADA_JWT_SECRET",
     "GAJAHMADA_NODE_PRIVATE_KEY",
     "GAJAHMADA_NODE_SEED",
@@ -184,7 +188,7 @@ _ENV_ASSIGN_RE = re.compile(
 )
 
 _HEADER_SECRET_RE = re.compile(
-    r"(?i)\b(authorization|x-api-key|x-inference-key|apikey|cookie|set-cookie)\s*:\s*(?:(?:Bearer|Basic|Token)\s+)?[^\s,;'\r\n\"]+"
+    r"(?i)\b(authorization|x-api-key|x-inference-key|x-gip-id-session|apikey|cookie|set-cookie)\s*:\s*(?:(?:Bearer|Basic|Token)\s+)?[^\s,;'\r\n\"]+"
 )
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*")
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")
@@ -192,6 +196,7 @@ _KNOWN_TOKEN_RE = re.compile(
     r"\b(?:hf_[A-Za-z0-9]{12,}|ghp_[A-Za-z0-9]{16,}|gho_[A-Za-z0-9]{16,}|"
     r"sk-[A-Za-z0-9_\-]{12,}|sb_secret_[A-Za-z0-9_\-]{8,}|sb_publishable_[A-Za-z0-9_\-]{8,}|"
     r"sbp_[A-Za-z0-9]{16,}|gm-admin-[A-Za-z0-9_\-]{8,}|gm-op-[A-Za-z0-9_\-]{8,}|"
+    r"gm_(?:node|model|service|admin|deploy)_[A-Za-z0-9_\-.]{12,}|gip1-[A-Za-z0-9_\-]{12,}|"
     r"gm-gajahmada-inference-secret-2024|"
     r"__cookie__:[0-9a-fA-F]{16,}|(?:xprv|tprv|yprv|zprv)[1-9A-HJ-NP-Za-km-z]{20,})\b"
 )

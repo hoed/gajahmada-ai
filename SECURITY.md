@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes are maintained on the latest `2.8.x` release line on `main`.
+Security fixes are maintained on the latest `2.9.x` release line on `main`.
 
 | Version | Supported |
 | :--- | :---: |
-| `2.8.x` | Yes |
-| `< 2.8` | No |
+| `2.9.x` | Yes |
+| `< 2.9` | No |
 
 ## Reporting a Vulnerability
 
@@ -24,7 +24,7 @@ Reports are triaged within 72 hours. Fixes are verified with regression tests pr
 
 ## Security Architecture Summary
 
-- **Authentication & RBAC (`gajahmada_ai/security/auth.py`):** Constant-time API key verification (`hmac.compare_digest`), 256-bit CSPRNG key generation (`0600` local file permissions), and capability-scoped roles (`admin`, `operator`, `peer`, `reader`).
+- **Authentication, RBAC & GDPACS Dynamic Pairing (`gajahmada_ai/security/auth.py`, `security/gdpacs/`, `api/gdpacs_routes.py`):** Constant-time API key verification (`hmac.compare_digest`), 256-bit CSPRNG key generation (`0600` local file permissions), and capability-scoped roles (`admin`, `operator`, `peer`, `reader`), unified with **GDPACS** (`v2.9.1`): 12-state automatic Ed25519 node pairing (single-use pairing code + challenge-response + anti-escalation), GCID model pairing (`model:inference` vs `model:checkpoint:export` isolation), domain-separated hashed dynamic API keys (`gm_node_`/`gm_model_`/`gm_service_`/`gm_admin_`/`gm_deploy_`) shown once on issuance with rotation grace windows and instant revocation, query-parameter credential rejection (`HTTP 400`), anti-brute-force rate limiting (`HTTP 429`), Ed25519-signed offline policy caching (`DistributedAuthPolicyCache`), and PQC readiness interfaces (`ML-DSA`/`ML-KEM` with downgrade-attack protection, explicitly reporting `quantum_safe_claim: false`).
 - **Cryptographic Identity & GIP-ID 1.1 (`gajahmada_ai/security/crypto.py`, `eip_crypto.py`, `gip_id.py`, `api/gip_id_routes.py`):** Ed25519 (RFC 8032) node keys generated via OS CSPRNG, dual-signed key rotation certificates, and peer revocation lists; paired with off-chain Universal Wallet Connectivity (MetaMask / EVM SIWE EIP-4361, `personal_sign`, EIP-712, ERC-1271, WalletConnect v2, EIP-6963 browser discovery, mobile deep-link handoff, and backend session verification) implemented in pure-Python Keccak-256 + `secp256k1` (zero seed phrases, zero gas fees, zero extra dependencies), one-time anti-replay nonces, least-privilege roles (`NETWORK_ADMIN` blocked from self-assignment), multi-sig critical operations, and owner-approved model provisioning.
 - **Hybrid Bitcoin Identity, BIP-322 & Persistent Federated Learning Hardening (Release 2.8.4, `gajahmada_ai/bitcoin/`, `gajahmada_ai/learning/federated.py`):** Two-layer node ownership (Layer-A Ed25519 signature + explicit `rebind=True` guard; Layer-B production pure-Python BIP-322 Simple verification for `P2WPKH` ECDSA and `P2TR` BIP-340 Schnorr with `P2WSH`/`P2SH` fail-closed), atomic SQLite WAL nonce lifecycle (`CREATED -> PROCESSING -> CONSUMED | FAILED | EXPIRED`), Bitcoin RPC secret/cookie/xprv redaction and CI scanning, plus persistent SQLite WAL Federated Learning with participant quarantine, real checkpoint delta/rollback SHA-256 verification, and Ed25519-signed operator approvals.
 - **Universal Unified Answer Arbitration Engine (`gajahmada_ai/arbitration/`, `api/arbitration_routes.py`):** Central non-bypassable final answer authority enforcing prompt-injection isolation on retrieved web/RAG evidence, independent claim verification, sensitive-data redaction, and admin-approved quarantine (`arbitration_feedback.db`) before any feedback enters training datasets.
