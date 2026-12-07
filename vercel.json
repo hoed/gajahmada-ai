@@ -1,39 +1,104 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 10,
-      "excludeFiles": "{models/**,datasets/**,tests/**,notebooks/**,.venv*/**,knowledge_store/**}"
-    }
-  },
-  "headers": [
+  "version": 2,
+  "builds": [
     {
-      "source": "/sitemap.xml",
-      "headers": [
-        { "key": "Content-Type", "value": "application/xml; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=3600" },
-        { "key": "X-Robots-Tag", "value": "all" }
-      ]
+      "src": "interface/html/sitemap.xml",
+      "use": "@vercel/static"
     },
     {
-      "source": "/robots.txt",
-      "headers": [
-        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
-        { "key": "Cache-Control", "value": "public, max-age=3600" }
-      ]
+      "src": "interface/html/robots.txt",
+      "use": "@vercel/static"
     },
     {
-      "source": "/google911ef45bbcb1db67(.*)\\.html",
-      "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=3600" },
-        { "key": "X-Robots-Tag", "value": "all" }
-      ]
+      "src": "main.py",
+      "use": "@vercel/python",
+      "config": {
+        "maxLambdaSize": "50mb",
+        "includeFiles": [
+          "interface/html/**",
+          "google911ef45bbcb1db67.html",
+          "google911ef45bbcb1db67-1.html",
+          "config.yaml",
+          "configs/bumblecore_300m.yaml",
+          "configs/bumblecore_dataset_mix.yaml",
+          "gajahmada_ai/**"
+        ]
+      }
     }
   ],
-  "rewrites": [
+  "routes": [
     {
-      "source": "/(.*)",
-      "destination": "/api/index"
+      "src": "/_vercel/(.*)",
+      "dest": "/_vercel/$1"
+    },
+    {
+      "src": "/sitemap.xml",
+      "headers": {
+        "Content-Type": "application/xml; charset=utf-8",
+        "Cache-Control": "public, max-age=3600",
+        "X-Robots-Tag": "all"
+      },
+      "dest": "/interface/html/sitemap.xml"
+    },
+    {
+      "src": "/robots.txt",
+      "headers": {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "public, max-age=3600"
+      },
+      "dest": "/interface/html/robots.txt"
+    },
+    {
+      "src": "/google911ef45bbcb1db67.html",
+      "headers": {
+        "Cache-Control": "public, max-age=3600",
+        "X-Robots-Tag": "all"
+      },
+      "dest": "main.py"
+    },
+    {
+      "src": "/google911ef45bbcb1db67-1.html",
+      "headers": {
+        "Cache-Control": "public, max-age=3600",
+        "X-Robots-Tag": "all"
+      },
+      "dest": "main.py"
+    },
+    {
+      "src": "/manifest.json",
+      "dest": "main.py"
+    },
+    {
+      "src": "/health",
+      "dest": "main.py"
+    },
+    {
+      "src": "/node/(.*)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/ai/(.*)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/knowledge/(.*)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/security/(.*)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/ui/(.*)",
+      "dest": "main.py"
+    },
+    {
+      "src": "/ui",
+      "dest": "main.py"
+    },
+    {
+      "src": "/((?!_vercel).*)",
+      "dest": "main.py"
     }
   ],
   "env": {

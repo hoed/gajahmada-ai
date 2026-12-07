@@ -114,5 +114,6 @@ def test_vercel_api_index_entrypoint_and_json():
 
     assert vercel_app is not None
     vjson = json.loads(Path("vercel.json").read_text(encoding="utf-8"))
-    assert "builds" not in vjson
-    assert "api/index.py" in vjson["functions"]
+    py_builds = [b for b in vjson.get("builds", []) if b.get("use") == "@vercel/python"]
+    assert len(py_builds) == 1
+    assert "configs/bumblecore_300m.yaml" in py_builds[0]["config"]["includeFiles"]
