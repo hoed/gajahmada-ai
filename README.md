@@ -340,6 +340,14 @@ python3 -m pytest -q
 - [docs/VERCEL_DEPLOYMENT_GUIDE.md](docs/VERCEL_DEPLOYMENT_GUIDE.md) — Serverless control-plane deployment & remote inference gateway guide
 - [docs/BITCOIN_INTEGRATION.md](docs/BITCOIN_INTEGRATION.md), [docs/HYBRID_NODE_ARCHITECTURE.md](docs/HYBRID_NODE_ARCHITECTURE.md), & [docs/DEPLOYMENT_PROFILES.md](docs/DEPLOYMENT_PROFILES.md) — Optional Hybrid Bitcoin Core connector, non-custodial identity binding, `OP_RETURN` anchoring, settlement, & Docker Profiles A–E
 
+## Our Team
+
+**GNNM Research & Engineering — Team**
+
+- Hoed
+- Ronald Chandra
+- Yunan Nasution
+
 ## License & Legal Disclaimer
 
 - **Source Code:** [Apache License 2.0](LICENSE) ([NOTICE](NOTICE)).
