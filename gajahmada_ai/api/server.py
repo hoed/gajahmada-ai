@@ -807,13 +807,23 @@ def api_status():
     }
 
 
-@app.get("/google911ef45bbcb1db67.html", include_in_schema=False)
-@app.get("/ui/google911ef45bbcb1db67.html", include_in_schema=False)
+@app.api_route("/google911ef45bbcb1db67.html", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/ui/google911ef45bbcb1db67.html", methods=["GET", "HEAD"], include_in_schema=False)
 def google_site_verification():
     return Response(
         content="google-site-verification: google911ef45bbcb1db67.html",
         media_type="text/html; charset=utf-8",
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "all"},
+    )
+
+
+@app.api_route("/google911ef45bbcb1db67-1.html", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/ui/google911ef45bbcb1db67-1.html", methods=["GET", "HEAD"], include_in_schema=False)
+def google_site_verification_v1():
+    return Response(
+        content="google-site-verification: google911ef45bbcb1db67-1.html",
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "all"},
     )
 
 

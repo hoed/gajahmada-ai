@@ -17,6 +17,7 @@
         "includeFiles": [
           "interface/html/**",
           "google911ef45bbcb1db67.html",
+          "google911ef45bbcb1db67-1.html",
           "config.yaml",
           "configs/bumblecore_300m.yaml",
           "configs/bumblecore_dataset_mix.yaml",
@@ -49,6 +50,18 @@
     },
     {
       "src": "/google911ef45bbcb1db67.html",
+      "headers": {
+        "Cache-Control": "public, max-age=3600",
+        "X-Robots-Tag": "all"
+      },
+      "dest": "main.py"
+    },
+    {
+      "src": "/google911ef45bbcb1db67-1.html",
+      "headers": {
+        "Cache-Control": "public, max-age=3600",
+        "X-Robots-Tag": "all"
+      },
       "dest": "main.py"
     },
     {
