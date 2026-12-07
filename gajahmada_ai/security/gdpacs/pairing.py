@@ -58,6 +58,7 @@ ALLOWED_NODE_SCOPES = frozenset(
         "node:heartbeat",
         "node:discover",
         "node:communicate",
+        "node:communication",
         "node:knowledge:read",
         "node:knowledge:write",
         "node:inference",
@@ -487,6 +488,64 @@ class GDPACSPairingAuthority:
             "state": "CHALLENGE_PENDING",
         }
 
+    def _verify_model_runtime_health_server_side(
+        self,
+        *,
+        checkpoint_dir: str,
+        expected_sha256: str,
+        runtime_endpoint: str = "",
+        health_probe_fn: Optional[ Any ] = None,
+    ) -> None:
+        """
+        Server-side model health & artifact integrity check (Section 9.4).
+        Never trusts client-supplied `runtime_health_verified` flags.
+        """
+        if not checkpoint_dir or not os.path.isdir(checkpoint_dir):
+            raise GDPACSPairingError("RUNTIME_HEALTH_CHECKPOINT_MISSING", f"Server cannot verify checkpoint directory: {checkpoint_dir}")
+        cfg_path = os.path.join(checkpoint_dir, "config.json")
+        tok_path = os.path.join(checkpoint_dir, "tokenizer.json")
+        if not os.path.isfile(cfg_path) or not os.path.isfile(tok_path):
+            raise GDPACSPairingError("RUNTIME_HEALTH_METADATA_MISSING", "Server-side health check failed: config.json or tokenizer.json missing.")
+        try:
+            GNNMConfig.load(cfg_path)
+            GNNMBPETokenizer.load(tok_path)
+            st_path = os.path.join(checkpoint_dir, "model.safetensors")
+            pt_path = os.path.join(checkpoint_dir, "model.pt")
+            if os.path.isfile(st_path):
+                inspect_safetensors_header(st_path)
+                live_sha = sha256_file(st_path)
+            elif os.path.isfile(pt_path):
+                live_sha = sha256_file(pt_path)
+            else:
+                raise GDPACSPairingError("RUNTIME_HEALTH_WEIGHTS_MISSING", "Server-side health check failed: model weights missing.")
+        except GDPACSPairingError:
+            raise
+        except Exception as exc:
+            raise GDPACSPairingError("RUNTIME_HEALTH_ARTIFACT_INVALID", f"Server-side health check failed: {exc}") from exc
+
+        if not hmac.compare_digest(live_sha.lower(), expected_sha256.lower()):
+            raise GDPACSPairingError("RUNTIME_HEALTH_HASH_DRIFT", "Server-side health check failed: live checkpoint SHA-256 drifted.")
+
+        if runtime_endpoint:
+            if health_probe_fn is not None:
+                if not bool(health_probe_fn(runtime_endpoint)):
+                    raise GDPACSPairingError("RUNTIME_ENDPOINT_UNHEALTHY", f"Server-side health probe failed for {runtime_endpoint}")
+            else:
+                import httpx
+                from gajahmada_ai.security.ssrf import validate_peer_url
+
+                ok, clean = validate_peer_url(runtime_endpoint, allow_local=False)
+                if not ok:
+                    raise GDPACSPairingError("RUNTIME_ENDPOINT_SSRF_BLOCKED", f"Invalid runtime_endpoint: {clean}")
+                try:
+                    resp = httpx.get(f"{clean.rstrip('/')}/health", timeout=5.0, follow_redirects=False)
+                    if resp.status_code != 200:
+                        raise GDPACSPairingError("RUNTIME_ENDPOINT_UNHEALTHY", f"Runtime /health returned HTTP {resp.status_code}")
+                except GDPACSPairingError:
+                    raise
+                except Exception as exc:
+                    raise GDPACSPairingError("RUNTIME_ENDPOINT_UNREACHABLE", f"Runtime health probe error: {exc}") from exc
+
     def verify_model_pairing(
         self,
         *,
@@ -494,11 +553,15 @@ class GDPACSPairingAuthority:
         model_id: str,
         pairing_code: str,
         checkpoint_sha256: str,
-        runtime_health_verified: bool,
+        runtime_health_verified: Optional[bool] = None,
         verified_by: str = "operator",
+        health_probe_fn: Optional[Any] = None,
     ) -> Dict[str, Any]:
-        if not runtime_health_verified:
-            raise GDPACSPairingError("RUNTIME_HEALTH_REQUIRED", "Model cannot be activated before runtime health check passes.")
+        # Note: `runtime_health_verified` from clients is NEVER trusted as proof of health.
+        # Only if a local Python caller explicitly passes False to abort do we reject early;
+        # otherwise full server-side artifact + endpoint health verification is mandatory.
+        if runtime_health_verified is False:
+            raise GDPACSPairingError("RUNTIME_HEALTH_REQUIRED", "Model activation aborted due to failed health status.")
         with self.store._lock, self.store._connect() as conn:
             req = conn.execute(
                 "SELECT * FROM gdpacs_pairing_requests WHERE request_id = ? AND entity_type = 'MODEL'",
@@ -515,6 +578,22 @@ class GDPACSPairingAuthority:
             if req["public_key_or_hash"] != checkpoint_sha256.lower():
                 raise GDPACSPairingError("CHECKPOINT_HASH_MISMATCH", "Submitted checkpoint SHA-256 does not match registered model artifact.")
 
+            req_meta = json.loads(req["metadata_json"] or "{}")
+            mod_row = conn.execute(
+                "SELECT runtime_endpoint FROM gdpacs_model_registry WHERE model_id = ?",
+                (model_id,),
+            ).fetchone()
+            runtime_ep = str(mod_row["runtime_endpoint"] or "") if mod_row else ""
+
+        # Mandatory server-side health & integrity verification BEFORE consuming token or issuing credential
+        self._verify_model_runtime_health_server_side(
+            checkpoint_dir=str(req_meta.get("checkpoint_dir") or ""),
+            expected_sha256=req["public_key_or_hash"],
+            runtime_endpoint=runtime_ep,
+            health_probe_fn=health_probe_fn,
+        )
+
+        with self.store._lock, self.store._connect() as conn:
             scopes = json.loads(req["requested_scopes_json"])
             conn.execute(
                 "UPDATE gdpacs_pairing_requests SET single_use_consumed = 1, state = 'AUTHORIZED', updated_at = ? WHERE request_id = ?",

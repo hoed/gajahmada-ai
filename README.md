@@ -14,7 +14,7 @@
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
 [![Hugging Face: BumbleCore 300M (Experimental)](https://img.shields.io/badge/%F0%9F%A4%97%20HF-BumbleCore%20300M%20(Exp)-yellow.svg)](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m)
 
-[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [GDPACS Report](GDPACS_ARCHITECTURE_AND_REPORT.md) · [Security Report 2.8.4](docs/RELEASE_2_8_4_SECURITY_REPORT.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
+[Live Control-Plane Demo](https://gajahmada.vercel.app/) · [Whitepaper](docs/WHITEPAPER.md) · [Architecture](ARCHITECTURE.md) · [GUNE Enrollment Guide](GUNE_NODE_OPERATOR_GUIDE.md) · [GDPACS Report](GDPACS_ARCHITECTURE_AND_REPORT.md) · [Security Report 2.8.4](docs/RELEASE_2_8_4_SECURITY_REPORT.md) · [Conversational Intelligence](docs/CONVERSATIONAL_INTELLIGENCE.md) · [Survival & PoI Roadmap](docs/SURVIVAL_ROADMAP.md) · [Native Inference](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md) · [Vercel Guide](docs/VERCEL_DEPLOYMENT_GUIDE.md)
 
 </div>
 
@@ -62,7 +62,7 @@ flowchart TD
 2. **Hybrid Retrieval, Scoped Memory & GIP/2.0 Quorum Replication (`gajahmada_ai/knowledge/`, `gajahmada_ai/memory/`):** Separates ingested external documents (`external_knowledge.db`), operational 5-tier memory (`gajahmada_v2.db`), and SQLite-persisted quorum replication (`distributed_memory.db` over authenticated GIP/2.0 with replay-protected `replication_tx_id`, read-after-write consistency, dynamic revocation checks, and Ed25519 LWW). Enforces fail-closed 9-scope visibility rules and `COLLECTIVE`-scoped Supabase pgvector RPC queries. Unauthenticated chat queries are strictly read-only.
 3. **BumbleCore Native Inference & Dataset Pipeline (`gajahmada_ai/gnnm/`, `gajahmada_ai/inference_server/`, `gajahmada_ai/neural/`):** Implements `GNNMTransformer`, heap-indexed 32K Byte-Level BPE (`tokenizer.py`), standalone authenticated Inference API + non-root Docker container (`Dockerfile.inference`), Vercel remote gateway with DNS/HTTP auto-fallback & auto-reconnect (`gateway_backend.py`), and a 13-module Hugging Face dataset curation/governance stack (`data/huggingface/`). See [docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md](docs/GNNM_BUMBLECORE_NATIVE_INFERENCE.md).
 4. **Hardened Survival Intelligence & PoI Accounting (`gajahmada_ai/survival/`, `gajahmada_ai/blockchain/`):** Deterministic `SelfMonitor` & `ThreatDetector`, two-phase GIP/2.0 state migration with `X25519` recipient key wrapping + `AES-256-GCM` + `Ed25519` (`<50 MB`), signed `ACK`/`NACK` & partial-failure rollback, encrypted-at-rest `RefugeGuestVault`, dual-side `NodeScout` consent (`allow_refuge`) & `["ID"]` geo enforcement, single-use `HumanApprovalGateway` (`300s` timeout), immediate in-flight kill switch (`hard`/`soft`), persistent concurrency-safe `ContributionTracker` + atomic `CreditLedger` (`INTERNAL_POI_COMPUTE_CREDIT`), and 9 truthful runtime states (`LOCAL_ONLY`..`KILL_SWITCH_ACTIVE`). See [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md).
-5. **Security, GDPACS Dynamic Pairing, Log Redaction & Peer Messaging (`gajahmada_ai/security/`, `gajahmada_ai/network/`):** Constant-time API key auth (`AuthManager`), unified **GDPACS Dynamic Pairing & API Credential System** (`security/gdpacs/`, `api/gdpacs_routes.py` — 12-state automatic Ed25519 node pairing, GCID model pairing, CSPRNG 256-bit hashed keys with rotation/revocation, Ed25519-signed offline policy cache, & PQC readiness interfaces), centralized structured log redaction (`logging.py`), XSS-safe DOM rendering, CSPRNG Ed25519 node keys (`0600`), DNS/IPv6/`OSError`-resilient SSRF protection, and SQLite WAL replay protection for signed GIP/2.0 messages. See [SECURITY.md](SECURITY.md) and [GDPACS_ARCHITECTURE_AND_REPORT.md](GDPACS_ARCHITECTURE_AND_REPORT.md).
+5. **Security, GUNE Universal Node Enrollment, GDPACS, Log Redaction & Peer Messaging (`gajahmada_ai/enrollment/`, `gajahmada_ai/security/`, `gajahmada_ai/network/`):** Constant-time API key auth (`AuthManager`), unified **GDPACS** credential authority (`security/gdpacs/`, `api/gdpacs_routes.py`), and **GUNE Universal Node Enrollment** (`enrollment/`, `api/gune_routes.py` — automatic Ed25519 challenge-response fork enrollment, signed 7-category Capability Manifests, `VercelNodeAdapter`, shared SQLite WAL / PostgreSQL persistence, & per-operation GIP/2.0 authorization), centralized structured log redaction (`logging.py`), XSS-safe DOM rendering, and **3D Luminous Brain Network** visualization (`interface/html/app.js` + `gdpacs.js`). See [SECURITY.md](SECURITY.md), [GDPACS_ARCHITECTURE_AND_REPORT.md](GDPACS_ARCHITECTURE_AND_REPORT.md), and [GUNE_ARCHITECTURE.md](GUNE_ARCHITECTURE.md).
 
 ---
 
@@ -76,11 +76,12 @@ gajahmada/
 │   ├── bumblecore_300m.yaml             # BumbleCore 300M training config (303.35M params)
 │   └── bumblecore_dataset_mix.yaml      # 5-category HF dataset mix weights
 ├── gajahmada_ai/
-│   ├── api/                             # FastAPI routes (server, v2, observatory, platform, survival, awi, gip-id, bitcoin, collaborative, gdpacs)
+│   ├── api/                             # FastAPI routes (server, v2, observatory, platform, survival, awi, gip-id, bitcoin, collaborative, gdpacs, gune)
 │   ├── awi/                             # Automatic Web Intelligence (router, search, crawler, security, validator, fusion)
 │   ├── blockchain/                      # AIBlockchain, IntelligenceLedger, PoI ContributionTracker & CreditLedger
 │   ├── cognition/ & reasoning/          # Query pipeline, answer relevance gate, symbolic math/logic, evidence scoring
 │   ├── conversation/                    # 10-intent router, session memory, native quality gate, composer, prompts.chat & eval
+│   ├── enrollment/                      # GUNE Universal Node Enrollment (storage, capabilities, service, VercelNodeAdapter)
 │   ├── gnnm/                            # Custom PyTorch Transformer, BPE tokenizer, inference runtime, trainer, & estimator
 │   │   ├── bumblecore/                  # Checkpoint verification, O(1) streaming loaders, evaluation, & Safetensors export
 │   │   ├── evaluation/                  # Standalone 7-suite (A-G) IndependentModelEvaluator & split decontamination
@@ -143,9 +144,35 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 ---
 
-### 3. Node Connection (P2P Mesh, GIP-ID Binding & Remote Inference Gateway)
+### 3. Node Connection & Universal Node Enrollment (GUNE, GIP-ID & Remote Inference)
 
-#### A. Connect Peer Nodes (GIP/2.0 HTTPS Mesh)
+#### A. Automatic Fork / Node Enrollment via GUNE (`POST /api/v2/nodes/enroll` → `verify`)
+Any independent GitHub fork (Vercel, local computer, dedicated server, GPU server, or cloud node) can automatically enroll into the GajahMada network:
+
+1. **Generate an independent Ed25519 identity** (never copy Central's private key):
+   - **Local / Server / GPU:** `NodeIdentity(key_path="./node_key.pem")` creates a `0600` PEM key automatically.
+   - **Vercel Serverless Fork:** Generate once locally (`python3 -c "from gajahmada_ai.security.crypto import NodeIdentity; print(NodeIdentity(key_path=None).export_private_key_b64())"`) and store in Vercel Encrypted Environment Variables as `GAJAHMADA_NODE_PRIVATE_KEY_B64` (never `/tmp`, never `NEXT_PUBLIC_*`).
+2. **Run Automatic Enrollment** (or generate the command directly in the UI via **`🔐 PAIRING & KEYS` → `UNIVERSAL NODES (GUNE)` → `+ Tambah Node Enrollment Baru`**):
+   ```python
+   from gajahmada_ai.enrollment import FileBackedVault, VercelNodeAdapter
+   from gajahmada_ai.security.crypto import NodeIdentity
+
+   identity = NodeIdentity(key_path=None, allow_env_key_secret=True)  # or key_path="./node_key.pem"
+   adapter = VercelNodeAdapter(
+       central_url="https://gajahmada.vercel.app",  # or your Central node URL
+       identity=identity,
+       vault=FileBackedVault("./knowledge_store/gune_vault.json"),
+       deployment_id="my-fork-dpl-01",
+       fork_repo="your-org/gajahmada-ai",
+       runtime_environment="vercel",  # vercel | local | server | gpu_server | cloud
+   )
+   receipt = adapter.enroll_or_resume()
+   # Keeps node ACTIVE and polls durable serverless jobs:
+   adapter.send_heartbeat_and_poll_jobs()
+   ```
+3. **Verify & Manage in Dashboard UI:** Open **`🔐 PAIRING & KEYS` → `UNIVERSAL NODES (GUNE)`** to inspect enrollment status, provenance tier, authorized capabilities, signed enrollment receipt, history, or perform key rotation (`↻ ROTATE KEY`), `SUSPEND`, and `✕ REVOKE`.
+
+#### B. Manual Admin Peer Registration (GIP/2.0 HTTPS Mesh)
 ```bash
 export ADMIN_KEY="$(cat knowledge_store/admin_api.key)"
 
@@ -160,12 +187,12 @@ curl http://localhost:8000/node/info
 curl http://localhost:8000/node/peers
 ```
 
-#### B. Bind Node Identity to Your Wallet (GIP-ID 1.1 Multi-Node)
+#### C. Bind Node Identity to Your Wallet (GIP-ID 1.1 Multi-Node)
 1. Click **`🦊 WALLET`** → connect MetaMask / WalletConnect → complete SIWE signature.
 2. In the **GIP-ID Modal**, enter your `node_id` (e.g. `node-a1`), your node's independent **Ed25519 public key** (from `GET /node/info`), choose a least-privilege role (`NODE_OWNER`, `NODE_OPERATOR`, `VALIDATOR`, `CONTRIBUTOR`, `OBSERVER`), and click **`+ REGISTER NODE`**.
 3. One wallet can own and manage multiple independent nodes (including key rotation and revocation).
 
-#### C. Connect Local GPU/CPU Node to Vercel Control Plane
+#### D. Connect Local GPU/CPU Node to Vercel Control Plane
 ```bash
 export GAJAHMADA_INFERENCE_KEY="$(openssl rand -base64 32)"
 .venv312/bin/python scripts/run_bumblecore_inference_server.py --host 127.0.0.1 --port 8090

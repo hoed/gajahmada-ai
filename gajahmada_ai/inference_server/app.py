@@ -457,17 +457,42 @@ def create_inference_app(
                 node_id=cfg.node_id,
             )
 
-        # 2a. Additive GDPACS MODEL_API_KEY / SERVICE_API_KEY / NODE_API_KEY validation
+        # 2a. Additive GDPACS credential-type-aware authorization (never conflating node/model/service/deployment scopes)
         authenticated = False
         if state.gdpacs_service is not None and provided_key.startswith(("gm_model_", "gm_service_", "gm_node_", "gm_deploy_")):
+            if provided_key.startswith("gm_deploy_"):
+                state.record_privacy_safe_log(req_id, request.url.path, client_ip, 403, 0.0, error_code="GDPACS_AUTH_DENIED")
+                return _error_json(
+                    status_code=403,
+                    code="GDPACS_AUTH_DENIED",
+                    message="GDPACS authorization denied: DEPLOYMENT_API_KEY cannot execute inference endpoints.",
+                    request_id=req_id,
+                    node_id=cfg.node_id,
+                )
+
             model_id_check = target_model_id or request.headers.get("x-model-id", "").strip() or (
                 state.runtime.cfg.name if (state.runtime and state.runtime.is_loaded) else None
             )
+            path_lower = request.url.path.lower()
+            if provided_key.startswith("gm_node_"):
+                req_scope = "node:inference"
+            elif provided_key.startswith("gm_service_"):
+                req_scope = "service:inference"
+            else:
+                # MODEL_API_KEY: /v1/models accepts model:metadata:read or model:inference
+                req_scope = "model:metadata:read" if path_lower.endswith("/models") else "model:inference"
+
             decision = state.gdpacs_service.authorize(
                 raw_api_key=provided_key,
-                required_scope="model:inference",
+                required_scope=req_scope,
                 model_id=model_id_check if provided_key.startswith("gm_model_") else None,
             )
+            if (not decision.allowed) and provided_key.startswith("gm_model_") and req_scope == "model:metadata:read":
+                decision = state.gdpacs_service.authorize(
+                    raw_api_key=provided_key,
+                    required_scope="model:inference",
+                    model_id=model_id_check,
+                )
             if decision.allowed:
                 authenticated = True
             else:

@@ -30,6 +30,9 @@
 | :--- | :---: | :--- |
 | `VERCEL` | Auto (`1`) | Enables serverless `/tmp` storage paths, disables local PyTorch/FAISS loading, and enforces strict external-only SSRF checks. |
 | `GAJAHMADA_ADMIN_API_KEY` | Recommended | Protects admin/operator endpoints (`/node/logs/debug`, `/api/v2/survival/{approve,abort,shutdown}`, `/ai/ingest`, `/node/config`). |
+| `GAJAHMADA_NODE_PRIVATE_KEY_B64` | Required for GUNE Fork | Persistent 32-byte Ed25519 private key (URL-safe Base64) for independent Vercel forks enrolling via GUNE without relying on `/tmp`. |
+| `GAJAHMADA_GUNE_CENTRAL_URL` | Optional | Central GajahMada HTTPS URL for `VercelNodeAdapter` automatic fork enrollment & heartbeat. |
+| `GAJAHMADA_REGISTRY_DATABASE_URL` | Optional (Central) | Shared PostgreSQL URL (`postgresql://...`) for multi-instance GUNE/GDPACS persistence (`GAJAHMADA_REQUIRE_DURABLE_STORAGE=1`). |
 | `GAJAHMADA_INFERENCE_URL` | Optional | HTTPS URL of your remote `BumbleCore` Inference Node (e.g., Cloudflare Tunnel or Docker GPU server). |
 | `GAJAHMADA_INFERENCE_KEY` | Optional | Shared secret (`>= 24` chars) authenticating Vercel to the remote `BumbleCore` Inference Node (never exposed to browsers or logs). |
 | `GAJAHMADA_INFERENCE_MODE` | Optional | `NATIVE_WITH_KNOWLEDGE` (default hybrid + auto-fallback), `NATIVE_ONLY`, or `EXTERNAL_PROVIDER_DISABLED`. |

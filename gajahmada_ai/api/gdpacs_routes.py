@@ -59,7 +59,6 @@ class ModelPairingVerifyBody(BaseModel):
     model_id: str
     pairing_code: str
     checkpoint_sha256: str
-    runtime_health_verified: bool = True
 
 
 class CredentialCreateBody(BaseModel):
@@ -199,7 +198,13 @@ def create_gdpacs_router(get_runtime: Callable[[], Dict[str, Any]], *, prefix: s
         actor = _require_admin_or_operator(request)
         svc = _get_gdpacs()
         try:
-            return svc.pairing.verify_model_pairing(**body.model_dump(), verified_by=actor)
+            return svc.pairing.verify_model_pairing(
+                request_id=body.request_id,
+                model_id=body.model_id,
+                pairing_code=body.pairing_code,
+                checkpoint_sha256=body.checkpoint_sha256,
+                verified_by=actor,
+            )
         except GDPACSPairingError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

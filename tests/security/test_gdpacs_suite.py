@@ -137,12 +137,24 @@ def test_credential_lifecycle_rotate_grace_suspend_revoke_expire(tmp_path):
     svc = GDPACSService(db_path=str(tmp_path / "lifecycle.db"))
     now = time.time()
 
+    # Scope namespace isolation: SERVICE_API_KEY cannot receive model:* or node:* scopes
+    with pytest.raises(GDPACSCredentialError):
+        svc.credentials.create_credential(
+            credential_type=CredentialType.SERVICE_API_KEY,
+            owner_identity_type=IdentityType.OPERATOR,
+            owner_identity_id="op-01",
+            bound_resource_id="svc-gateway",
+            scopes=["model:inference", "node:sync"],
+            issuer_identity="admin-01",
+            ttl_seconds=600,
+        )
+
     created = svc.credentials.create_credential(
         credential_type=CredentialType.SERVICE_API_KEY,
-        owner_identity_type=IdentityType.OPERATOR,
-        owner_identity_id="op-01",
+        owner_identity_type=IdentityType.SERVICE,
+        owner_identity_id="svc-gateway",
         bound_resource_id="svc-gateway",
-        scopes=["model:inference", "node:sync"],
+        scopes=["service:inference", "service:communicate"],
         issuer_identity="admin-01",
         ttl_seconds=600,
     )
@@ -150,7 +162,7 @@ def test_credential_lifecycle_rotate_grace_suspend_revoke_expire(tmp_path):
     old_id = created["credential_id"]
 
     # Valid with matching scope, rejected with ungranted scope
-    assert svc.credentials.validate_token(old_key, required_scope="model:inference")["valid"] is True
+    assert svc.credentials.validate_token(old_key, required_scope="service:inference")["valid"] is True
     assert svc.credentials.validate_token(old_key, required_scope="admin:pairing")["valid"] is False
 
     # Rotate with 120s grace window
@@ -160,16 +172,16 @@ def test_credential_lifecycle_rotate_grace_suspend_revoke_expire(tmp_path):
     assert new_key != old_key
 
     # During grace window, both old and new work
-    assert svc.credentials.validate_token(old_key, required_scope="model:inference", now_epoch=now + 30)["valid"] is True
-    assert svc.credentials.validate_token(new_key, required_scope="model:inference", now_epoch=now + 30)["valid"] is True
+    assert svc.credentials.validate_token(old_key, required_scope="service:inference", now_epoch=now + 30)["valid"] is True
+    assert svc.credentials.validate_token(new_key, required_scope="service:inference", now_epoch=now + 30)["valid"] is True
 
     # After grace window expires, old key is rejected while new key remains valid
-    expired_old = svc.credentials.validate_token(old_key, required_scope="model:inference", now_epoch=now + 200)
+    expired_old = svc.credentials.validate_token(old_key, required_scope="service:inference", now_epoch=now + 200)
     assert expired_old["valid"] is False
-    assert svc.credentials.validate_token(new_key, required_scope="model:inference", now_epoch=now + 200)["valid"] is True
+    assert svc.credentials.validate_token(new_key, required_scope="service:inference", now_epoch=now + 200)["valid"] is True
 
     # Expiration enforcement
-    assert svc.credentials.validate_token(new_key, required_scope="model:inference", now_epoch=now + 900)["valid"] is False
+    assert svc.credentials.validate_token(new_key, required_scope="service:inference", now_epoch=now + 900)["valid"] is False
 
     # Suspend & revoke
     svc.credentials.suspend_credential(new_id, actor_id="admin-01", reason="SUSPICIOUS_ACTIVITY")
@@ -386,6 +398,18 @@ def test_distributed_offline_policy_cache_and_revocation_sync(tmp_path):
     worker = NodeIdentity(key_path=None)
     svc = GDPACSService(db_path=str(tmp_path / "offline.db"), authority_identity=authority, offline_grace_sec=120)
 
+    # Register active node in registry so signed offline claims can be issued
+    with svc.credentials._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO gdpacs_node_registry
+                (node_id, ed25519_pubkey, state, scopes_json, created_at, updated_at)
+            VALUES (?, ?, 'ACTIVE', '["node:heartbeat"]', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')
+            """,
+            (worker.node_id, worker.node_id),
+        )
+        conn.commit()
+
     created = svc.credentials.create_credential(
         credential_type=CredentialType.NODE_API_KEY,
         owner_identity_type=IdentityType.NODE,
@@ -403,17 +427,24 @@ def test_distributed_offline_policy_cache_and_revocation_sync(tmp_path):
     assert synced["policy_version"] == 1
 
     now = bundle_v1["policy"]["issued_at_epoch"]
-    claims = {
+    # Raw unsigned claims dictionary MUST be rejected
+    unsigned_claims = {
         "credential_id": cid,
         "owner_identity_type": "NODE",
         "owner_identity_id": worker.node_id,
         "scopes": ["node:heartbeat"],
         "expires_at_epoch": now + 3600,
     }
-    assert cache.validate_offline(cached_credential_claims=claims, required_scope="node:heartbeat", now_epoch=now + 30)["authorized"] is True
+    unsigned_res = cache.validate_offline(cached_credential_claims=unsigned_claims, required_scope="node:heartbeat", now_epoch=now + 10)
+    assert unsigned_res["authorized"] is False
+    assert unsigned_res["code"] == "UNSIGNED_OFFLINE_CLAIMS_REJECTED"
+
+    # Authority-signed offline claims succeed within grace period
+    signed_claims = svc.authz.issue_signed_offline_claims(cid)
+    assert cache.validate_offline(signed_claims_bundle=signed_claims, required_scope="node:heartbeat", now_epoch=now + 30)["authorized"] is True
 
     # Offline grace period expiration blocks stale validation
-    stale = cache.validate_offline(cached_credential_claims=claims, required_scope="node:heartbeat", now_epoch=now + 300)
+    stale = cache.validate_offline(signed_claims_bundle=signed_claims, required_scope="node:heartbeat", now_epoch=now + 300)
     assert stale["authorized"] is False
     assert stale["code"] == "OFFLINE_GRACE_PERIOD_EXPIRED"
 
@@ -422,7 +453,7 @@ def test_distributed_offline_policy_cache_and_revocation_sync(tmp_path):
     bundle_v2 = svc.authz.issue_signed_policy()
     cache.sync_signed_policy(bundle_v2)
     revoked_res = cache.validate_offline(
-        cached_credential_claims=claims,
+        signed_claims_bundle=signed_claims,
         required_scope="node:heartbeat",
         now_epoch=bundle_v2["policy"]["issued_at_epoch"] + 5,
     )
@@ -540,7 +571,25 @@ def test_inference_server_gdpacs_and_legacy_fallback(tmp_path):
     r_q = client.get(f"/v1/models?api_key={model_key}")
     assert r_q.status_code == 400
 
-    # Valid GDPACS MODEL_API_KEY passes auth (even without loaded weights, /v1/models returns 200)
+    # Orphan MODEL_API_KEY (model not yet in gdpacs_model_registry) MUST be denied fail-closed (403)
+    r_orphan = client.get("/v1/models", headers={"Authorization": f"Bearer {model_key}", "X-Model-Id": "BumbleCore-12M"})
+    assert r_orphan.status_code == 403
+
+    # Register ACTIVE BumbleCore-12M record in gdpacs_model_registry
+    with gdpacs.credentials._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO gdpacs_model_registry (
+                model_id, model_family, model_version, architecture_json, parameter_count,
+                tokenizer_version, checkpoint_sha256, release_manifest_sha256, model_license,
+                gcid_status, status, active_credential_id, created_at, updated_at
+            ) VALUES ('BumbleCore-12M', 'BUMBLECORE', '1.0.0', '{}', 11240000, 'bpe-v32768', 'a', 'b', 'Apache-2.0', 'ELIGIBLE', 'ACTIVE', ?, '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')
+            """,
+            (created["credential_id"],),
+        )
+        conn.commit()
+
+    # Valid bound GDPACS MODEL_API_KEY now passes auth
     r_gdpacs = client.get("/v1/models", headers={"Authorization": f"Bearer {model_key}", "X-Model-Id": "BumbleCore-12M"})
     assert r_gdpacs.status_code == 200
 

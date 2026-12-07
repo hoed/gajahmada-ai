@@ -2505,6 +2505,7 @@
       <!-- Tabs -->
       <div style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:8px">
         <button type="button" class="tiny-btn teal-btn gdpacs-tab" data-tab="overview">PAIRING &amp; APPROVALS</button>
+        <button type="button" class="tiny-btn gdpacs-tab" data-tab="gune">UNIVERSAL NODES (GUNE)</button>
         <button type="button" class="tiny-btn gdpacs-tab" data-tab="nodes">NODES &amp; MODELS</button>
         <button type="button" class="tiny-btn gdpacs-tab" data-tab="credentials">API CREDENTIALS</button>
         <button type="button" class="tiny-btn gdpacs-tab" data-tab="audit">AUDIT LOG</button>
@@ -2550,12 +2551,40 @@
       <div class="gdpacs-panel" id="gdpacs-panel-audit" style="display:none;flex-direction:column;gap:8px">
         <div id="gdpacs-audit-list" style="display:flex;flex-direction:column;gap:4px;max-height:340px;overflow-y:auto"></div>
       </div>
+
+      <!-- Tab: GUNE Universal Node Enrollment -->
+      <div class="gdpacs-panel" id="gdpacs-panel-gune" style="display:none;flex-direction:column;gap:10px">
+        <div style="font-size:11px;color:#94a3b8">GUNE Automatic Fork Enrollment (ALL — Capability-Based). Menampilkan identitas node, deployment provenance, status kredensial (tanpa raw secret), heartbeat, kapabilitas, receipt, &amp; riwayat enrollment.</div>
+        <div style="padding:10px;border:1px solid rgba(56,189,248,0.3);border-radius:8px;background:rgba(4,12,16,0.6);display:flex;flex-direction:column;gap:8px">
+          <div style="font-weight:700;color:#67e8f9">+ Tambah Node Enrollment Baru (Vercel Fork / Server / Local)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px">
+            <input type="text" id="gune-wiz-deploy-id" placeholder="deployment_id (mis: dpl-fork-01)" style="padding:5px 8px;background:#071117;border:1px solid rgba(56,189,248,0.35);border-radius:5px;color:#fff;font-size:11px" />
+            <input type="text" id="gune-wiz-fork-repo" placeholder="fork_repo (user/gajahmada-ai)" style="padding:5px 8px;background:#071117;border:1px solid rgba(56,189,248,0.35);border-radius:5px;color:#fff;font-size:11px" />
+            <select id="gune-wiz-runtime" style="padding:5px 8px;background:#071117;border:1px solid rgba(56,189,248,0.35);border-radius:5px;color:#67e8f9;font-size:11px">
+              <option value="vercel">vercel (Fork Serverless)</option>
+              <option value="server">server (Dedicated)</option>
+              <option value="gpu_server">gpu_server (CUDA)</option>
+              <option value="local">local (Komputer Lokal)</option>
+              <option value="cloud">cloud</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" class="tiny-btn teal-btn" id="btn-gune-gen-cmd">⚡ BUAT PERINTAH ENROLLMENT</button>
+            <button type="button" class="tiny-btn" id="btn-gune-copy-cmd" style="display:none">📋 COPY SCRIPT</button>
+          </div>
+          <pre id="gune-wiz-cmd-out" style="display:none;margin:0;padding:8px;max-height:140px;overflow:auto;font-size:10px;background:#020617;border:1px solid rgba(56,189,248,0.28);border-radius:5px;color:#a5f3fc;white-space:pre-wrap"></pre>
+        </div>
+        <div id="gune-nodes-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto"></div>
+        <pre id="gune-detail-inspector" style="display:none;margin:0;padding:10px;max-height:190px;overflow:auto;font-size:10.5px;background:#020617;border:1px solid rgba(56,189,248,0.35);border-radius:6px;color:#cbd5e1;white-space:pre-wrap"></pre>
+        <div style="font-weight:700;color:#67e8f9">GUNE Enrollment History</div>
+        <div id="gune-history-list" style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto"></div>
+      </div>
     </div>
   </div>
 
   <script type="module" src="/ui/analytics.js?v=22.0"></script>
   <script src="/ui/app.js?v=23.0"></script>
-  <script src="/ui/gdpacs.js?v=1.0"></script>
+  <script src="/ui/gdpacs.js?v=2.0"></script>
 </body>
 
 </html>

@@ -36,9 +36,63 @@ class CredentialType(str, Enum):
 class IdentityType(str, Enum):
     NODE = "NODE"
     MODEL = "MODEL"
+    SERVICE = "SERVICE"
     OPERATOR = "OPERATOR"
     DEPLOYMENT = "DEPLOYMENT"
     WALLET = "WALLET"
+
+
+CREDENTIAL_TYPE_SCOPE_PREFIXES: Dict[CredentialType, str] = {
+    CredentialType.NODE_API_KEY: "node:",
+    CredentialType.MODEL_API_KEY: "model:",
+    CredentialType.SERVICE_API_KEY: "service:",
+    CredentialType.ADMIN_API_KEY: "admin:",
+    CredentialType.DEPLOYMENT_API_KEY: "deployment:",
+}
+
+CANONICAL_SCOPES_BY_CREDENTIAL_TYPE: Dict[CredentialType, Tuple[str, ...]] = {
+    CredentialType.NODE_API_KEY: (
+        "node:heartbeat",
+        "node:discover",
+        "node:communicate",
+        "node:communication",
+        "node:inference",
+        "node:knowledge:read",
+        "node:knowledge:write",
+        "node:training:participate",
+        "node:checkpoint:submit",
+        "node:sync",
+    ),
+    CredentialType.MODEL_API_KEY: (
+        "model:metadata:read",
+        "model:inference",
+        "model:stream",
+        "model:health",
+        "model:evaluate",
+        "model:checkpoint:read",
+        "model:checkpoint:export",
+    ),
+    CredentialType.SERVICE_API_KEY: (
+        "service:communicate",
+        "service:orchestrate",
+        "service:knowledge",
+        "service:inference",
+    ),
+    CredentialType.DEPLOYMENT_API_KEY: (
+        "deployment:register",
+        "deployment:health",
+        "deployment:update",
+        "deployment:activate",
+        "deployment:revoke",
+    ),
+    CredentialType.ADMIN_API_KEY: (
+        "admin:pairing",
+        "admin:bitcoin",
+        "admin:nodes",
+        "admin:credentials",
+        "admin:system",
+    ),
+}
 
 
 CREDENTIAL_PREFIXES: Dict[CredentialType, str] = {
@@ -97,16 +151,20 @@ class GDPACSCredentialStore:
         return conn
 
     def _init_db(self) -> None:
-        migration_path = os.path.join(
+        mig_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
             "storage",
             "migrations",
-            "004_gdpacs_pairing_and_credentials.sql",
         )
-        with open(migration_path, "r", encoding="utf-8") as f:
-            ddl = f.read()
         with self._lock, self._connect() as conn:
-            conn.executescript(ddl)
+            for fname in (
+                "004_gdpacs_pairing_and_credentials.sql",
+                "005_gune_universal_node_enrollment.sql",
+            ):
+                fpath = os.path.join(mig_dir, fname)
+                if os.path.isfile(fpath):
+                    with open(fpath, "r", encoding="utf-8") as f:
+                        conn.executescript(f.read())
             conn.commit()
 
     def append_audit(
@@ -158,12 +216,21 @@ class GDPACSCredentialStore:
         ttl_seconds: int = 86400 * 30,
         environment: str = "production",
         activate_immediately: bool = True,
+        enforce_scope_namespace: bool = True,
     ) -> Dict[str, Any]:
         clean_scopes = sorted({s.strip() for s in scopes if s and s.strip()})
         if not clean_scopes:
             raise GDPACSCredentialError("EMPTY_SCOPES", "At least one explicit scope is required.")
         if not owner_identity_id.strip() or not bound_resource_id.strip():
             raise GDPACSCredentialError("MISSING_BINDING", "owner_identity_id and bound_resource_id are required.")
+        if enforce_scope_namespace:
+            expected_pfx = CREDENTIAL_TYPE_SCOPE_PREFIXES[credential_type]
+            mismatched = [s for s in clean_scopes if not s.startswith(expected_pfx)]
+            if mismatched:
+                raise GDPACSCredentialError(
+                    "SCOPE_NAMESPACE_MISMATCH",
+                    f"{credential_type.value} may only hold '{expected_pfx}*' scopes; rejected {mismatched}.",
+                )
 
         cred_id, prefix, raw_token = generate_api_token(credential_type)
         tok_hash = hash_credential_token(raw_token, self._pepper)
@@ -296,7 +363,10 @@ class GDPACSCredentialStore:
                 "SELECT scope FROM gdpacs_credential_scopes WHERE credential_id = ?", (row["credential_id"],)
             ).fetchall()
             scopes = sorted(r["scope"] for r in scope_rows)
-            if required_scope and required_scope not in scopes:
+            scope_set = set(scopes)
+            if "node:communicate" in scope_set or "node:communication" in scope_set:
+                scope_set.update(("node:communicate", "node:communication"))
+            if required_scope and required_scope not in scope_set:
                 return {
                     "valid": False,
                     "code": "INSUFFICIENT_SCOPE",
@@ -463,3 +533,81 @@ class GDPACSCredentialStore:
                 "SELECT * FROM gdpacs_pairing_audit_logs ORDER BY rowid DESC LIMIT ?", (int(limit),)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def register_service_record(
+        self,
+        *,
+        service_id: str,
+        service_name: str,
+        owner_identity_id: str,
+        status: str = "ACTIVE",
+        environment: str = "production",
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        now_iso = _utc_now()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO gdpacs_service_registry
+                    (service_id, service_name, owner_identity_id, environment, status, metadata_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(service_id) DO UPDATE SET
+                    service_name=excluded.service_name,
+                    owner_identity_id=excluded.owner_identity_id,
+                    environment=excluded.environment,
+                    status=excluded.status,
+                    metadata_json=excluded.metadata_json,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    service_id,
+                    service_name,
+                    owner_identity_id,
+                    environment,
+                    status,
+                    json.dumps(metadata or {}, sort_keys=True),
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            conn.commit()
+        return {"service_id": service_id, "status": status}
+
+    def register_deployment_record(
+        self,
+        *,
+        deployment_id: str,
+        owner_identity_id: str,
+        environment: str = "production",
+        status: str = "ACTIVE",
+        allowed_models: Optional[Sequence[str]] = None,
+        allowed_nodes: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Any]:
+        now_iso = _utc_now()
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO gdpacs_deployment_authorizations
+                    (deployment_id, environment, owner_identity_id, allowed_models_json, allowed_nodes_json, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(deployment_id) DO UPDATE SET
+                    environment=excluded.environment,
+                    owner_identity_id=excluded.owner_identity_id,
+                    allowed_models_json=excluded.allowed_models_json,
+                    allowed_nodes_json=excluded.allowed_nodes_json,
+                    status=excluded.status,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    deployment_id,
+                    environment,
+                    owner_identity_id,
+                    json.dumps(list(allowed_models or [])),
+                    json.dumps(list(allowed_nodes or [])),
+                    status,
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            conn.commit()
+        return {"deployment_id": deployment_id, "status": status}

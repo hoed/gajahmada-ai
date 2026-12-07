@@ -45,10 +45,17 @@ class NodeIdentity:
       survives process restarts and can be cryptographically synchronized with peers.
     """
 
-    def __init__(self, key_path: Optional[str] = "./node_key.pem", allow_env_seed: bool = False):
+    def __init__(
+        self,
+        key_path: Optional[str] = "./node_key.pem",
+        allow_env_seed: bool = False,
+        allow_env_key_secret: bool = False,
+    ):
         self.key_path = key_path
         self.state_path = f"{key_path}.state.json" if key_path else None
         self.allow_env_seed = allow_env_seed
+        self.allow_env_key_secret = allow_env_key_secret
+        self.identity_source: str = "ephemeral"
         self._private_key: Optional[ed25519.Ed25519PrivateKey] = None
         self._public_key: Optional[ed25519.Ed25519PublicKey] = None
         self.node_id: str = ""
@@ -63,18 +70,44 @@ class NodeIdentity:
     def load_or_create(self):
         loaded = False
 
-        if self.key_path and os.path.exists(self.key_path):
+        # 1. Server-side environment secret (recommended for Vercel / stateless serverless forks; never /tmp)
+        if self.allow_env_key_secret:
+            env_b64 = os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_B64", "").strip()
+            env_pem = os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_PEM", "").strip()
+            if env_b64:
+                try:
+                    raw_priv = _b64url_decode(env_b64)
+                    if len(raw_priv) != 32:
+                        raise ValueError("Ed25519 raw private key must be exactly 32 bytes.")
+                    self._private_key = ed25519.Ed25519PrivateKey.from_private_bytes(raw_priv)
+                    self.identity_source = "env_secret_b64"
+                    loaded = True
+                except Exception as exc:
+                    raise KeyPersistenceError(f"Invalid GAJAHMADA_NODE_PRIVATE_KEY_B64: {exc}") from exc
+            elif env_pem:
+                try:
+                    pem_bytes = env_pem.replace("\\n", "\n").encode("utf-8")
+                    self._private_key = serialization.load_pem_private_key(pem_bytes, password=None)
+                    self.identity_source = "env_secret_pem"
+                    loaded = True
+                except Exception as exc:
+                    raise KeyPersistenceError(f"Invalid GAJAHMADA_NODE_PRIVATE_KEY_PEM: {exc}") from exc
+
+        # 2. Protected local/server filesystem PEM
+        if not loaded and self.key_path and os.path.exists(self.key_path):
             try:
                 with open(self.key_path, "rb") as f:
                     self._private_key = serialization.load_pem_private_key(
                         f.read(), password=None
                     )
+                self.identity_source = "file_pem"
                 loaded = True
             except Exception as exc:
                 raise KeyPersistenceError(
                     f"Failed to load existing node private key from '{self.key_path}': {exc}"
                 ) from exc
 
+        # 3. Generate fresh Ed25519 keypair (never shared with Central or other forks)
         if not loaded:
             env_seed = os.environ.get("GAJAHMADA_NODE_SEED", "").strip()
             if self.allow_env_seed and env_seed:
@@ -85,13 +118,28 @@ class NodeIdentity:
                     )
                 seed_bytes = hashlib.sha256(env_seed.encode("utf-8")).digest()
                 self._private_key = ed25519.Ed25519PrivateKey.from_private_bytes(seed_bytes)
+                self.identity_source = "env_seed"
             else:
                 self._private_key = ed25519.Ed25519PrivateKey.generate()
+                self.identity_source = "file_pem_generated" if self.key_path else "ephemeral_memory"
 
             self._persist_key()
 
         self._derive_public_identity()
         self._load_state()
+
+    def export_private_key_b64(self) -> str:
+        """
+        Export raw 32-byte Ed25519 private key in URL-safe Base64 ONLY for local CLI/operator
+        provisioning into server-side secrets (e.g. Vercel `GAJAHMADA_NODE_PRIVATE_KEY_B64`).
+        Never expose via HTTP responses or logs.
+        """
+        raw = self._private_key.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        return _b64url_encode(raw)
 
     def _persist_key(self):
         if not self.key_path or not self._private_key:

@@ -11,6 +11,8 @@ from gajahmada_ai.security.crypto import NodeIdentity
 from gajahmada_ai.security.gdpacs.authorization import (
     DistributedAuthPolicyCache,
     GDPACSAuthorizationService,
+    credential_type_from_token_prefix,
+    resolve_scope_for_credential_type,
 )
 from gajahmada_ai.security.gdpacs.credentials import (
     ALL_CREDENTIAL_PREFIXES,
@@ -82,6 +84,7 @@ class GDPACSService:
         *,
         raw_api_key: str,
         required_scope: Optional[str] = None,
+        operation: Optional[str] = None,
         model_id: Optional[str] = None,
         expected_resource_id: Optional[str] = None,
         expected_owner_id: Optional[str] = None,
@@ -91,6 +94,7 @@ class GDPACSService:
         res = self.authz.authorize(
             raw_token=raw_api_key,
             required_scope=required_scope,
+            operation=operation,
             expected_resource_id=expected_resource_id or model_id,
             expected_owner_id=expected_owner_id,
             from_query_param=from_query_param,
@@ -151,6 +155,8 @@ __all__ = [
     "PQCProviderUnavailableError",
     "X25519KEMAdapter",
     "build_node_challenge_message",
+    "credential_type_from_token_prefix",
     "generate_api_token",
     "hash_credential_token",
+    "resolve_scope_for_credential_type",
 ]

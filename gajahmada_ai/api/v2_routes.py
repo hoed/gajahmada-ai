@@ -914,7 +914,7 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         }
 
     @router.post("/network/gip")
-    def receive_gip_endpoint(msg: GIPMessage):
+    def receive_gip_endpoint(msg: GIPMessage, request: Request):
         rt = get_runtime()
         validator = rt["gip_validator"]
         discovery = rt["discovery"]
@@ -924,6 +924,10 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         cognition = rt["cognition"]
         memory = rt["memory"]
         blockchain = rt["blockchain"]
+        gune_svc = rt.get("gune_service")
+
+        if gune_svc is not None:
+            gune_svc.hydrate_gip_peers()
 
         # Step 1: Cryptographic & replay validation
         valid, reason = validator.validate(msg)
@@ -937,6 +941,32 @@ def create_v2_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                 details={"reason": reason},
             )
             raise HTTPException(status_code=403, detail=f"GIP message rejected: {reason}")
+
+        # Step 1b: GUNE / GDPACS per-operation capability & credential authorization
+        if gune_svc is not None and msg.sender_node_id != identity.node_id:
+            auth_hdr = request.headers.get("authorization", "").strip()
+            raw_key = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else request.headers.get("x-api-key", "").strip()
+            gip_auth = gune_svc.authorize_gip_message(msg, raw_api_key=raw_key or None)
+            if not gip_auth.get("authorized"):
+                code = gip_auth.get("code", "GIP_UNAUTHORIZED")
+                # Allow non-enrolled legacy discovery/identity handshake only if sender is not an enrolled/revoked GUNE node
+                if code != "UNENROLLED_GIP_PEER" or msg.message_type not in (
+                    GIPMessageType.GIP_IDENTITY,
+                    GIPMessageType.GIP_DISCOVERY,
+                    GIPMessageType.GIP_CAPABILITY,
+                ):
+                    audit_logger.record(
+                        event_type="GIP_GDPACS_DENIED",
+                        severity="HIGH",
+                        actor=msg.sender_node_id[:16],
+                        action=f"GIP:{msg.message_type}",
+                        outcome="REJECTED",
+                        details=gip_auth,
+                    )
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"GIP operation denied by GDPACS/GUNE policy: {code}",
+                    )
 
         # Step 2: Explicit Peer Trust State Enforcement (UNKNOWN -> PENDING -> AUTHENTICATED -> TRUSTED -> REVOKED)
         # Signature validity proves key ownership, NOT network trust.

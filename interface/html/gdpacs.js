@@ -80,6 +80,19 @@
     return row;
   }
 
+  async function guneFetch(path, options) {
+    const opts = Object.assign({ headers: getAdminHeaders() }, options || {});
+    const res = await fetch("/api/v2/nodes" + path, opts);
+    const data = await res.json().catch(function () {
+      return {};
+    });
+    if (!res.ok) {
+      const detail = typeof data.detail === "object" ? JSON.stringify(data.detail) : data.detail;
+      throw new Error(detail || "HTTP " + res.status);
+    }
+    return data;
+  }
+
   async function apiFetch(path, options) {
     const opts = Object.assign({ headers: getAdminHeaders() }, options || {});
     const res = await fetch(API_BASE + path, opts);
@@ -121,7 +134,13 @@
       const auditData = await apiFetch("/credentials/audit?limit=40");
       renderAudit(auditData.events || []);
 
-      setStatus("GDPACS sinkron.", false);
+      const guneStatus = await guneFetch("/status");
+      renderGuneNodes(guneStatus.nodes || []);
+
+      const guneHist = await guneFetch("/history?limit=30");
+      renderGuneHistory(guneHist.history || []);
+
+      setStatus("GDPACS & GUNE sinkron.", false);
     } catch (err) {
       setStatus("Memerlukan Admin API Key (klik 🔑 AUTH) untuk daftar lengkap: " + err.message, true);
     }
@@ -327,6 +346,147 @@
     });
   }
 
+  function showGuneInspector(title, payloadObj) {
+    const pre = document.getElementById("gune-detail-inspector");
+    if (!pre) return;
+    pre.style.display = "block";
+    pre.textContent = "=== " + title + " ===\n" + JSON.stringify(payloadObj, null, 2);
+  }
+
+  function renderGuneNodes(items) {
+    const container = document.getElementById("gune-nodes-list");
+    if (!container) return;
+    clearEl(container);
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.style.color = "#64748b";
+      empty.textContent = "Belum ada fork/node terdaftar melalui GUNE Universal Node Enrollment.";
+      container.appendChild(empty);
+      return;
+    }
+    items.forEach(function (n) {
+      const hb = n.last_heartbeat_epoch ? new Date(n.last_heartbeat_epoch * 1000).toISOString() : "never";
+      const subtitle =
+        "deploy=" + (n.deployment_id || "-") +
+        " • env=" + (n.runtime_environment || "-") +
+        " • op=" + (n.operator_id || "independent") +
+        " • repo=" + (n.fork_repo || n.upstream_repo || "-") + " (" + (n.fork_provenance_tier || "-") + ")" +
+        " • ver=" + (n.software_version || "-") + " / " + (n.gip_version || "GIP/2.0") +
+        " • cred=" + (n.credential_status || "-") +
+        " • health=" + (n.health_status || "-") + " (hb=" + hb + ")" +
+        " • infer=" + Boolean(n.inference_available) +
+        " • know=" + Boolean(n.knowledge_participation) +
+        " • train=" + Boolean(n.training_eligible) +
+        " • revoked=" + Boolean(n.revoked);
+
+      const actions = [
+        {
+          label: "RECEIPT & DETAILS",
+          onClick: function () {
+            showGuneInspector("GUNE Node & Signed Receipt: " + n.node_id, {
+              node_id: n.node_id,
+              deployment_id: n.deployment_id,
+              state: n.state,
+              fork_provenance_tier: n.fork_provenance_tier,
+              credential_id: n.credential_id,
+              credential_status: n.credential_status,
+              authorized_scopes: n.authorized_scopes,
+              enrollment_receipt: n.enrollment_receipt,
+            });
+          },
+        },
+        {
+          label: "CAPABILITIES",
+          onClick: function () {
+            showGuneInspector("Authorized Capabilities (v" + n.capability_version + "): " + n.node_id, n.authorized_capabilities);
+          },
+        },
+      ];
+      if (n.state === "ACTIVE" || n.state === "DEGRADED") {
+        if (n.credential_id) {
+          actions.push({
+            label: "↻ ROTATE KEY",
+            onClick: async function () {
+              try {
+                const res = await apiFetch("/credentials/rotate", {
+                  method: "POST",
+                  body: JSON.stringify({ credential_id: n.credential_id, grace_period_sec: 120 }),
+                });
+                if (res.api_key) showOneTimeSecret(res.api_key);
+                await refreshAll();
+              } catch (e) {
+                setStatus("Rotate node credential gagal: " + e.message, true);
+              }
+            },
+          });
+        }
+        actions.push({
+          label: "SUSPEND",
+          danger: true,
+          onClick: async function () {
+            try {
+              await guneFetch("/suspend", {
+                method: "POST",
+                body: JSON.stringify({ node_id: n.node_id, reason: "Suspended via GUNE dashboard" }),
+              });
+              await refreshAll();
+            } catch (e) {
+              setStatus("Suspend GUNE node gagal: " + e.message, true);
+            }
+          },
+        });
+      }
+      if (n.state !== "REVOKED") {
+        actions.push({
+          label: "✕ REVOKE",
+          danger: true,
+          onClick: async function () {
+            try {
+              await guneFetch("/credential/revoke", {
+                method: "POST",
+                body: JSON.stringify({ node_id: n.node_id, reason: "Revoked via GUNE dashboard" }),
+              });
+              await refreshAll();
+            } catch (e) {
+              setStatus("Revoke GUNE node gagal: " + e.message, true);
+            }
+          },
+        });
+      }
+      container.appendChild(
+        makeRowCard(
+          (n.node_name || "node") + " • " + n.node_id.slice(0, 18) + "... [" + n.state + "]",
+          subtitle,
+          actions
+        )
+      );
+    });
+  }
+
+  function renderGuneHistory(items) {
+    const container = document.getElementById("gune-history-list");
+    if (!container) return;
+    clearEl(container);
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.style.color = "#64748b";
+      empty.textContent = "Belum ada riwayat enrollment GUNE.";
+      container.appendChild(empty);
+      return;
+    }
+    items.forEach(function (ev) {
+      const line = document.createElement("div");
+      line.style.cssText =
+        "padding:5px 8px;border-left:2px solid #38bdf8;background:rgba(4,12,16,0.45);font-size:10.5px";
+      line.textContent =
+        "[" + (ev.from_state || "INIT") + " → " + ev.to_state + "] " +
+        "node=" + (ev.node_id ? ev.node_id.slice(0, 14) + "..." : "-") +
+        " • reason=" + ev.reason +
+        " • at=" + ev.created_at;
+      container.appendChild(line);
+    });
+  }
+
   function renderAudit(items) {
     const container = document.getElementById("gdpacs-audit-list");
     if (!container) return;
@@ -417,7 +577,7 @@
               owner_identity_type: "OPERATOR",
               owner_identity_id: "dashboard-operator",
               bound_resource_id: "role:" + (roleEl ? roleEl.value : "worker"),
-              scopes: ["node:heartbeat", "node:discover"],
+              scopes: ["service:communicate", "service:knowledge"],
               ttl_seconds: ttlEl ? Math.max(60, parseInt(ttlEl.value, 10) || 300) : 300,
             }),
           });
@@ -439,5 +599,44 @@
         switchTab(btn.getAttribute("data-tab") || "overview");
       });
     });
+
+    const genGuneBtn = document.getElementById("btn-gune-gen-cmd");
+    const copyGuneBtn = document.getElementById("btn-gune-copy-cmd");
+    if (genGuneBtn) {
+      genGuneBtn.addEventListener("click", function () {
+        const dep = (document.getElementById("gune-wiz-deploy-id")?.value || "fork-node-01").trim();
+        const repo = (document.getElementById("gune-wiz-fork-repo")?.value || "your-org/gajahmada-ai").trim();
+        const rt = (document.getElementById("gune-wiz-runtime")?.value || "vercel").trim();
+        const origin = window.location.origin;
+        const allowLocal = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+        const snippet = [
+          "python3 -c \"",
+          "from gajahmada_ai.enrollment import FileBackedVault, VercelNodeAdapter;",
+          "from gajahmada_ai.security.crypto import NodeIdentity;",
+          rt === "vercel"
+            ? "ident = NodeIdentity(key_path=None, allow_env_key_secret=True);"
+            : "ident = NodeIdentity(key_path='./node_key.pem');",
+          "adp = VercelNodeAdapter(central_url='" + origin + "', identity=ident, vault=FileBackedVault('./knowledge_store/gune_vault.json'), deployment_id='" + dep + "', fork_repo='" + repo + "', runtime_environment='" + rt + "', allow_local_central=" + (allowLocal ? "True" : "False") + ");",
+          "res = adp.enroll_or_resume();",
+          "print('STATE:', res['state'], 'NODE_ID:', adp.identity.node_id, 'CRED_ID:', adp.credential_id)\"",
+        ].join(" ");
+        const out = document.getElementById("gune-wiz-cmd-out");
+        if (out) {
+          out.textContent = snippet;
+          out.style.display = "block";
+        }
+        if (copyGuneBtn) copyGuneBtn.style.display = "inline-block";
+        setStatus("Perintah GUNE enrollment siap disalin dan dijalankan di node target.", false);
+      });
+    }
+    if (copyGuneBtn) {
+      copyGuneBtn.addEventListener("click", function () {
+        const out = document.getElementById("gune-wiz-cmd-out");
+        if (out && out.textContent && navigator.clipboard) {
+          navigator.clipboard.writeText(out.textContent);
+          setStatus("Perintah GUNE disalin ke clipboard.", false);
+        }
+      });
+    }
   });
 })();

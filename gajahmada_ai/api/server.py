@@ -98,6 +98,8 @@ from gajahmada_ai.survival import (
 from gajahmada_ai.security.audit import SecurityAuditLogger
 from gajahmada_ai.security.gdpacs import GDPACSService
 from gajahmada_ai.api.gdpacs_routes import create_gdpacs_router
+from gajahmada_ai.enrollment import GUNEService
+from gajahmada_ai.api.gune_routes import create_gune_router
 from gajahmada_ai.security.logging import CentralizedSecurityLogger, sanitize_exception, sanitize_text
 from gajahmada_ai.security.auth import AuthManager
 from gajahmada_ai.security.crypto import NodeIdentity
@@ -235,6 +237,7 @@ bitcoin_bridge: Optional[Any] = None
 unified_training_survival_core: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
 gdpacs_service: Optional[GDPACSService] = None
+gune_service: Optional[GUNEService] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -285,7 +288,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -304,13 +307,21 @@ def ensure_initialized():
     os.makedirs(storage_dir, exist_ok=True)
 
     if identity is None:
-        key_path = (
-            "/tmp/node_key.pem"
-            if IS_VERCEL
-            else (os.environ.get("GAJAHMADA_NODE_KEY_PATH", "").strip() or os.path.join(data_root, "node_key.pem"))
+        has_env_secret = bool(
+            os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_B64", "").strip()
+            or os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_PEM", "").strip()
         )
-        identity = NodeIdentity(key_path=key_path)
-        record_log("security.crypto", "OK", f"Ed25519 NodeIdentity loaded: {identity.node_id[:14]}...")
+        key_path = (
+            None
+            if (IS_VERCEL and has_env_secret)
+            else (
+                "/tmp/node_key.pem"
+                if IS_VERCEL
+                else (os.environ.get("GAJAHMADA_NODE_KEY_PATH", "").strip() or os.path.join(data_root, "node_key.pem"))
+            )
+        )
+        identity = NodeIdentity(key_path=key_path, allow_env_key_secret=True)
+        record_log("security.crypto", "OK", f"Ed25519 NodeIdentity loaded ({identity.identity_source}): {identity.node_id[:14]}...")
 
     if audit_logger is None:
         audit_logger = SecurityAuditLogger(storage_path=os.path.join(storage_dir, "security_audit.json"))
@@ -327,7 +338,11 @@ def ensure_initialized():
         )
 
     if gdpacs_service is None and os.environ.get("GAJAHMADA_GDPACS_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off"):
-        gdpacs_db_path = os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip() or os.path.join(storage_dir, "gdpacs.db")
+        gdpacs_db_path = (
+            os.environ.get("GAJAHMADA_REGISTRY_DB_PATH", "").strip()
+            or os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip()
+            or os.path.join(storage_dir, "gdpacs.db")
+        )
         gdpacs_service = GDPACSService(
             db_path=gdpacs_db_path,
             authority_identity=identity,
@@ -453,6 +468,20 @@ def ensure_initialized():
 
     if peer_discovery is None:
         peer_discovery = PeerDiscoveryRegistry()
+
+    if gune_service is None and gdpacs_service is not None:
+        gune_service = GUNEService(
+            gdpacs=gdpacs_service,
+            discovery=peer_discovery,
+            authority_identity=identity,
+            allow_local_endpoints=not IS_VERCEL,
+        )
+        record_log(
+            "enrollment.gune",
+            "OK",
+            f"GUNE Universal Node Enrollment active (backend={gune_service.store.backend_type})",
+            event="gune.initialized",
+        )
 
     if federation_registry is None:
         federation_registry = FederationRegistry(storage_path=os.path.join(storage_dir, "federation.json"))
@@ -752,10 +781,12 @@ def get_runtime_context() -> Dict[str, Any]:
         "unified_training_survival_core": unified_training_survival_core,
         "arbitration_engine": arbitration_engine,
         "gdpacs_service": gdpacs_service,
+        "gune_service": gune_service,
     }
 
 
 app.include_router(create_v2_router(get_runtime_context))
+app.include_router(create_gune_router(get_runtime_context))
 app.include_router(create_observatory_router(get_runtime_context))
 app.include_router(create_platform_router(get_runtime_context, _ROOT))
 app.include_router(create_survival_router(get_runtime_context))
