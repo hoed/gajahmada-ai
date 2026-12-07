@@ -31,7 +31,11 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_300m_config
-from gajahmada_ai.gnnm.bumblecore.export import generate_hf_model_card, validate_hf_model_card
+from gajahmada_ai.gnnm.bumblecore.export import (
+    generate_hf_model_card,
+    generate_hf_model_card_charts,
+    validate_hf_model_card,
+)
 from gajahmada_ai.gnnm.config import GNNMConfig
 from gajahmada_ai.gnnm.data.huggingface.hub_client import validate_hf_repo_id
 
@@ -168,6 +172,8 @@ def sync_model_card(
         "actual_steps": eff_actual_steps,
         "global_step": eff_global_step,
         "actual_tokens_processed": eff_tokens,
+        "source_checkpoint_sha256": (manifest or {}).get("source_checkpoint_sha256"),
+        "exported_at": (manifest or {}).get("exported_at") or datetime.now(timezone.utc).isoformat(),
         "validation_metrics": {"val_loss": eff_val_loss} if eff_val_loss is not None else {},
     }
 
@@ -175,10 +181,12 @@ def sync_model_card(
         cfg=cfg,
         repo_id=repo_id,
         training_metadata=training_metadata,
+        include_chart_images=True,
     )
+    chart_files = generate_hf_model_card_charts(cfg=cfg, training_metadata=training_metadata)
     card_check = validate_hf_model_card(
         readme_text,
-        expected_license="mit",
+        expected_license="apache-2.0",
         expected_training_status="TRAINED_WITH_PROVENANCE",
     )
     if not card_check["valid"]:
@@ -190,7 +198,7 @@ def sync_model_card(
     if manifest is None:
         manifest = {
             "format": "custom_gnnm_native",
-            "release": "bumblecore-2.6",
+            "release": "2.9.1",
             "transformers_auto_compatible": False,
             "safetensors_exported": True,
             "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -202,7 +210,7 @@ def sync_model_card(
             "files_sha256": {},
         }
 
-    manifest["release"] = "bumblecore-2.6"
+    manifest["release"] = "2.9.1"
     manifest["repo_id"] = repo_id
     manifest["card_synced_at"] = datetime.now(timezone.utc).isoformat()
     manifest["training_provenance"] = {
@@ -214,6 +222,8 @@ def sync_model_card(
     }
     files_sha = dict(manifest.get("files_sha256") or {})
     files_sha["README.md"] = readme_sha
+    for asset_path, asset_bytes in chart_files.items():
+        files_sha[asset_path] = _sha256_bytes(asset_bytes)
     manifest["files_sha256"] = files_sha
     manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
@@ -222,6 +232,11 @@ def sync_model_card(
         f.write(readme_bytes)
     with open(os.path.join(staging_dir, "artifact_manifest.json"), "wb") as f:
         f.write(manifest_bytes)
+    for asset_path, asset_bytes in chart_files.items():
+        full_asset = os.path.join(staging_dir, asset_path)
+        os.makedirs(os.path.dirname(full_asset), exist_ok=True)
+        with open(full_asset, "wb") as f:
+            f.write(asset_bytes)
 
     if not confirm_upload:
         return {
@@ -243,10 +258,11 @@ def sync_model_card(
             "readme_sha256": readme_sha,
         }
 
-    commit_msg = "Update BumbleCore 300M Release 2.6 Model Card & HF Dataset Governance spec"
+    commit_msg = "Update BumbleCore 300M Release 2.9.1 Model Card with charts, diagrams & live checkpoint provenance"
     files_to_commit = {
         "README.md": readme_bytes,
         "artifact_manifest.json": manifest_bytes,
+        **chart_files,
     }
 
     # Use huggingface_hub if installed; otherwise commit cleanly over httpx NDJSON API
@@ -279,7 +295,7 @@ def sync_model_card(
         "remote_manifest_preserved": remote_fetched,
         "repo_id": repo_id,
         "commit_url": commit_url,
-        "files_committed": ["README.md", "artifact_manifest.json"],
+        "files_committed": sorted(files_to_commit.keys()),
         "readme_sha256": readme_sha,
     }
 

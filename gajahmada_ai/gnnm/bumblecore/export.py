@@ -53,46 +53,154 @@ def classify_training_status(training_metadata: Optional[Dict[str, Any]]) -> str
     return "TRAINED_WITH_PROVENANCE"
 
 
+TARGET_PRETRAINING_TOKENS = 3_276_800_000
+
+
+def generate_hf_model_card_charts(
+    cfg: GNNMConfig,
+    *,
+    training_metadata: Optional[Dict[str, Any]] = None,
+) -> Dict[str, bytes]:
+    """Generate clean dark-themed SVG charts for Hugging Face Model Card visualization."""
+    params = cfg.estimate_parameters()
+    meta = training_metadata or {}
+    toks = int(meta.get("actual_tokens_processed") or 0)
+    gstep = int(meta.get("global_step") or meta.get("actual_steps") or 0)
+    stage = str(meta.get("stage") or "pretraining").upper()
+    val_m = meta.get("validation_metrics") or {}
+    val_loss = val_m.get("val_loss", meta.get("val_loss"))
+    val_loss_str = f"{float(val_loss):.5f}" if val_loss is not None else "N/A"
+    pct = min(100.0, (toks / TARGET_PRETRAINING_TOKENS) * 100.0) if toks > 0 else 0.0
+    bar_w = max(8.0, round(660.0 * (pct / 100.0), 1)) if toks > 0 else 0.0
+
+    progress_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="760" height="210" viewBox="0 0 760 210">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07111a"/>
+      <stop offset="100%" stop-color="#0b1d2e"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="210" rx="14" fill="url(#bg)" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="28" y="34" fill="#e0f7ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">GNNM-BumbleCore-300M — Live Training Checkpoint Progress</text>
+  <text x="28" y="56" fill="#94a3b8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="12">Stage: {stage} · Auto-synced from checkpoint provenance</text>
+
+  <rect x="28" y="76" width="162" height="58" rx="8" fill="#0f2438" stroke="#1e4976"/>
+  <text x="40" y="96" fill="#7dd3fc" font-family="sans-serif" font-size="11">TOKENS PROCESSED</text>
+  <text x="40" y="120" fill="#ffffff" font-family="ui-monospace,monospace" font-size="16" font-weight="700">{toks:,}</text>
+
+  <rect x="206" y="76" width="162" height="58" rx="8" fill="#0f2438" stroke="#1e4976"/>
+  <text x="218" y="96" fill="#7dd3fc" font-family="sans-serif" font-size="11">TARGET BUDGET</text>
+  <text x="218" y="120" fill="#ffffff" font-family="ui-monospace,monospace" font-size="16" font-weight="700">3,276,800,000</text>
+
+  <rect x="384" y="76" width="162" height="58" rx="8" fill="#0f2438" stroke="#1e4976"/>
+  <text x="396" y="96" fill="#7dd3fc" font-family="sans-serif" font-size="11">GLOBAL STEP</text>
+  <text x="396" y="120" fill="#ffffff" font-family="ui-monospace,monospace" font-size="16" font-weight="700">{gstep:,}</text>
+
+  <rect x="562" y="76" width="170" height="58" rx="8" fill="#0f2438" stroke="#1e4976"/>
+  <text x="574" y="96" fill="#7dd3fc" font-family="sans-serif" font-size="11">VALIDATION LOSS</text>
+  <text x="574" y="120" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="16" font-weight="700">{val_loss_str}</text>
+
+  <text x="28" y="158" fill="#cbd5e1" font-family="ui-monospace,monospace" font-size="12">Target Token Budget Completion: {pct:.2f}% ({toks:,} / 3,276,800,000)</text>
+  <rect x="28" y="168" width="660" height="18" rx="9" fill="#0f172a" stroke="#334155"/>
+  <rect x="28" y="168" width="{bar_w}" height="18" rx="9" fill="url(#bar)"/>
+  <text x="698" y="182" fill="#38bdf8" font-family="ui-monospace,monospace" font-size="12" font-weight="700">{pct:.2f}%</text>
+</svg>
+"""
+
+    corpus_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="760" height="220" viewBox="0 0 760 220">
+  <rect width="760" height="220" rx="14" fill="#07111a" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="28" y="34" fill="#e0f7ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">Target Pretraining Corpus Mix (3.2768B Tokens · 55% Source Cap)</text>
+
+  <text x="28" y="72" fill="#e2e8f0" font-family="sans-serif" font-size="13">Indonesian (id)</text>
+  <rect x="270" y="58" width="420" height="18" rx="4" fill="#0f172a"/>
+  <rect x="270" y="58" width="168" height="18" rx="4" fill="#06b6d4"/>
+  <text x="448" y="72" fill="#67e8f9" font-family="ui-monospace,monospace" font-size="12" font-weight="700">40%</text>
+
+  <text x="28" y="104" fill="#e2e8f0" font-family="sans-serif" font-size="13">Multilingual (EN / MS / JV / SU)</text>
+  <rect x="270" y="90" width="420" height="18" rx="4" fill="#0f172a"/>
+  <rect x="270" y="90" width="84" height="18" rx="4" fill="#38bdf8"/>
+  <text x="364" y="104" fill="#7dd3fc" font-family="ui-monospace,monospace" font-size="12" font-weight="700">20%</text>
+
+  <text x="28" y="136" fill="#e2e8f0" font-family="sans-serif" font-size="13">Logical &amp; Math Reasoning</text>
+  <rect x="270" y="122" width="420" height="18" rx="4" fill="#0f172a"/>
+  <rect x="270" y="122" width="63" height="18" rx="4" fill="#818cf8"/>
+  <text x="343" y="136" fill="#a5b4fc" font-family="ui-monospace,monospace" font-size="12" font-weight="700">15%</text>
+
+  <text x="28" y="168" fill="#e2e8f0" font-family="sans-serif" font-size="13">Encyclopedia &amp; Factual</text>
+  <rect x="270" y="154" width="420" height="18" rx="4" fill="#0f172a"/>
+  <rect x="270" y="154" width="63" height="18" rx="4" fill="#10b981"/>
+  <text x="343" y="168" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="12" font-weight="700">15%</text>
+
+  <text x="28" y="200" fill="#e2e8f0" font-family="sans-serif" font-size="13">Programming &amp; Code</text>
+  <rect x="270" y="186" width="420" height="18" rx="4" fill="#0f172a"/>
+  <rect x="270" y="186" width="42" height="18" rx="4" fill="#f59e0b"/>
+  <text x="322" y="200" fill="#fcd34d" font-family="ui-monospace,monospace" font-size="12" font-weight="700">10%</text>
+</svg>
+"""
+
+    return {
+        "assets/training_progress.svg": progress_svg.encode("utf-8"),
+        "assets/corpus_mix_chart.svg": corpus_svg.encode("utf-8"),
+    }
+
+
 def generate_hf_model_card(
     cfg: GNNMConfig,
-    repo_id: str = "GajahMada/GNNM-BumbleCore-300M",
+    repo_id: str = "Hoedhud/GNNM_bumblecore_300m",
     training_metadata: Optional[Dict[str, Any]] = None,
     benchmark_report: Optional[Dict[str, Any]] = None,
+    include_chart_images: bool = True,
 ) -> str:
-    """Generate an honest Hugging Face README.md model card without fabricated scores or false pretrained claims."""
+    """Generate the Release 2.9.1 Hugging Face README.md model card with live checkpoint provenance, charts, and diagrams."""
     params = cfg.estimate_parameters()
     training_status = classify_training_status(training_metadata)
 
     if training_status == "TRAINED_WITH_PROVENANCE" and training_metadata:
-        stage_lbl = training_metadata.get("stage", "pretraining")
+        stage_lbl = str(training_metadata.get("stage", "pretraining"))
         actual_steps = int(training_metadata.get("actual_steps") or 0)
         global_step = int(training_metadata.get("global_step") or actual_steps)
         toks = int(training_metadata.get("actual_tokens_processed") or 0)
+        pct = min(100.0, (toks / TARGET_PRETRAINING_TOKENS) * 100.0)
         val_m = training_metadata.get("validation_metrics") or {}
         val_loss = val_m.get("val_loss", training_metadata.get("val_loss"))
-        val_str = f" | Validation loss: `{val_loss}`" if val_loss is not None else ""
-        init_from = training_metadata.get("initialized_from_pretraining")
-        init_str = (
-            f" | Initialized from pretraining step `{init_from.get('pretrained_global_step')}`"
-            if isinstance(init_from, dict) and init_from.get("pretrained_global_step") is not None
-            else ""
-        )
+        val_str = f"`{float(val_loss):.5f}`" if val_loss is not None else "N/A"
+        ckpt_sha = str(training_metadata.get("source_checkpoint_sha256") or "N/A")
+        synced_at = str(training_metadata.get("exported_at") or "N/A")
         train_summary = (
             f"Status: `{training_status}` | Stage: `{stage_lbl}` | "
             f"Global step: `{global_step:,}` (last session steps: `{actual_steps:,}`) | "
-            f"Tokens processed: `{toks:,}` / `3,276,800,000` target budget{val_str}{init_str}."
+            f"Tokens processed: `{toks:,}` / `3,276,800,000` (`{pct:.2f}%`) | Validation loss: {val_str}."
         )
+        provenance_table = f"""| Metric | Published value |
+| :--- | :--- |
+| Training stage | `{stage_lbl}` |
+| Global step | `{global_step:,}` |
+| Last session steps | `{actual_steps:,}` |
+| Tokens processed | `{toks:,}` |
+| Target token budget | `3,276,800,000` |
+| Approximate target-budget progress | `{pct:.2f}%` |
+| Validation loss | {val_str} |
+| Checkpoint SHA-256 | `{ckpt_sha}` |
+| Last provenance sync | `{synced_at}` |
+| Production benchmark | Not attached / not established |"""
     elif training_status == "SMOKE_TEST_ONLY" and training_metadata:
+        toks = int(training_metadata.get("actual_tokens_processed") or 0)
+        actual_steps = int(training_metadata.get("actual_steps") or 0)
         train_summary = (
             f"Status: `{training_status}` (NOT a production pretrained model) | "
-            f"Smoke steps: `{training_metadata.get('actual_steps')}`, "
-            f"Smoke tokens: `{training_metadata.get('actual_tokens_processed')}`."
+            f"Smoke steps: `{actual_steps}`, Smoke tokens: `{toks}`."
         )
+        provenance_table = f"| Status | `{training_status}` (smoke test only, `{toks}` tokens) |"
     else:
         train_summary = (
             f"Status: `{training_status}` — architecture/untrained weights only; "
             "NOT pretrained on production data."
         )
+        provenance_table = f"| Status | `{training_status}` (architecture/untrained weights only; NOT pretrained) |"
 
     eval_summary = (
         f"Overall local held-out score: `{benchmark_report.get('overall_score')}` "
@@ -101,62 +209,215 @@ def generate_hf_model_card(
         else "No production benchmark results attached yet."
     )
 
+    charts_block = (
+        "\n![Live Training Checkpoint Progress](assets/training_progress.svg)\n"
+        if include_chart_images
+        else ""
+    )
+    corpus_chart_block = (
+        "\n![Target Pretraining Corpus Mix](assets/corpus_mix_chart.svg)\n"
+        if include_chart_images
+        else ""
+    )
+
     return f"""---
-license: apache-2.0
 language:
-  - id
-  - en
-  - ms
-  - jv
-  - su
+- id
+- en
+- ms
+- jv
+- su
 library_name: gajahmada-gnnm
+license: apache-2.0
+pipeline_tag: text-generation
 tags:
-  - gajahmada
-  - gnnm
-  - bumblecore
-  - custom-transformer
-  - indonesian
-  - multilingual
+- gajahmada
+- gajahmada-gnnm
+- bumblecore
+- custom-transformer
+- indonesian
+- multilingual
+- sovereign-ai
+- experimental
 ---
 
-# {cfg.name} (`{repo_id}`)
+# {cfg.name}
 
-**Full Name:** GajahMada GNNM BumbleCore 300M (Release 2.8.3)  
-**Source Repository:** [github.com/hoed/gajahmada-ai](https://github.com/hoed/gajahmada-ai) · **Live Control Plane:** [gajahmada.vercel.app](https://gajahmada.vercel.app/)  
-**Architecture:** Custom Native GNNM Decoder-Only Transformer (`Pre-Norm RMSNorm + RoPE + GQA + SwiGLU + Gradient Checkpointing`, **NOT** standard Hugging Face `transformers` AutoModel format — load with `gajahmada_ai.gnnm.inference.GNNMInferenceEngine`).
+### GajahMada Native Neural Model · Release 2.9.1
+
+**A lightweight, from-scratch decoder-only Transformer developed for the GajahMada AI sovereign and distributed intelligence ecosystem.**
+
+[Hugging Face Model](https://huggingface.co/{repo_id}) · [Source Repository](https://github.com/hoed/gajahmada-ai) · [GajahMada Control Plane](https://gajahmada.vercel.app)
+
+> **Release note — 2.9.1:** This release aligns the model card and ecosystem integration documentation with the GajahMada AI architecture (including GUNE, GDPACS, Unified Survival Core, and 3D Brain Network observability). Training checkpoint metrics below are **automatically synchronized** from the published `artifact_manifest.json` training provenance whenever a checkpoint is exported or synced.
+
+---
 
 ## Model Specifications
-- **Exact Trainable Parameters:** `{params:,}` (`{params / 1e6:.2f}M`)
-- **Layers / Hidden / Heads (Q:KV) / FFN:** `{cfg.n_layers}` / `{cfg.d_model}` / `{cfg.n_heads}:{cfg.n_kv_heads}` / `{cfg.d_ff}`
-- **Vocabulary Size / Context Length:** `{cfg.vocab_size:,}` (`gnnm-bpe-v1` lossless byte-level BPE) / `{cfg.max_seq_len}`
-- **Artifact Formats:** `model.safetensors` + native `model.pt` (`max_logit_diff = 0.0` verified parity; excludes optimizer state)
 
-## Dataset Governance & Corpus Mix (Release 2.8.3)
-Curated through the 13-module **GNNM Hugging Face Dataset Acquisition & Governance Pipeline** (`gajahmada_ai/gnnm/data/huggingface/`):
-- **Fail-Closed Governance:** 6-tier license classification, sealed `ReviewerApprovalEvidence`, 9-state SQLite WAL `HuggingFaceDatasetRegistry` (`READY_FOR_TRAINING` gate), Unicode NFC + PII redaction, quality filtering, and SHA-256 + 64-bit SimHash cross-split deduplication.
-- **Target Pretraining Mix (`3,276,800,000` tokens, 55% single-source dominance cap):** Indonesian (`40%`), Multilingual EN/MS/JV/SU (`20%`), Logical & Mathematical Reasoning (`15%`), Encyclopedia & Factual Knowledge (`15%`), and Programming Python/JS/TS/C++/SQL (`10%`).
-- **4-Format SFT Support:** `instruction/response`, `question/answer`, multi-turn `messages`, and ShareGPT `conversations` with `-100` prompt target masking.
+| Field | Description |
+| :--- | :--- |
+| Model name | `{cfg.name}` |
+| Model family | GajahMada Neural Network Model (GNNM) |
+| Model-card release | `2.9.1` |
+| Architecture | Custom decoder-only Transformer |
+| Trainable parameters | `{params:,}` (`{params / 1e6:.2f}M`) |
+| Layers | `{cfg.n_layers}` |
+| Hidden dimension | `{cfg.d_model:,}` |
+| Attention | Grouped-Query Attention (`{cfg.n_heads}` query heads / `{cfg.n_kv_heads}` KV heads) |
+| Feed-forward dimension | `{cfg.d_ff:,}` |
+| Normalization | Pre-Norm RMSNorm |
+| Positional encoding | RoPE |
+| MLP | SwiGLU |
+| Vocabulary | `{cfg.vocab_size:,}` (`gnnm-bpe-v1`, lossless byte-level BPE) |
+| Context length | `{cfg.max_seq_len:,}` tokens |
+| Published artifacts | Safetensors (`model.safetensors`) and native PyTorch (`model.pt`) |
+| Intended ecosystem | GajahMada AI |
+| Model license | Apache-2.0 |
+
+**Architecture compatibility:** BumbleCore uses a custom native GNNM implementation (**NOT** standard Hugging Face `transformers` AutoModel format). Use the GajahMada inference implementation and the matching tokenizer/configuration.
+
+## Position in the GajahMada AI Ecosystem
+
+```mermaid
+flowchart TD
+    USER["User / Application"] --> GM["GajahMada AI Control Plane"]
+    GM --> CONV["Conversation & Model Router"]
+    CONV --> ARB["Answer Quality / Arbitration Layer"]
+    ARB --> INF["BumbleCore Native Inference"]
+    INF --> MODEL["GNNM-BumbleCore-300M<br/>303.35M parameters"]
+
+    GM --> AWI["AWI<br/>Web search, crawl & source validation"]
+    GM --> KNOW["Hybrid Knowledge & RAG<br/>SQLite / BM25 / optional FAISS"]
+    GM --> MEM["Five-Tier Persistent Memory<br/>Scoped access & provenance"]
+
+    AWI --> ARB
+    KNOW --> ARB
+    MEM --> ARB
+
+    GM --> GIP["GIP/2.0<br/>Authenticated node communication"]
+    GM --> ENROLL["GUNE + GDPACS<br/>Node enrollment & authorization"]
+    GIP --> NODES["Authorized GajahMada Nodes"]
+    ENROLL --> NODES
+```
+
+### Ecosystem Integration Status
+
+| GajahMada component | Relationship to BumbleCore | Status / qualification |
+| :--- | :--- | :--- |
+| GNNM Transformer | Native model architecture and inference | Experimental |
+| BumbleCore Inference Server | Serves model inference outside the control-plane runtime | Experimental; requires compatible local/GPU host |
+| Remote HTTPS Gateway | Connects GajahMada control plane to a remote inference host | Integration available; deployment configuration required |
+| Conversation & model router | Selects model/runtime and manages conversational flow | Platform integration |
+| AWI | Retrieves and validates external web evidence | GajahMada service; not contained in model weights |
+| Hybrid Knowledge / RAG | Supplies retrieved documents and factual context | GajahMada service; optional FAISS, SQLite/BM25 retrieval |
+| Five-Tier Memory | Provides scoped persistent memory and knowledge context | GajahMada service; access policies apply |
+| GIP/2.0 | Authenticated communication between nodes | Protocol integration |
+| GDPACS | Credential, access-control and authorization services | Platform security integration |
+| GUNE | Universal Node Enrollment for independently operated nodes and forks | Enrollment integration; policy-controlled |
+| Collaborative training | Coordinates distributed training-related work | Experimental / partial |
+| Survival / PoI | GajahMada continuity, contribution accounting and recovery services | Experimental / gated |
+| Bitcoin integration | Optional anchoring / identity / settlement integration | Optional and gated; not required for inference |
+
+## Model Architecture
+
+```mermaid
+flowchart TD
+    A["Input text"] --> B["GNNM-BPE Tokenizer<br/>32,000 vocabulary"]
+    B --> C["Token Embedding"]
+    C --> D["24 × Transformer Decoder Blocks"]
+    subgraph BLOCK["Each decoder block"]
+      E["Pre-Norm RMSNorm"] --> F["RoPE + Grouped-Query Attention<br/>16 Q heads / 4 KV heads"]
+      F --> G["Residual connection"]
+      G --> H["Pre-Norm RMSNorm"]
+      H --> I["SwiGLU Feed-Forward<br/>dimension 2,816"]
+      I --> J["Residual connection"]
+    end
+    D --> K["Final RMSNorm"]
+    K --> L["Language Modeling Head"]
+    L --> M["Next-token logits / generation"]
+```
 
 ## Training & Evaluation Status
+
 - **Training Status:** `{training_status}`
 - **Training Provenance:** {train_summary}
 - **Evaluation Status:** {eval_summary}
+{charts_block}
+{provenance_table}
 
-## Limitations
-- A 300M-parameter model is a lightweight sovereign foundation milestone, not a frontier general-intelligence model; pretraining convergence toward the full `3,276,800,000`-token budget is ongoing via exact-state GPU resume (`--resume auto`).
-- Verify factual claims against GajahMada's Hybrid Knowledge Architecture (`FAISS CPU` + `SQLite WAL` + Knowledge Graph).
+**Important:** These values describe the published training provenance, not proof of convergence or production readiness. Validation loss is meaningful only alongside the dataset split, tokenizer, evaluation procedure, and checkpoint identity.
 
-## Loading Locally
-```python
-from gajahmada_ai.gnnm.inference import GNNMInferenceEngine
-engine = GNNMInferenceEngine("./models/bumblecore-300m-export")
-print(engine.generate("Apa itu Sumpah Palapa?", max_new_tokens=64))
+### Training Workflow
+
+```mermaid
+flowchart LR
+    A["Dataset discovery"] --> B["License & provenance review"]
+    B --> C["Quality filtering / PII handling"]
+    C --> D["Deduplication & split validation"]
+    D --> E["Streaming pretraining"]
+    E --> F["Checkpoint + recovery metadata"]
+    F --> G["Validation & independent evaluation"]
+    G --> H["Safetensors export"]
+    H --> I["Auto-synced Model Card / HF release"]
 ```
 
-## License & Legal Disclaimer
-- **Model & Code License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) (includes contributor patent grant).
-- **Documentation & Whitepaper:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
-- **Legal Disclaimer:** Outputs from this model are provided strictly for technical informational and research reference and **do not constitute legal advice** (*bukan merupakan nasihat hukum resmi*), do not replace consultation with a licensed advocate/legal counsel, and do not establish an attorney-client relationship.
+### Target Corpus Mix
+{corpus_chart_block}
+| Corpus category | Target share |
+| :--- | ---: |
+| Indonesian (`id`) | 40% |
+| Multilingual (`en` / `ms` / `jv` / `su`) | 20% |
+| Logical and mathematical reasoning | 15% |
+| Encyclopedia and factual knowledge | 15% |
+| Programming (`python` / `js` / `ts` / `c++` / `sql`) | 10% |
+| **Total (3.2768B token budget, 55% source cap)** | **100%** |
+
+## Limitations
+
+- A 303.35M-parameter model is a lightweight research model, not a frontier-scale general-purpose model; the current training budget is not yet complete.
+- Early or intermediate checkpoints may produce incoherent, repetitive, incomplete, or factually incorrect outputs.
+- RAG, AWI, persistent memory, node networking, wallet authentication, and Bitcoin-related functions belong to the GajahMada platform, not to the standalone model weights.
+- No production benchmark, independent security certification, or production-readiness certification is claimed here.
+
+## Loading Locally
+
+```python
+from gajahmada_ai.gnnm.inference import GNNMInferenceEngine
+
+engine = GNNMInferenceEngine("./models/bumblecore-300m-export")
+result = engine.generate("Apa itu Sumpah Palapa?", max_new_tokens=64)
+print(result)
+```
+
+### Deployment Pattern
+
+```mermaid
+flowchart TD
+    A["GajahMada UI / API"] --> B["Model Router"]
+    B --> C{{"Native inference available?"}}
+    C -->|Yes| D["Authenticated HTTPS Gateway"]
+    D --> E["BumbleCore Inference Host<br/>CPU / GPU"]
+    E --> F["GNNM-BumbleCore-300M"]
+    C -->|No| G["Transparent fallback<br/>AWI / RAG / symbolic reasoning"]
+```
+
+## Security, Governance & Supporting Team
+
+- Keep inference credentials and node private keys out of source code, public logs, and client-side environment variables; use least-privilege GUNE + GDPACS node capabilities.
+- **Supporting Team (GNNM Research & Engineering):** Hoed · Ronald Chandra · Yunan Nasution.
+
+## Licensing and Distribution
+
+- **Model & Code License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+- **Documentation & Whitepaper:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Legal Disclaimer:** Outputs are provided for technical research reference only and do not constitute legal advice.
+
+## References
+
+- [BumbleCore 300M — Hugging Face](https://huggingface.co/{repo_id})
+- [GajahMada AI — GitHub](https://github.com/hoed/gajahmada-ai)
+- [Hugging Face Model Cards Documentation](https://huggingface.co/docs/hub/en/model-cards)
 """
 
 
@@ -291,15 +552,28 @@ def export_inference_artifact(
         safetensors_used = True
 
     card_path = os.path.join(export_dir, "README.md")
+    source_sha = _sha256_file(src_pt_path)
+    exported_at = datetime.now(timezone.utc).isoformat()
+    enriched_meta = dict(training_metadata or {})
+    enriched_meta.setdefault("source_checkpoint_sha256", source_sha)
+    enriched_meta.setdefault("exported_at", exported_at)
     card_text = generate_hf_model_card(
         cfg,
         repo_id=repo_id,
-        training_metadata=training_metadata,
+        training_metadata=enriched_meta,
         benchmark_report=benchmark_report,
+        include_chart_images=True,
     )
     with open(card_path, "w", encoding="utf-8") as f:
         f.write(card_text)
     exported_files.append("README.md")
+
+    for rel_asset, asset_bytes in generate_hf_model_card_charts(cfg, training_metadata=enriched_meta).items():
+        asset_full = os.path.join(export_dir, rel_asset)
+        os.makedirs(os.path.dirname(asset_full), exist_ok=True)
+        with open(asset_full, "wb") as af:
+            af.write(asset_bytes)
+        exported_files.append(rel_asset)
 
     hashes = {fn: _sha256_file(os.path.join(export_dir, fn)) for fn in exported_files}
     val_metrics = (training_metadata or {}).get("validation_metrics") or {}
@@ -308,7 +582,7 @@ def export_inference_artifact(
         "release": "bumblecore-2.8.3",
         "transformers_auto_compatible": False,
         "safetensors_exported": safetensors_used,
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": exported_at,
         "model_name": cfg.name,
         "exact_parameters": cfg.estimate_parameters(),
         "repo_id": repo_id,
@@ -326,7 +600,7 @@ def export_inference_artifact(
             "dataset_manifest_sha256": (training_metadata or {}).get("dataset_manifest_sha256"),
             "tokenizer_sha256": (training_metadata or {}).get("tokenizer_sha256"),
         },
-        "source_checkpoint_sha256": _sha256_file(src_pt_path),
+        "source_checkpoint_sha256": source_sha,
         "config_tokenizer_consistent": True,
         "excludes_optimizer_state": True,
         "files_sha256": hashes,
@@ -435,6 +709,8 @@ RELEASE_ARTIFACT_ALLOWLIST = {
     "README.md",
     "artifact_manifest.json",
     "LICENSE",
+    "assets/training_progress.svg",
+    "assets/corpus_mix_chart.svg",
 }
 
 FORBIDDEN_UPLOAD_PATTERNS = (
