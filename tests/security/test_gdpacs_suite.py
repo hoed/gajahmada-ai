@@ -286,6 +286,38 @@ def test_automatic_node_pairing_replay_protection_and_least_privilege(tmp_path):
     assert svc.authorize(raw_api_key=node_key, required_scope="node:heartbeat", expected_owner_id=worker.node_id).allowed is False
 
 
+def _ensure_checkpoint_for_test(ckpt_dir: Path, tmp_path: Path, model_id: str) -> Path:
+    """Use real on-disk checkpoint when present; build a valid minimal safetensors checkpoint on CI where weights are gitignored."""
+    has_meta = (ckpt_dir / "config.json").is_file() and (ckpt_dir / "tokenizer.json").is_file()
+    has_weights = (ckpt_dir / "model.safetensors").is_file() or (ckpt_dir / "model.pt").is_file()
+    if has_meta and has_weights:
+        return ckpt_dir
+
+    import shutil
+    import struct
+    from gajahmada_ai.gnnm.config import GNNMConfig
+    from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+
+    synth = tmp_path / f"ci_ckpt_{model_id}"
+    synth.mkdir(parents=True, exist_ok=True)
+    if (ckpt_dir / "config.json").is_file():
+        shutil.copy2(ckpt_dir / "config.json", synth / "config.json")
+    else:
+        GNNMConfig(name=model_id, vocab_size=512, d_model=64, n_layers=2, n_heads=2, n_kv_heads=2, d_ff=128).save(
+            str(synth / "config.json")
+        )
+    if (ckpt_dir / "tokenizer.json").is_file():
+        shutil.copy2(ckpt_dir / "tokenizer.json", synth / "tokenizer.json")
+    else:
+        tok = GNNMBPETokenizer()
+        tok.train(["GajahMada sovereign AI checkpoint pairing verification corpus."], target_vocab_size=300)
+        tok.save(str(synth / "tokenizer.json"))
+
+    hdr = json.dumps({"weight": {"dtype": "F32", "shape": [2, 2], "data_offsets": [0, 16]}}).encode("utf-8")
+    (synth / "model.safetensors").write_bytes(struct.pack("<Q", len(hdr)) + hdr + (b"\x00" * 16))
+    return synth
+
+
 @pytest.mark.parametrize(
     "model_id,family,rel_dir",
     [
@@ -295,9 +327,7 @@ def test_automatic_node_pairing_replay_protection_and_least_privilege(tmp_path):
     ],
 )
 def test_automatic_model_pairing_real_checkpoints_and_gcid(tmp_path, model_id, family, rel_dir):
-    ckpt_dir = REPO_ROOT / rel_dir
-    if not ckpt_dir.exists():
-        pytest.skip(f"Checkpoint directory not present: {ckpt_dir}")
+    ckpt_dir = _ensure_checkpoint_for_test(REPO_ROOT / rel_dir, tmp_path, model_id)
 
     svc = GDPACSService(db_path=str(tmp_path / f"model_{model_id}.db"))
 
