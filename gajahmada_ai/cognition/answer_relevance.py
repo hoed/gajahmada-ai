@@ -39,8 +39,122 @@ _ORDINALS = {
 _CURRENT_WORDS = {"sekarang", "terkini", "terbaru", "kini", "current", "now", "latest"}
 _CURRENT_ANSWER_HINTS = ("saat ini", "sekarang", "terkini", "kini", "menjabat sejak", "current", "now")
 _COMPOUND_TERMS = ("ibu kota", "kota besar", "mata uang", "lagu kebangsaan", "bahasa resmi")
+_ABBR_PROTECT_RE = re.compile(r"\b([A-Z]|Ir|Dr|Drs|Prof|Hj|Ing|Mr|Mrs|Ms|St|No|Jl|Tn|Ny|dll|dsb|dst|vs|dkk)\.")
+_OVERVIEW_START_RE = re.compile(
+    r"^\s*(?:"
+    r"siapa(?:kah)?|who\s+(?:is|was|are|were)|who\b|"
+    r"apa(?:kah)?\s+(?:itu|yang\s+dimaksud(?:\s+dengan)?|arti|makna|definisi|pengertian)\b|"
+    r"what\s+(?:is|are|was|were|does)\b|"
+    r"jelaskan|terangkan|ceritakan|deskripsikan|uraikan|explain|describe|tell\s+me\s+about"
+    r")\b",
+    re.IGNORECASE,
+)
+_NARROW_ROLE_OR_SLOT_RE = re.compile(
+    r"\b(?:"
+    r"presiden|wakil\s+presiden|perdana\s+menteri|menteri|gubernur|bupati|wali\s*kota|raja|ratu|kaisar|sultan|"
+    r"ketua|kepala|direktur|ceo|pendiri|penemu|pencipta|penulis|pelatih|kapten|pemenang|juara|"
+    r"ibu\s*kota|ibukota|mata\s+uang|lagu\s+kebangsaan|bahasa\s+resmi|rumus|simbol|lambang|"
+    r"president|prime\s+minister|king|queen|founder|inventor|author|creator|winner|capital|currency"
+    r")\b",
+    re.IGNORECASE,
+)
+_DEFINITIONAL_PREDICATE_RE = re.compile(
+    r"\b(?:"
+    r"adalah|merupakan|ialah|dikenal\s+sebagai|berarti|mengacu\s+pada|"
+    r"is\s+an?|are\s+|was\s+an?|were\s+|refers\s+to|known\s+as"
+    r")\b",
+    re.IGNORECASE,
+)
+_ID_QUERY_CUE_RE = re.compile(
+    r"\b(?:siapa|siapakah|apa|apakah|bagaimana|mengapa|kenapa|kapan|dimana|berapa|jelaskan|terangkan|ceritakan|pengertian|definisi|arti|adalah|yang|dari|untuk|dengan|saat\s+ini|ibu\s+kota)\b",
+    re.IGNORECASE,
+)
+_EN_QUERY_CUE_RE = re.compile(
+    r"\b(?:who|what|where|when|why|how|explain|describe|tell\s+me|which|is|are|was|were)\b",
+    re.IGNORECASE,
+)
+_ID_PROSE_CUE_RE = re.compile(
+    r"\b(?:adalah|merupakan|ialah|yang|dan|dari|seorang|sebuah|untuk|dengan|pada|lahir|asal|dalam|sebagai)\b",
+    re.IGNORECASE,
+)
+_EN_PROSE_CUE_RE = re.compile(
+    r"\b(?:is\s+an?|was\s+an?|who\s+|born\s+|from\s+|with\s+|for\s+|the\s+|and\s+|known\s+as)\b",
+    re.IGNORECASE,
+)
 
 _TOKEN_RE = re.compile(r"[a-z0-9\u00c0-\u024f]+(?:-[a-z0-9]+)*", re.IGNORECASE)
+
+
+def split_clean_sentences(text: str) -> List[str]:
+    """Split prose into sentences without breaking academic/honorific abbreviations like 'Ir.' or 'B.J.'."""
+    raw = (text or "").strip()
+    if not raw:
+        return []
+    protected = _ABBR_PROTECT_RE.sub(lambda m: m.group(1) + "\x00", raw)
+    parts = re.split(r"(?<=[.!?])\s+", protected)
+    return [p.replace("\x00", ".").strip() for p in parts if p and p.strip()]
+
+
+def detect_query_language(question: str) -> str:
+    q = (question or "").strip()
+    id_hits = len(_ID_QUERY_CUE_RE.findall(q))
+    en_hits = len(_EN_QUERY_CUE_RE.findall(q))
+    if en_hits > id_hits:
+        return "en"
+    if id_hits > 0:
+        return "id"
+    return "unknown"
+
+
+def is_overview_or_definition_query(question: str) -> bool:
+    """True when the user asks who an entity is or what a concept means (unqualified overview),
+    as opposed to a narrow slot/ordinal/date/count factoid."""
+    q = (question or "").strip()
+    if not q or not _OVERVIEW_START_RE.search(q):
+        return False
+    terms = extract_focus_terms(q)
+    if any(t.kind in ("ordinal", "current", "date", "number", "year", "compound") for t in terms):
+        return False
+    # Differentiate "Siapa Messi?" (entity biography) from "Siapa presiden Indonesia?" (role lookup)
+    ql = q.lower()
+    if re.match(r"^\s*(?:siapa(?:kah)?|who)\b", ql) and _NARROW_ROLE_OR_SLOT_RE.search(ql):
+        return False
+    return True
+
+
+def definitional_lead_quality(question: str, unit: str, unit_index: int = 0) -> float:
+    """Tie-breaker quality score (never inflates `relevance_score`) preferring true biographical
+    or conceptual definitions in the user's language over random short trivia sentences."""
+    txt = (unit or "").strip()
+    if not txt:
+        return -1.0
+    bonus = 0.0
+    if _DEFINITIONAL_PREDICATE_RE.search(txt):
+        bonus += 0.50
+    elif len(txt.split()) <= 6 and ":" in txt:
+        # Terse verbless Wikidata-style label ("Lionel Messi: pemain sepak bola Argentina")
+        bonus -= 0.25
+    if unit_index == 0:
+        bonus += 0.30
+    elif unit_index == 1:
+        bonus += 0.10
+    if txt[-1] in ".!?":
+        bonus += 0.08
+
+    q_lang = detect_query_language(question)
+    id_cues = len(_ID_PROSE_CUE_RE.findall(txt))
+    en_cues = len(_EN_PROSE_CUE_RE.findall(txt))
+    if q_lang == "id":
+        if id_cues > en_cues:
+            bonus += 0.25
+        elif en_cues > id_cues + 1:
+            bonus -= 0.25
+    elif q_lang == "en":
+        if en_cues > id_cues:
+            bonus += 0.25
+        elif id_cues > en_cues + 1:
+            bonus -= 0.25
+    return round(bonus, 4)
 
 
 def _tokens(text: str) -> List[str]:
@@ -153,24 +267,36 @@ def relevance_score(question: str, answer: str, context_title: str = "") -> floa
     return hit / total if total else 1.0
 
 
-def _split_units(passage: str) -> Tuple[str, List[str]]:
+def _split_units_with_groups(passage: str) -> Tuple[str, List[Tuple[int, str]]]:
     clean = _strip_markup(passage).strip()
     lines = [ln.strip() for ln in clean.split("\n") if ln.strip()]
     # Only an explicit header line ending with ':' in a multi-line passage may lend context to
     # the lines under it; independent sentences joined by newlines (e.g. RAG chunks) must NEVER
-    # credit each other with the first sentence's terms.
+    # credit each other with the first sentence's terms or merge across newline chunk boundaries.
     title = lines[0] if len(lines) > 1 and len(lines[0]) <= 120 and lines[0].rstrip().endswith(":") else ""
-    units: List[str] = []
-    for ln in lines:
+    grouped_units: List[Tuple[int, str]] = []
+    for line_idx, ln in enumerate(lines):
         # "Heading: body" -> score the body only; a heading must not make unrelated body text look relevant.
         m = re.match(r"^([^:]{3,100}):\s+(.{40,})$", ln)
         if m:
             ln = m.group(2)
-        if len(ln) > 260:
-            units.extend(s.strip() for s in re.split(r"(?<=[.!?])\s+", ln) if s.strip())
+        # Split inline numbered enumerations "(1) ... (2) ... (3) ..." into distinct group IDs so an ordinal
+        # query selects only the requested item rather than the entire multi-item list.
+        if re.search(r"\(1\)\s+.+\(2\)\s+", ln):
+            parts = [p.strip(" ,;") for p in re.split(r"(?=\(\d{1,2}\)\s+)", ln) if p.strip(" ,;")]
+            for sub_i, part in enumerate(parts):
+                grouped_units.append((line_idx * 1000 + sub_i, part))
+        elif len(ln) > 260:
+            for s in split_clean_sentences(ln):
+                grouped_units.append((line_idx, s))
         else:
-            units.append(ln)
-    return title, units
+            grouped_units.append((line_idx, ln))
+    return title, grouped_units
+
+
+def _split_units(passage: str) -> Tuple[str, List[str]]:
+    title, grouped = _split_units_with_groups(passage)
+    return title, [u for _, u in grouped]
 
 
 def select_best_passage(
@@ -179,30 +305,47 @@ def select_best_passage(
     min_score: float = 0.6,
 ) -> Optional[Tuple[str, float]]:
     """Return (best text window, score) from `passages` that addresses the question, else None."""
+    is_overview = is_overview_or_definition_query(question)
+    clip_limit = 480 if is_overview else 420
     best: Optional[Tuple[str, float]] = None
+    best_rank: Optional[Tuple[float, ...]] = None
     for passage in passages:
         if not passage or not passage.strip():
             continue
-        title, units = _split_units(passage)
-        for i, unit in enumerate(units):
+        title, grouped_units = _split_units_with_groups(passage)
+        for i, (grp_id, unit) in enumerate(grouped_units):
             window = unit
-            score = relevance_score(question, unit, context_title=title if title != unit else "")
-            if i + 1 < len(units):  # try 2-unit window for answers spanning two sentences
-                w2 = f"{unit} {units[i + 1]}"
-                s2 = relevance_score(question, w2, context_title=title if title != unit else "")
+            ctx_t = title if title != unit else ""
+            score = relevance_score(question, unit, context_title=ctx_t)
+            # Only merge consecutive sentences from the SAME paragraph/chunk (never across independent RAG lines)
+            if i + 1 < len(grouped_units) and grouped_units[i + 1][0] == grp_id:
+                next_unit = grouped_units[i + 1][1]
+                w2 = f"{unit} {next_unit}"
+                s2 = relevance_score(question, w2, context_title=ctx_t)
                 if s2 > score + 0.15:
                     window, score = w2, s2
+                elif (
+                    is_overview
+                    and score >= min_score
+                    and _DEFINITIONAL_PREDICATE_RE.search(unit)
+                    and len(next_unit) >= 24
+                    and not re.match(r"^\s*(?:[•\-\*]|\d+[.)])\s", next_unit)
+                    and len(w2) <= clip_limit
+                ):
+                    window = w2
+                    score = max(score, s2)
             if score < min_score:
                 continue
             shown = window if window == title or not title.endswith(":") else f"{title} {window}"
-            shown = _clip(shown.strip())
-            better = (
-                best is None
-                or round(score, 2) > round(best[1], 2)
-                or (round(score, 2) == round(best[1], 2) and len(shown) < len(best[0]))
-            )
-            if better:
+            shown = _clip(shown.strip(), limit=clip_limit)
+            if is_overview:
+                def_q = definitional_lead_quality(question, unit, unit_index=i)
+                rank = (round(score, 2), round(def_q, 2), float(-i), float(-abs(len(shown) - 240)))
+            else:
+                rank = (round(score, 2), float(-len(shown)))
+            if best is None or best_rank is None or rank > best_rank:
                 best = (shown, score)
+                best_rank = rank
     return best
 
 

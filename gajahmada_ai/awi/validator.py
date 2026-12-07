@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from gajahmada_ai.cognition.answer_relevance import relevance_score
+from gajahmada_ai.cognition.answer_relevance import detect_query_language, relevance_score
 
 
 class SourceTier:
@@ -112,23 +112,84 @@ class AWISourceValidator:
             excerpt=content[:600],
         )
 
-    @staticmethod
-    def _detect_numeric_or_polarity_conflict(sources: List[ValidatedSource]) -> Optional[str]:
+    _QUANTITATIVE_QUERY_RE = re.compile(
+        r"(?i)\b(?:"
+        r"berapa|harga|kurs|jumlah|kapasitas|luas|tinggi|berat|massa|jarak|populasi|penduduk|"
+        r"suhu|temperatur|persen|persentase|biaya|tarif|gaji|umur|usia|kapan|tahun\s+berapa|tanggal\s+berapa|"
+        r"how\s+many|how\s+much|price|capacity|population|distance|height|area|temperature|when|what\s+year"
+        r")\b"
+    )
+    _ID_TEXT_RE = re.compile(
+        r"(?i)\b(?:adalah|merupakan|ialah|yang|dan|dari|seorang|sebuah|untuk|dengan|pada|lahir|asal)\b"
+    )
+
+    @classmethod
+    def _detect_numeric_or_polarity_conflict(
+        cls,
+        sources: List[ValidatedSource],
+        query: str = "",
+    ) -> Optional[str]:
         if len(sources) < 2:
             return None
-        # Compare key numbers across independent domains
+
+        # 1. Check genuine semantic / attribute / numeric contradiction across independent domains
+        try:
+            from gajahmada_ai.arbitration.contradiction_detector import ArbitrationContradictionDetector
+
+            det = ArbitrationContradictionDetector()
+            seen_pairs: set[tuple[str, str]] = set()
+            for i in range(len(sources)):
+                for j in range(i + 1, len(sources)):
+                    da, db = sources[i].domain, sources[j].domain
+                    if not da or not db or da == db:
+                        continue
+                    pair = (min(da, db), max(da, db))
+                    if pair in seen_pairs:
+                        continue
+                    seen_pairs.add(pair)
+                    hit = det.check_texts(
+                        kind="EVIDENCE_VS_EVIDENCE",
+                        id_a=da,
+                        text_a=sources[i].excerpt,
+                        id_b=db,
+                        text_b=sources[j].excerpt,
+                    )
+                    if hit is not None:
+                        return f"Sumber {da} berbeda klaim faktual dengan {db} ({hit.reason})."
+        except Exception:
+            pass
+
+        # 2. Raw cross-domain number-set comparison ONLY when the question itself asks a quantitative/date fact.
+        # Non-numeric overview/biography queries ("siapa messi", "apa itu fotosintesis") naturally mention
+        # complementary numbers across sources (e.g. birth year 1987 on Wikipedia vs 8 Ballon d'Or or Q615 on Wikidata).
+        if query and not cls._QUANTITATIVE_QUERY_RE.search(query):
+            return None
+
         domain_nums: Dict[str, set[str]] = {}
         for s in sources:
-            nums = set(re.findall(r"\b\d+(?:[.,]\d+)?\b", s.excerpt))
+            cleaned = re.sub(r"https?://\S+|\bQ\d+\b", " ", s.excerpt)
+            nums = set(re.findall(r"\b\d+(?:[.,]\d+)?\b", cleaned))
             if nums:
                 domain_nums.setdefault(s.domain, set()).update(nums)
         if len(domain_nums) >= 2:
             doms = list(domain_nums.keys())
             s0, s1 = domain_nums[doms[0]], domain_nums[doms[1]]
-            # If both report numbers for the same query and share zero numbers, flag conflict
+            # If both report numbers for the same quantitative query and share zero numbers, flag conflict
             if s0 and s1 and not (s0 & s1):
                 return f"Sumber {doms[0]} ({', '.join(sorted(s0)[:3])}) berbeda dengan {doms[1]} ({', '.join(sorted(s1)[:3])})."
         return None
+
+    @classmethod
+    def _language_affinity_bonus(cls, query_lang: str, src: ValidatedSource) -> float:
+        if query_lang == "id":
+            if src.domain.startswith("id.") or src.domain.endswith(".id") or src.language == "id":
+                return 0.05
+            if len(cls._ID_TEXT_RE.findall(src.excerpt)) >= 2:
+                return 0.04
+        elif query_lang == "en":
+            if src.domain.startswith("en.") or src.language == "en":
+                return 0.04
+        return 0.0
 
     def assess_evidence_set(
         self,
@@ -137,15 +198,21 @@ class AWISourceValidator:
         *,
         min_relevance: float = 0.45,
     ) -> Dict[str, Any]:
+        q_lang = detect_query_language(query)
         validated = [self.validate_source(query, it) for it in raw_items]
         accepted = [
             s for s in validated
             if s.relevance_score >= min_relevance and s.verification_status != "REJECTED_LOW_RELEVANCE"
         ]
-        accepted.sort(key=lambda s: (s.relevance_score * 0.6 + s.credibility_score * 0.4), reverse=True)
+        accepted.sort(
+            key=lambda s: (
+                s.relevance_score * 0.6 + s.credibility_score * 0.4 + self._language_affinity_bonus(q_lang, s)
+            ),
+            reverse=True,
+        )
 
         unique_domains = {s.domain for s in accepted if s.domain}
-        conflict_note = self._detect_numeric_or_polarity_conflict(accepted[:4])
+        conflict_note = self._detect_numeric_or_polarity_conflict(accepted[:4], query=query)
 
         if not accepted:
             evidence_status = "UNVERIFIED"

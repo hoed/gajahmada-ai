@@ -222,10 +222,20 @@ class UniversalArbitrationPolicy:
                             contrib_models.append(ev.model_id)
 
         # Extract the highest-quality, question-specific factual sentence from verified evidence
+        from gajahmada_ai.cognition.answer_relevance import (
+            definitional_lead_quality,
+            is_overview_or_definition_query,
+            split_clean_sentences,
+        )
+
         q_low = (query_analysis.query or "").strip().lower()
-        is_who_q = bool(re.match(r"^(siapa|who)\b", q_low))
+        is_who_q = bool(re.match(r"^(siapa|siapakah|who)\b", q_low))
         is_when_q = bool(re.match(r"^(kapan|when|tanggal\s+berapa|tahun\s+berapa)\b", q_low))
+        is_overview_q = is_overview_or_definition_query(query_analysis.query or "")
         compound_terms = re.findall(r"\b(?:vitamin|tipe|kelas|pasal|ayat)\s+[a-z0-9]{1,4}\b", q_low)
+        _BIO_DEF_RE = re.compile(
+            r"(?i)\b(?:adalah|merupakan|ialah|dikenal\s+sebagai|is\s+an?|was\s+an?|are\s+|were\s+)\b"
+        )
         _NON_PERSON_CAPS = {
             "amerika serikat", "united states", "lampu pijar", "gramedia literasi",
             "written by", "biografi dan", "jawa timur", "jawa barat", "jawa tengah",
@@ -236,12 +246,18 @@ class UniversalArbitrationPolicy:
             "deklarasi kemerdekaan", "perbesar ilustrasi", "ekonomi modern", "presidensi",
             "budaya unesco", "asia tenggara", "visi indonesia", "indonesia emas",
             "era reformasi", "mahkamah konstitusi", "otonomi daerah",
+            "sepatu emas", "sepatu emas eropa", "piala dunia", "liga champions",
+            "major league", "major league soccer", "inter miami", "tim nasional",
         }
         _DATE_RE = re.compile(
             r"(?i)\b(\d{1,2}\s+(?:januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|(?:1[5-9]\d{2}|20[0-2]\d))\b"
         )
         _PERSON_RE = re.compile(
-            r"\b((?:(?:Prof|Dr|Ir|Ing|Drs)\.\s+){1,3}[A-Z][a-zA-Z\.]{1,}(?:\s+[A-Z][a-zA-Z\.]{1,}){0,3}|[A-Z][a-z]{2,}(?:\s+[A-Z][a-z\.]{1,}){1,3})\b"
+            r"\b("
+            r"(?:(?:Prof|Dr|Ir|Ing|Drs|K\.H|H)\.\s*){1,4}(?:[A-Z]\.\s*){0,3}[A-Z][a-zA-Z\.]{1,}(?:\s+[A-Z][a-zA-Z\.]{1,}){0,3}|"
+            r"(?:[A-Z]\.\s*){1,3}[A-Z][a-z]{2,}(?:\s+[A-Z][a-z\.]{1,}){0,2}|"
+            r"[A-Z][a-z]{2,}(?:\s+[A-Z][a-z\.]{1,}){1,3}"
+            r")\b"
         )
 
         def _extract_best_evidence_answer() -> Optional[str]:
@@ -249,13 +265,16 @@ class UniversalArbitrationPolicy:
                 return None
             ord_q = re.search(r"\bke-(\d+)\b", q_low)
             stop = {
-                "siapa", "mana", "berapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa",
+                "siapa", "siapakah", "mana", "berapa", "kapan", "dimana", "bagaimana", "mengapa", "kenapa",
+                "apa", "apakah", "itu", "jelaskan", "terangkan", "ceritakan", "arti", "definisi", "pengertian",
                 "adalah", "yang", "dari", "untuk", "dengan", "tentang", "nama", "pada", "saat",
                 "ini", "sekarang", "bagi", "what", "where", "when", "which", "who", "the", "and", "for",
             }
             q_toks = [w for w in re.findall(r"[a-z0-9]{3,}", q_low) if w not in stop]
             if not q_toks:
                 return None
+            generic_role_words = {"presiden", "menteri", "gubernur", "raja", "ratu", "ibukota", "kota", "negara", "president", "minister", "capital"}
+            specific_q_toks = [t for t in q_toks if t not in generic_role_words]
             best_score = 0.0
             best_sent: Optional[str] = None
             for ev_item in clean_ev:
@@ -264,21 +283,29 @@ class UniversalArbitrationPolicy:
                 raw = re.sub(r"^(?:Lompat ke isi|Dari Wikipedia bahasa Indonesia, ensiklopedia bebas|Jump to content|login register logout[^\n]*|MENU detikcom|Langsung ke konten utama)\s*", "", raw, flags=re.I)
                 raw = re.sub(r"(?:URL berhasil disalin|Tautan telah disalin|Cancel Yang sedang ramai dicari|Loading\.\.\.)\s*", "\n", raw, flags=re.I)
                 raw = re.sub(r"[ \t]+", " ", raw).strip()
-                sents = re.split(r"(?<=[.!?])\s+|\n+", raw)
-                for s in sents:
+                sents: List[str] = []
+                for blk in raw.split("\n"):
+                    if ord_q and re.search(r"\(1\)\s+.+\(2\)\s+", blk):
+                        sents.extend(p.strip(" ,;") for p in re.split(r"(?=\(\d{1,2}\)\s+)", blk) if p.strip(" ,;"))
+                    else:
+                        sents.extend(split_clean_sentences(blk))
+                for idx_s, s in enumerate(sents):
                     s_clean = s.strip()
-                    if len(s_clean) < 28 or len(s_clean) > 750:
+                    if len(s_clean) < 20 or len(s_clean) > 750:
                         continue
                     s_low = s_clean.lower()
                     if s_low.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan", "lihat pula", "login ", "menu ", "berita dan informasi", "perbesar ", "ilustrasi ", "foto:", "gambar:", "baca juga:")):
                         continue
-                    if is_when_q and s_low.startswith("urutan presiden"):
+                    if (is_when_q or ord_q) and s_low.startswith("urutan presiden"):
                         continue
                     if ord_q and f"ke-{ord_q.group(1)}" not in s_low and f"({ord_q.group(1)})" not in s_low:
                         continue
                     if any(bp in s_low for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten", "loading...")):
                         continue
-                    hits = sum(1 for t in q_toks if t in s_low)
+                    # Never match a passage on generic role words alone (e.g. "presiden") when the specific entity ("rusia") is absent
+                    if specific_q_toks and not any(re.search(rf"\b{re.escape(st)}\b", s_low) for st in specific_q_toks):
+                        continue
+                    hits = sum(1 for t in q_toks if re.search(rf"\b{re.escape(t)}\b", s_low))
                     if hits == 0:
                         continue
                     cov = hits / len(q_toks)
@@ -289,6 +316,7 @@ class UniversalArbitrationPolicy:
                         else:
                             comp_bonus = -0.30
                     fact_bonus = 0.20 if any(k in s_low for k in (" adalah ", " merupakan ", " adalah sebuah ", " menjadi ", " menjabat ", " ditemukan ", " penemu ", " diproklamasikan ", " memproklamasikan ", " berperan ", " berfungsi ", " bermanfaat ", " melindungi ", " meningkatkan ", " membantu ", " menjaga ", " mencegah ")) else 0.0
+                    overview_bonus = 0.25 * definitional_lead_quality(query_analysis.query or "", s_clean, unit_index=idx_s) if is_overview_q else 0.0
                     who_bonus = 0.0
                     if is_who_q:
                         if any(rd in s_low for rd in ("adalah kepala negara", "adalah kepala pemerintahan", "adalah jabatan", "adalah posisi", "mata uang", "ibu kota", "luas wilayah", "bendera ", "deklarasi kemerdekaan", "ditandatangani pada", "ekonomi terbesar")):
@@ -296,7 +324,7 @@ class UniversalArbitrationPolicy:
                         persons = [m.group(1) for m in _PERSON_RE.finditer(s_clean) if m.group(1).lower() not in _NON_PERSON_CAPS]
                         if persons:
                             who_bonus += 0.40
-                        else:
+                        elif not is_overview_q:
                             who_bonus -= 0.35
                     when_bonus = 0.0
                     if is_when_q:
@@ -305,10 +333,19 @@ class UniversalArbitrationPolicy:
                         else:
                             when_bonus -= 0.25
                     punct_bonus = 0.1 if s_clean[-1] in ".!?" else -0.15
-                    sc = cov * 0.65 + rel_w * 0.15 + fact_bonus + comp_bonus + who_bonus + when_bonus + punct_bonus
+                    sc = cov * 0.65 + rel_w * 0.15 + fact_bonus + comp_bonus + overview_bonus + who_bonus + when_bonus + punct_bonus
                     if sc > best_score and cov >= 0.33:
                         best_score = sc
-                        best_sent = s_clean
+                        cand_out = s_clean
+                        if (
+                            is_overview_q
+                            and _BIO_DEF_RE.search(s_clean)
+                            and idx_s + 1 < len(sents)
+                            and len(sents[idx_s + 1].strip()) >= 24
+                            and len(s_clean) + 1 + len(sents[idx_s + 1].strip()) <= 480
+                        ):
+                            cand_out = f"{s_clean} {sents[idx_s + 1].strip()}"
+                        best_sent = cand_out
             return best_sent if best_score >= 0.42 else None
 
         ev_answer = _extract_best_evidence_answer()
@@ -323,6 +360,8 @@ class UniversalArbitrationPolicy:
             if al.startswith(("lompat ke", "daftar ", "sekilas tentang", "dampak penemuan")) or (is_when_q and al.startswith("urutan presiden")):
                 return True
             if any(bp in al for bp in ("written by", "gramedia literasi", "biografi dan sejarahnya", "langsung ke konten")):
+                return True
+            if is_overview_q and (not _BIO_DEF_RE.search(ans_text)) and _BIO_DEF_RE.search(ev_answer):
                 return True
             if is_who_q:
                 cand_persons = [m.group(1) for m in _PERSON_RE.finditer(ans_text) if m.group(1).lower() not in _NON_PERSON_CAPS]

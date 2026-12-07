@@ -142,18 +142,66 @@ class AWIEvidenceFusion:
         }
 
 
-def _extract_direct_answer_sentence(query: str, passage: str) -> str:
-    """Extract the single most directly responsive sentence rather than raw paragraph concatenation."""
-    from gajahmada_ai.cognition.answer_relevance import relevance_score
+def _strip_source_title_prefix(text: str) -> str:
+    """Drop synthetic 'Article Title (Wikipedia ID): ' prefix when the excerpt itself is a full sentence."""
+    clean = (text or "").strip()
+    m = re.match(r"^([^:\n]{2,100}):\s+(.{36,})$", clean, flags=re.DOTALL)
+    if m:
+        body = m.group(2).strip()
+        if body and (body[-1] in ".!?…" or len(body.split()) >= 7):
+            return body
+    return clean
 
-    text = (passage or "").strip()
+
+def _extract_direct_answer_sentence(query: str, passage: str) -> str:
+    """Extract the most directly responsive answer window (complete definition + key context for
+    entity/concept overview questions; crisp direct sentence for narrow factoids)."""
+    from gajahmada_ai.cognition.answer_relevance import (
+        definitional_lead_quality,
+        is_overview_or_definition_query,
+        relevance_score,
+        split_clean_sentences,
+    )
+
+    text = _strip_source_title_prefix(passage)
     if not text:
         return ""
-    sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 12]
+    sents = [s.strip() for s in split_clean_sentences(text) if len(s.strip()) >= 12]
     if len(sents) <= 1:
         return text
-    scored = sorted(((relevance_score(query, s), len(s), s) for s in sents), key=lambda x: (round(x[0], 3), -x[1]), reverse=True)
-    best_score, _, best_sent = scored[0]
+
+    is_overview = is_overview_or_definition_query(query)
+    if is_overview:
+        scored_ov = sorted(
+            (
+                (
+                    round(relevance_score(query, s), 3),
+                    round(definitional_lead_quality(query, s, unit_index=idx), 3),
+                    -idx,
+                    idx,
+                    s,
+                )
+                for idx, s in enumerate(sents)
+            ),
+            reverse=True,
+        )
+        best_rel, _, _, best_idx, best_sent = scored_ov[0]
+        if best_rel >= 0.45:
+            if (
+                best_idx + 1 < len(sents)
+                and len(sents[best_idx + 1]) >= 24
+                and len(best_sent) + 1 + len(sents[best_idx + 1]) <= 480
+            ):
+                return f"{best_sent} {sents[best_idx + 1]}".strip()
+            return best_sent
+        return text
+
+    scored = sorted(
+        ((relevance_score(query, s), len(s), idx, s) for idx, s in enumerate(sents)),
+        key=lambda x: (round(x[0], 3), -x[1], -x[2]),
+        reverse=True,
+    )
+    best_score, _, _, best_sent = scored[0]
     if best_score >= 0.45:
         return best_sent
     return text

@@ -34,8 +34,12 @@ def extract_atomic_claims(text: str, max_claims: int = 12) -> List[str]:
     """Deterministically split an answer into verifiable atomic factual claims."""
     if not text or not text.strip():
         return []
-    # Strip reference footers before claim extraction
-    body = re.split(r"\n?---\s*\n?📚", text, maxsplit=1)[0]
+    # Strip reference / provenance footers before claim extraction so citation metadata is not treated as unsupported factual claims
+    body = re.split(
+        r"\n?---\s*\n?📚|\n\nSumber:\s*\n|\n\nDiperiksa pada:\s*|\n\nCatatan perbedaan sumber:\s*",
+        text,
+        maxsplit=1,
+    )[0]
     raw_parts = _SENTENCE_SPLIT_RE.split(body.strip())
     claims: List[str] = []
     seen = set()
@@ -45,8 +49,26 @@ def extract_atomic_claims(text: str, max_claims: int = 12) -> List[str]:
         if len(clean) < 12:
             continue
         low = clean.lower()
-        if any(low.startswith(p) for p in ("---", "📚", "referensi:", "sumber:")):
+        if any(
+            low.startswith(p)
+            for p in (
+                "---",
+                "📚",
+                "referensi:",
+                "sumber:",
+                "diperiksa pada:",
+                "catatan perbedaan sumber:",
+            )
+        ):
             continue
+        # Skip pure markdown link citation lines like "[Title](https://...) (domain · Tier)"
+        if re.match(r"^\[[^\]]+\]\(https?://[^\s)]+\)", clean):
+            continue
+        if low.startswith("konteks internal:"):
+            clean = clean[len("konteks internal:") :].strip()
+            low = clean.lower()
+            if len(clean) < 12:
+                continue
         if clean.endswith("?"):
             continue
         if low in seen:

@@ -490,8 +490,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const elLogFilterService = document.getElementById('log-filter-service');
   const elBtnToggleDebugLogs = document.getElementById('btn-toggle-debug-logs');
 
+  const MAX_TERMINAL_LOG_LINES = 200;
+
   function appendSafeLogLine(prefix, message, colorClass) {
     if (!elWatchTerminal) return;
+    const wasNearBottom =
+      elWatchTerminal.children.length === 0 ||
+      (elWatchTerminal.scrollHeight - elWatchTerminal.scrollTop - elWatchTerminal.clientHeight) <= 36;
     const div = document.createElement('div');
     div.className = 't-line';
     const dimSpan = document.createElement('span');
@@ -503,10 +508,17 @@ document.addEventListener('DOMContentLoaded', () => {
     div.appendChild(dimSpan);
     div.appendChild(msgSpan);
     elWatchTerminal.appendChild(div);
-    while (elWatchTerminal.children.length > 40) {
-      elWatchTerminal.removeChild(elWatchTerminal.firstChild);
+    while (elWatchTerminal.children.length > MAX_TERMINAL_LOG_LINES) {
+      const first = elWatchTerminal.firstChild;
+      const removedHeight = first && first.offsetHeight ? first.offsetHeight + 2 : 0;
+      elWatchTerminal.removeChild(first);
+      if (!wasNearBottom && removedHeight > 0) {
+        elWatchTerminal.scrollTop = Math.max(0, elWatchTerminal.scrollTop - removedHeight);
+      }
     }
-    elWatchTerminal.scrollTop = elWatchTerminal.scrollHeight;
+    if (wasNearBottom) {
+      elWatchTerminal.scrollTop = elWatchTerminal.scrollHeight;
+    }
   }
 
   function logWatch(category, text) {

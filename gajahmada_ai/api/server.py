@@ -1304,8 +1304,6 @@ async def ai_chat(req: ChatRequest, request: Request):
             extra_sources=extra_sources,
         )
         response = composed.text
-        if session is not None and session.key != "ephemeral":
-            conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)
 
     # AWI Integration: engage when internal knowledge is insufficient or query router requires web/hybrid
     awi_payload: Optional[Dict[str, Any]] = None
@@ -1377,7 +1375,8 @@ async def ai_chat(req: ChatRequest, request: Request):
                 )
                 awi_payload = awi_res
                 if awi_res.get("sources"):
-                    response = awi_res["answer"]
+                    # Keep prose clean in /ai/chat because structured citations are returned in `sources`
+                    response = re.split(r"\n\nSumber:\s*\n", str(awi_res["answer"] or ""), maxsplit=1)[0].strip()
                     extra_sources = [
                         {
                             "title": s.get("title", s.get("domain", "Sumber")),
@@ -1632,6 +1631,8 @@ async def ai_chat(req: ChatRequest, request: Request):
                 expected_request_id=fin_res.request_id,
             )
     arbitration_payload = fin_res.to_contract_dict()
+    if not legacy_style and session is not None and session.key != "ephemeral":
+        conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)
 
     if is_priv_caller and arbitration_engine is not None and arbitration_engine.feedback_store is not None and fin_res.raw_arbitration is not None:
         try:
@@ -1736,6 +1737,24 @@ async def ai_chat(req: ChatRequest, request: Request):
         f"POST /ai/chat processed in {elapsed}s (rag_matches={matched_docs}, block=#{block_idx}, status={reasoning_res.verification_status})",
     )
 
+    _awi_used_gnnm = bool(((awi_payload or {}).get("retrieval_metadata") or {}).get("used_gnnm"))
+    _awi_has_sources = bool(awi_payload and awi_payload.get("sources"))
+    _abstained_final = bool(arbitration_payload and arbitration_payload.get("abstained"))
+    _effective_origin = (
+        "unavailable"
+        if _abstained_final
+        else (
+            ("native_bumblecore" if _awi_used_gnnm else "knowledge_evidence")
+            if _awi_has_sources
+            else (composed.origin if composed else (reasoning_res.capabilities_used or {}).get("answer_origin"))
+        )
+    )
+    _effective_native_gen = (
+        True
+        if (_awi_has_sources and _awi_used_gnnm and not _abstained_final)
+        else (bool(composed.native_bumblecore_generated) if composed else None)
+    )
+
     return {
         "response": response,
         "time_taken": elapsed,
@@ -1753,8 +1772,8 @@ async def ai_chat(req: ChatRequest, request: Request):
         "strategy_version": learning_outcome.get("strategy_version", 1),
         "procedural_record_id": learning_outcome.get("procedural_record_id"),
         "intent": intent_res.intent.value,
-        "answer_origin": composed.origin if composed else (reasoning_res.capabilities_used or {}).get("answer_origin"),
-        "native_bumblecore_generated": bool(composed.native_bumblecore_generated) if composed else None,
+        "answer_origin": _effective_origin,
+        "native_bumblecore_generated": _effective_native_gen,
         "selected_model": (reasoning_res.capabilities_used or {}).get("selected_model") or model_sel.get("effective_model"),
         "active_model_id": (reasoning_res.capabilities_used or {}).get("active_model_id"),
         "model_available": bool(model_sel.get("available", True)),

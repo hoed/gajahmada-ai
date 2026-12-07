@@ -108,7 +108,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="/ui/style.css?v=17.0">
+  <link rel="stylesheet" href="/ui/style.css?v=17.1">
   <style>
     /* Interactive clickable cues & HUD Action Toast */
     [data-interactive],
@@ -334,6 +334,19 @@
       overflow: visible !important;
     }
 
+    body:not(.view-home) .panel-graph {
+      flex: 0 0 auto !important;
+      overflow: hidden !important;
+    }
+
+    body:not(.view-home) .top-arch-grid {
+      height: 215px;
+      min-height: 215px;
+      max-height: 215px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+
     body:not(.view-home) .middle-row {
       min-height: 410px !important;
       align-items: stretch !important;
@@ -438,22 +451,55 @@
       border-radius: 3px;
       display: flex;
       flex-direction: column;
-      min-height: 0;
+      height: 205px;
+      min-height: 205px;
+      max-height: 205px;
       overflow: hidden;
     }
 
     .top-logs-hdr {
-      height: 19px;
-      min-height: 19px;
-      padding: 0 8px;
+      height: auto;
+      min-height: 22px;
+      padding: 2px 8px;
       background: #0a120f;
       border-bottom: 1px solid #172721;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px;
+      flex-shrink: 0;
       font-size: 8.5px;
       color: #f59e0b;
       font-weight: 700;
+    }
+
+    #watch-terminal.terminal-screen {
+      flex: 1 1 0 !important;
+      height: 0;
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(45, 212, 191, 0.45) #050807;
+    }
+
+    #watch-terminal.terminal-screen::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #watch-terminal.terminal-screen::-webkit-scrollbar-track {
+      background: #050807;
+    }
+
+    #watch-terminal.terminal-screen::-webkit-scrollbar-thumb {
+      background: rgba(45, 212, 191, 0.42);
+      border-radius: 3px;
+    }
+
+    #watch-terminal.terminal-screen::-webkit-scrollbar-thumb:hover {
+      background: rgba(45, 212, 191, 0.72);
     }
 
     .panel-3d-network {
@@ -737,6 +783,7 @@
       .top-arch-grid {
         grid-template-columns: 1fr 1fr !important;
         height: auto !important;
+        max-height: none !important;
       }
 
       .top-arch-grid>.panel-metrics {
@@ -751,9 +798,11 @@
         min-height: 270px !important;
       }
 
-      .bottom-row>.top-logs-box {
-        min-height: 210px !important;
-        max-height: 260px !important;
+      .bottom-row>.top-logs-box,
+      .top-arch-grid>.top-logs-box {
+        height: 240px !important;
+        min-height: 240px !important;
+        max-height: 240px !important;
       }
 
       .pipeline-strip {
@@ -2583,7 +2632,7 @@
   </div>
 
   <script type="module" src="/ui/analytics.js?v=22.0"></script>
-  <script src="/ui/app.js?v=23.0"></script>
+  <script src="/ui/app.js?v=23.1"></script>
   <script src="/ui/gdpacs.js?v=2.0"></script>
 </body>
 

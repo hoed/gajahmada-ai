@@ -736,9 +736,11 @@ body {
 
 /* ─── PANEL 02: SYSTEM LOGS ─── */
 .terminal-screen {
-  flex: 1;
+  flex: 1 1 0;
   padding: 6px 8px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   font-size: 9.5px;
   line-height: 1.48;
   display: flex;
@@ -1772,6 +1774,7 @@ body {
   .top-arch-grid {
     grid-template-columns: 1fr 1fr !important;
     height: auto !important;
+    max-height: none !important;
   }
   .top-arch-grid > .panel-metrics {
     grid-column: 1 / -1 !important;
@@ -1783,9 +1786,11 @@ body {
     order: -1 !important;
     min-height: 270px !important;
   }
-  .bottom-row > .top-logs-box {
-    min-height: 210px !important;
-    max-height: 260px !important;
+  .bottom-row > .top-logs-box,
+  .top-arch-grid > .top-logs-box {
+    height: 240px !important;
+    min-height: 240px !important;
+    max-height: 240px !important;
   }
   .pipeline-strip {
     height: auto !important;
