@@ -2,9 +2,9 @@
 
 ## Maturity Classification
 - **6-Dimension `ModelEvaluationGate` (`gajahmada_ai/learning/evaluation_gate.py`):** **IMPLEMENTED AND TESTED**
-- **Train/Validation Dataset Leakage Detection:** **IMPLEMENTED AND TESTED**
-- **Baseline Regression Delta Comparison:** **IMPLEMENTED AND TESTED**
-- **Large-Scale External Multilingual Benchmark Suites (1,000+ Held-Out Items):** **PLANNED**
+- **Train/Validation Dataset Leakage Detection & Split Decontamination (`gajahmada_ai/gnnm/evaluation/dataset_separation.py`):** **IMPLEMENTED AND TESTED**
+- **Baseline Regression Delta Comparison (`gajahmada_ai/gnnm/quality.py`):** **IMPLEMENTED AND TESTED**
+- **Independent 7-Suite (`A–G`) Real-Checkpoint Evaluator (`gajahmada_ai/gnnm/evaluation/engine.py`) & 1,000-Q GK Benchmark v1.1 (`shared_knowledge/benchmark_v1_1.py`):** **IMPLEMENTED AND RUNTIME VERIFIED** (see [`MODEL_EVALUATION_PROTOCOL.md`](../MODEL_EVALUATION_PROTOCOL.md) & [`MODEL_EVALUATION_REPORT.md`](../MODEL_EVALUATION_REPORT.md))
 
 ## Evaluation Dimensions (`gm-eval-v2.1`)
 1. **Functional:** Non-empty output, zero runtime exceptions.

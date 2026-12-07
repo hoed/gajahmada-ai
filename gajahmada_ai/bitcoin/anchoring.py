@@ -37,12 +37,20 @@ _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
 ANCHOR_SUBJECT_CODES: Dict[str, str] = {
     "model_checkpoint": "MC",
+    "base_checkpoint": "BC",
     "dataset_manifest": "DM",
+    "dataset_governance": "DG",
     "knowledge_snapshot": "KS",
     "federation_attestation": "FA",
     "training_round": "TR",
+    "aggregated_update": "AU",
+    "evaluation_report": "ER",
+    "quality_gate": "QG",
+    "release_approval": "RA",
+    "model_lineage": "ML",
     "contribution_evidence": "CE",
     "protocol_release": "PR",
+    "survival_event": "SR",
 }
 
 OP_RETURN_MAX_BYTES = 80

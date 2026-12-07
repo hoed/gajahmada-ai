@@ -7,8 +7,8 @@
 **Sovereign Hybrid Knowledge, Conversational Intelligence, Survival Layer & Experimental `GNNM` Transformer**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v2.8.4](https://img.shields.io/badge/Release-v2.8.4-cyan.svg)](CHANGELOG.md)
-[![Tests: 386+ Passed](https://img.shields.io/badge/Tests-386%2B%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Release: v2.9.1](https://img.shields.io/badge/Release-v2.9.1-cyan.svg)](CHANGELOG.md)
+[![Tests: 440+ Passed](https://img.shields.io/badge/Tests-440%2B%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
@@ -82,12 +82,17 @@ gajahmada/
 │   ├── cognition/ & reasoning/          # Query pipeline, answer relevance gate, symbolic math/logic, evidence scoring
 │   ├── conversation/                    # 10-intent router, session memory, native quality gate, composer, prompts.chat & eval
 │   ├── gnnm/                            # Custom PyTorch Transformer, BPE tokenizer, inference runtime, trainer, & estimator
-│   │   ├── bumblecore/                  # Checkpoint verification, streaming loaders, evaluation, & Safetensors export
+│   │   ├── bumblecore/                  # Checkpoint verification, O(1) streaming loaders, evaluation, & Safetensors export
+│   │   ├── evaluation/                  # Standalone 7-suite (A-G) IndependentModelEvaluator & split decontamination
 │   │   ├── gkds/                        # GKDS 9-state registry, quality gate, mixture compliance, expansion & 3-suite benchmarks
-│   │   └── data/huggingface/            # 13-module HF discovery, license validator, registry, quality/dedup, & mixer
+│   │   ├── data/huggingface/            # 13-module HF discovery, license validator, registry, quality/dedup, & mixer
+│   │   ├── recovery.py                  # 20-item atomic checkpointing & exact/best-effort/weights-only resume
+│   │   ├── governance.py                # 22-field source-level DatasetGovernanceRegistry & 12-step approval pipeline
+│   │   └── quality.py                   # 12-point Quality Gate, 7-dim regression comparator, & 11-stage release lifecycle
+│   ├── integration/                     # UnifiedTrainingSurvivalCore, ModelTrainingAdapterRegistry, & BitcoinIntegrationBridge
 │   ├── inference_server/                # Standalone authenticated BumbleCore Native Inference FastAPI service
 │   ├── knowledge/                       # Document chunker, SQLite WAL retriever, optional FAISS provider, & offline facts
-│   ├── learning/                        # Isolated local checkpoint training & evaluation gate
+│   ├── learning/                        # CollaborativeTrainingCoordinator, NodeTrainingAgent, Safetensors aggregation, & local eval gate
 │   ├── memory/ & storage/               # 5-tier SQLite memory, 9-scope RBAC, quorum replicator, & optional Supabase client
 │   ├── network/                         # Signed GIP/2.0 HTTPS messaging, peer trust registry, & SSRF-guarded P2P
 │   ├── security/                        # AuthManager, AccessContext, GIP-ID 1.1 (SIWE/WCv2/EIP-6963), Ed25519, SSRF, & log redaction
@@ -260,7 +265,7 @@ curl -X POST http://localhost:8000/api/v2/awi/search \
 | **GIP-ID 1.1 Wallet Auth** | `GET /api/v2/gip-id/config`, `GET/POST /api/v2/gip-id/nonce`, `POST /api/v2/gip-id/verify`, `GET/POST /api/v2/gip-id/session`, `POST /api/v2/gip-id/logout`, `GET/POST /api/v2/gip-id/nodes*`, `POST /api/v2/gip-id/compromise`, `GET /api/v2/gip-id/audit` | Wallet SIWE / WCv2 / EIP-6963 | Universal off-chain EVM wallet authentication (MetaMask, WalletConnect v2, EIP-6963, mobile deep-links), independent Ed25519 multi-node binding, key rotation, revocation, multi-sig transfer, & owner-approved provisioning. |
 | **U-UAAE Arbitration** | `GET /api/v2/arbitration/{status,models}`, `POST /api/v2/arbitration/arbitrate`, `GET /api/v2/arbitration/feedback/summary`, `POST /api/v2/arbitration/feedback/approve` | Public / Admin RBAC | Universal answer verification & final decision authority (`ACCEPT`/`REVISE`/`RETRIEVE_MORE`/`ABSTAIN`) across `GNNM-Tiny-01`, `BumbleCore-12M`, `BumbleCore-300M`, RAG, and AWI. |
 | **Knowledge & Memory** | `POST /api/v2/knowledge/{ingest,hybrid-search,promote/{id}}`, `GET/POST /api/v2/memory`, `POST /api/v2/memory/replicate`, `GET /api/v2/memory/replicated/{id}` | Scoped RBAC | Document ingestion, scoped hybrid search, multi-attestation promotion, & authenticated GIP/2.0 quorum memory replication. |
-| **Survival & PoI Ledger** | `GET /api/v2/survival/{status,health-history,peers}`, `POST /api/v2/survival/{assess,approve,abort,recover,shutdown,peers/profile}`, `GET/POST /api/v2/blockchain/{contributions,contributions/submit,ledger,credits/*}` | Public (Status) / Operator / Admin | Two-phase X25519/Ed25519 migration, replica recovery, consent evaluation, single-use approvals, owner kill switch, & concurrency-safe PoI accounting. |
+| **Survival, Bitcoin & PoI** | `GET /api/v2/survival/{status,health-history,peers}`, `POST /api/v2/survival/{assess,approve,abort,recover,shutdown,peers/profile}`, `GET/POST /api/v2/bitcoin/{status,network,node/health,wallet/status,peers,identity/*,anchoring*,settlement/*,bridge/status}`, `GET/POST /api/v2/blockchain/{contributions,contributions/submit,ledger,credits/*}` | Public (Status) / Operator / Admin | Two-phase X25519/Ed25519 survival migration, `UnifiedTrainingSurvivalCore`, `BitcoinIntegrationBridge` (`OP_RETURN` anchor queue, BIP-322 identity, settlement), & concurrency-safe PoI accounting. |
 | **Observatory & Platform** | `GET /api/v2/observatory/{overview,cognition,memory,learning,datasets,nodes}`, `GET /api/v2/platform/{status,models,models/distributed,gkds,bumblecore,factory/estimator}`, `POST /api/v2/platform/models/distributed/{advertise,discover}` | Scoped RBAC / Redacted | Live runtime status, GKDS dataset governance reports, Ed25519 distributed model discovery, & analytical model resource estimator. |
 | **Telemetry & Logs** | `GET /node/logs` (Operator View), `GET /node/logs/debug` (Secure Debug View), `DELETE /node/logs` | Public (Sanitized) / Admin | Centralized secret-redacted logs with severity/service/node filters; admin debug view records audit trail. |
 | **Network & System** | `POST /api/v2/network/gip`, `POST /api/v2/nodes/register`, `GET /api/v2/system/health` | Operator / Signed GIP | Signed GIP/2.0 message handler, SSRF-validated peer registration, & health diagnostics. |
@@ -289,6 +294,7 @@ python3 -m pytest -q
 - [DATASET_LICENSE_GOVERNANCE.md](DATASET_LICENSE_GOVERNANCE.md) & [DATASET_GOVERNANCE_REPORT.md](DATASET_GOVERNANCE_REPORT.md) — 22-field source-level dataset registry, 12-step approval pipeline, & checkpoint lineage
 - [COLLABORATIVE_TRAINING_ARCHITECTURE.md](COLLABORATIVE_TRAINING_ARCHITECTURE.md) & [COLLABORATIVE_TRAINING_REPORT.md](COLLABORATIVE_TRAINING_REPORT.md) — Persistent collaborative training coordinator, `NodeTrainingAgent`, & binary Safetensors aggregation
 - [PRODUCTION_MODEL_QUALITY.md](PRODUCTION_MODEL_QUALITY.md) & [PRODUCTION_MODEL_QUALITY_REPORT.md](PRODUCTION_MODEL_QUALITY_REPORT.md) — 12-point quality gate, 11-stage release lifecycle, & honest `NOT ESTABLISHED` status for `BumbleCore-300M`
+- [SURVIVAL_BITCOIN_INTEGRATION_REPORT.md](SURVIVAL_BITCOIN_INTEGRATION_REPORT.md) — Unified Training Survival Core × Bitcoin Resilience integration architecture, Regtest lifecycle, & readiness assessment
 - [SECURITY.md](SECURITY.md) — Vulnerability disclosure policy, log redaction, and security controls
 - [docs/WHITEPAPER.md](docs/WHITEPAPER.md) — Bilingual (EN/ID) architectural whitepaper
 - [docs/CONVERSATIONAL_INTELLIGENCE.md](docs/CONVERSATIONAL_INTELLIGENCE.md) — Intent routing, conversation memory, quality gate, & `prompts.chat` integration

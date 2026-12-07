@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [2.9.1] - 2026-12-07 — Unified Survival Core × Bitcoin Resilience Integration & Public Search Console Routes
+
+### Added & Fixed
+- **Unified Training Survival Core & Bitcoin Integration Bridge (`gajahmada_ai/integration/`):** Added `UnifiedTrainingSurvivalCore`, `ModelTrainingAdapterRegistry` (`GNNM-Tiny-01`, `BumbleCore-12M`, `BumbleCore-300M`), `BitcoinIntegrationBridge`, persistent SQLite WAL `BitcoinAnchorService` retry queue (`PENDING_AUTHORIZATION -> CREATED -> SIGNED -> BROADCAST -> MEMPOOL -> CONFIRMED | REORGED | FAILED`), `BitcoinProofVerifier` (`BitcoinRecoveryEvidence`), and `BitcoinHealthMonitor`. Local training and checkpoint recovery continue operating seamlessly during Bitcoin Core outages (`SURVIVAL_BITCOIN_INTEGRATION_REPORT.md`).
+- **Bitcoin Anchoring & API Observability (`gajahmada_ai/bitcoin/anchoring.py`, `api/bitcoin_routes.py`, `api/server.py`):** Extended `ANCHOR_SUBJECT_CODES` with `BC`, `DG`, `AU`, `ER`, `QG`, `RA`, `ML`, `SR` (preserving 38-byte `GMA1` OP_RETURN format), exposed `/api/v2/bitcoin/anchoring/{id}/{authorize,broadcast,refresh,verify}` & `/api/v2/bitcoin/bridge/status`, enforced `require_independent_eval` (`PENDING_EVALUATION`) in `CollaborativeTrainingCoordinator`, and fixed `collaborative_coordinator` initialization order after `contribution_tracker` in `server.py`.
+- **Google Search Console Public Verification (`google911ef45bbcb1db67-1.html`, `vercel.json`, `api/server.py`):** Added public `GET`/`HEAD` routes and Vercel static/route configuration for `google911ef45bbcb1db67-1.html` and `google911ef45bbcb1db67.html`.
+
+---
+
 ## [2.9.0] - 2026-12-06 — Autonomous Collaborative Training, Exact Recovery, Independent Evaluation, Dataset Governance & Production Quality Gates
 
 ### Added & Fixed

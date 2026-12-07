@@ -287,6 +287,70 @@ def create_bitcoin_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRoute
             raise HTTPException(status_code=404, detail="Anchor not found")
         return item
 
+    @router.post("/anchoring/{anchor_id}/authorize")
+    def bitcoin_anchoring_authorize(
+        anchor_id: str,
+        req: Dict[str, Any],
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    ):
+        _require_admin_or_operator(x_api_key)
+        anc = _anchoring_service()
+        try:
+            return anc.authorize_and_sign(
+                anchor_id,
+                operator_id=str(req.get("operator_id") or "operator"),
+                signed_tx_hex=str(req.get("signed_tx_hex") or ""),
+            )
+        except BitcoinDisabledError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/anchoring/{anchor_id}/broadcast")
+    def bitcoin_anchoring_broadcast(
+        anchor_id: str,
+        x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    ):
+        _require_admin_or_operator(x_api_key)
+        anc = _anchoring_service()
+        try:
+            return anc.broadcast_anchor(anchor_id)
+        except BitcoinDisabledError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/anchoring/{anchor_id}/refresh")
+    def bitcoin_anchoring_refresh(anchor_id: str):
+        anc = _anchoring_service()
+        try:
+            return anc.refresh_status(anchor_id)
+        except BitcoinDisabledError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/anchoring/{anchor_id}/verify")
+    def bitcoin_anchoring_verify(anchor_id: str, artifact_sha256: str):
+        anc = _anchoring_service()
+        try:
+            return anc.verify_anchor_proof(anchor_id, artifact_sha256)
+        except BitcoinDisabledError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/bridge/status")
+    def bitcoin_bridge_status():
+        rt = get_runtime()
+        core = rt.get("unified_training_survival_core")
+        if core is not None:
+            return core.status_summary(node_id=_default_node_id())
+        bridge = rt.get("bitcoin_bridge")
+        if bridge is not None:
+            return bridge.get_observability_status(node_id=_default_node_id())
+        return {"bitcoin_connectivity": {"status": "DISABLED"}, "survival_core_status": "DISABLED"}
+
     @router.post("/settlement/quote")
     def bitcoin_settlement_quote(req: BitcoinSettlementQuoteRequest):
         st = _settlement_service()

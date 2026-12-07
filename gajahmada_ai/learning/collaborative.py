@@ -708,6 +708,7 @@ class CollaborativeTrainingCoordinator:
         nonce: str,
         timestamp_epoch: float,
         val_sequences: Optional[List[Tuple[List[int], List[int]]]] = None,
+        require_independent_eval: bool = False,
     ) -> Dict[str, Any]:
         """Finalize chunked binary upload, place in QUARANTINE, verify structure + independent val, and ACCEPT or REJECT."""
         self._verify_node_request_signature(
@@ -771,7 +772,12 @@ class CollaborativeTrainingCoordinator:
         except Exception as exc:
             rejection_reason = f"VERIFICATION_ERROR:{exc}"
 
-        q_status = "ACCEPTED" if rejection_reason is None else "REJECTED"
+        if rejection_reason is not None:
+            q_status = "REJECTED"
+        elif require_independent_eval and indep_val_loss is None:
+            q_status = "PENDING_EVALUATION"
+        else:
+            q_status = "ACCEPTED"
         now_iso = _utc_now()
         with self._lock, self._connect() as conn:
             conn.execute(

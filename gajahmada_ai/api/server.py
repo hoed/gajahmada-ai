@@ -217,6 +217,8 @@ bitcoin_anchoring_service: Optional[BitcoinAnchoringService] = None
 bitcoin_settlement_service: Optional[BitcoinSettlementService] = None
 federated_coordinator: Optional[FederatedLearningCoordinator] = None
 collaborative_coordinator: Optional[Any] = None
+bitcoin_bridge: Optional[Any] = None
+unified_training_survival_core: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
@@ -267,7 +269,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, arbitration_engine
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -541,17 +543,6 @@ def ensure_initialized():
             checkpoints_root=os.path.join(storage_dir, "fl_checkpoints"),
         )
 
-    if collaborative_coordinator is None:
-        from gajahmada_ai.learning.collaborative import CollaborativeTrainingCoordinator
-
-        collaborative_coordinator = CollaborativeTrainingCoordinator(
-            db_path=os.path.join(storage_dir, "collaborative_training.db"),
-            artifacts_root=os.path.join(storage_dir, "collab_artifacts"),
-            coordinator_identity=identity,
-            contribution_tracker=contribution_tracker,
-            blockchain=blockchain,
-        )
-
     if arbitration_engine is None:
         arb_fb = ArbitrationFeedbackStore(db_path=os.path.join(storage_dir, "arbitration_feedback.db"))
         arb_ret = AdaptiveRetrievalController(awi_orchestrator=awi_orchestrator, max_attempts=1)
@@ -577,6 +568,41 @@ def ensure_initialized():
 
     if credit_ledger is None:
         credit_ledger = CreditLedger(ledger=intelligence_ledger, contribution_tracker=contribution_tracker)
+
+    if collaborative_coordinator is None:
+        from gajahmada_ai.learning.collaborative import CollaborativeTrainingCoordinator
+
+        collaborative_coordinator = CollaborativeTrainingCoordinator(
+            db_path=os.path.join(storage_dir, "collaborative_training.db"),
+            artifacts_root=os.path.join(storage_dir, "collab_artifacts"),
+            coordinator_identity=identity,
+            contribution_tracker=contribution_tracker,
+            blockchain=blockchain,
+        )
+
+    if bitcoin_bridge is None:
+        from gajahmada_ai.integration.bitcoin_bridge import BitcoinIntegrationBridge
+
+        bitcoin_bridge = BitcoinIntegrationBridge(
+            config=bitcoin_monitor.config if bitcoin_monitor is not None else None,
+            monitor=bitcoin_monitor,
+            wallet_adapter=bitcoin_wallet_adapter,
+            identity_service=bitcoin_identity_service,
+            anchoring_service=bitcoin_anchoring_service,
+            settlement_service=bitcoin_settlement_service,
+            queue_db_path=os.path.join(storage_dir, "bitcoin_bridge_queue.db"),
+        )
+
+    if unified_training_survival_core is None:
+        from gajahmada_ai.integration.model_adapters import build_default_model_adapter_registry
+        from gajahmada_ai.integration.survival_core import UnifiedTrainingSurvivalCore
+
+        unified_training_survival_core = UnifiedTrainingSurvivalCore(
+            coordinator=collaborative_coordinator,
+            adapter_registry=build_default_model_adapter_registry(os.path.join(_ROOT, "models")),
+            bitcoin_bridge=bitcoin_bridge,
+            survival_memory=survival_memory,
+        )
 
     gip_transport = AuthenticatedHTTPTransport(allow_local=not IS_VERCEL)
 
@@ -694,6 +720,8 @@ def get_runtime_context() -> Dict[str, Any]:
         "bitcoin_settlement_service": bitcoin_settlement_service,
         "federated_coordinator": federated_coordinator,
         "collaborative_coordinator": collaborative_coordinator,
+        "bitcoin_bridge": bitcoin_bridge,
+        "unified_training_survival_core": unified_training_survival_core,
         "arbitration_engine": arbitration_engine,
     }
 

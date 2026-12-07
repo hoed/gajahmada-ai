@@ -17,6 +17,7 @@ GajahMada AI integrates Bitcoin as an **independent, optional external infrastru
 | Bitcoin-Aware GIP/2.0 Peer Capability Adapter | `gajahmada_ai/bitcoin/gip_adapter.py` | **Implemented & Tested** | Optional (legacy-safe) |
 | Federated Learning Coordinator (Poisoning + Eval Gates) | `gajahmada_ai/learning/federated.py` | **Implemented (Feature-Flagged)** | Disabled (`false`) |
 | Off-Chain Commitment Anchoring (`OP_RETURN` 38B) | `gajahmada_ai/bitcoin/anchoring.py` | **Implemented & Tested** | Disabled (`false`) |
+| Unified Survival Core × Bitcoin Integration Bridge (Persistent Anchor Queue, Recovery Proof, Model Adapters) | `gajahmada_ai/integration/` (`bitcoin_bridge.py`, `survival_core.py`, `model_adapters.py`) | **Implemented & Integration Tested** | Disabled (`false`, fail-safe offline mode) |
 | Confirmation & Reorganization Tracker | `gajahmada_ai/bitcoin/confirmation_tracker.py` | **Implemented & Tested** | Disabled (`false`) |
 | On-Chain Bitcoin Settlement & Tx Verifier | `gajahmada_ai/bitcoin/settlement.py` | **Implemented & Tested** | Disabled (`false`) |
 | Lightning Network Adapter | `LightningPaymentAdapter` (ABC) | **Optional Interface (Planned)** | Not enabled |

@@ -2,7 +2,8 @@
 
 ## Maturity Classification
 - **Unified 11-State Platform Registry & Model Factory (`gajahmada_ai/platform/model_factory.py`):** **IMPLEMENTED AND TESTED**
-- **Persistent Atomic Runtime `GNNMModelRegistry` (`gajahmada_ai/learning/model_registry.py`):** **IMPLEMENTED AND TESTED**
+- **12-Point Quality Gate & 11-Stage Release Lifecycle (`gajahmada_ai/gnnm/quality.py` `ModelReleaseLifecycleManager` + `integration/model_adapters.py`):** **IMPLEMENTED AND TESTED** (see [`PRODUCTION_MODEL_QUALITY.md`](../PRODUCTION_MODEL_QUALITY.md) & [`PRODUCTION_MODEL_QUALITY_REPORT.md`](../PRODUCTION_MODEL_QUALITY_REPORT.md))
+- **Persistent Atomic Runtime `GNNMModelRegistry` (`gajahmada_ai/learning/model_registry.py`):** **IMPLEMENTED AND TESTED** *(supports both `model.safetensors` and `model.pt`)*
 - **SHA-256 Checkpoint Integrity Check Before Promotion:** **IMPLEMENTED AND TESTED**
 - **Live `ModelRouter` Staging, Smoke Test, Atomic Switch, & Rollback:** **IMPLEMENTED AND TESTED** *(verified in `.venv312` with PyTorch)*
 
