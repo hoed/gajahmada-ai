@@ -98,7 +98,7 @@ from gajahmada_ai.survival import (
 from gajahmada_ai.security.audit import SecurityAuditLogger
 from gajahmada_ai.security.gdpacs import GDPACSService
 from gajahmada_ai.api.gdpacs_routes import create_gdpacs_router
-from gajahmada_ai.enrollment import GUNEService
+from gajahmada_ai.enrollment import GUNEPersistentStore, GUNEService
 from gajahmada_ai.api.gune_routes import create_gune_router
 from gajahmada_ai.security.logging import CentralizedSecurityLogger, sanitize_exception, sanitize_text
 from gajahmada_ai.security.auth import AuthManager
@@ -238,6 +238,9 @@ unified_training_survival_core: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
 gdpacs_service: Optional[GDPACSService] = None
 gune_service: Optional[GUNEService] = None
+gune_registry_store: Optional[GUNEPersistentStore] = None
+gdpacs_init_error: Optional[str] = None
+gune_init_error: Optional[str] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -288,7 +291,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -343,16 +346,34 @@ def ensure_initialized():
             or os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip()
             or os.path.join(storage_dir, "gdpacs.db")
         )
-        gdpacs_service = GDPACSService(
-            db_path=gdpacs_db_path,
-            authority_identity=identity,
-        )
-        record_log(
-            "security.gdpacs",
-            "OK",
-            f"GDPACS Dynamic Pairing & Credential System mounted (db={os.path.basename(gdpacs_db_path)})",
-            event="gdpacs.initialized",
-        )
+        try:
+            if gune_registry_store is None:
+                gune_registry_store = GUNEPersistentStore(db_path=gdpacs_db_path)
+            gdpacs_service = GDPACSService(
+                db_path=gdpacs_db_path,
+                authority_identity=identity,
+                shared_store=gune_registry_store,
+            )
+            gdpacs_init_error = None
+            record_log(
+                "security.gdpacs",
+                "OK",
+                f"GDPACS Dynamic Pairing & Credential System mounted (backend={gune_registry_store.backend_type})",
+                event="gdpacs.initialized",
+            )
+        except Exception as exc:
+            gdpacs_init_error = sanitize_exception(exc)
+            gune_init_error = gdpacs_init_error
+            record_log(
+                "security.gdpacs",
+                "CRITICAL",
+                f"GDPACS/GUNE shared registry initialization failed (fail-closed 503): {gdpacs_init_error}",
+                event="gdpacs.init_failed",
+                exc=exc,
+            )
+            if os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1":
+                raise
+            gdpacs_service = None
 
     if rate_limiter is None:
         rate_limiter = SlidingWindowRateLimiter(max_requests=240, window_seconds=60.0)
@@ -470,18 +491,33 @@ def ensure_initialized():
         peer_discovery = PeerDiscoveryRegistry()
 
     if gune_service is None and gdpacs_service is not None:
-        gune_service = GUNEService(
-            gdpacs=gdpacs_service,
-            discovery=peer_discovery,
-            authority_identity=identity,
-            allow_local_endpoints=not IS_VERCEL,
-        )
-        record_log(
-            "enrollment.gune",
-            "OK",
-            f"GUNE Universal Node Enrollment active (backend={gune_service.store.backend_type})",
-            event="gune.initialized",
-        )
+        try:
+            gune_service = GUNEService(
+                gdpacs=gdpacs_service,
+                store=gune_registry_store,
+                discovery=peer_discovery,
+                authority_identity=identity,
+                allow_local_endpoints=not IS_VERCEL,
+            )
+            gune_init_error = None
+            record_log(
+                "enrollment.gune",
+                "OK",
+                f"GUNE Universal Node Enrollment active (backend={gune_service.store.backend_type})",
+                event="gune.initialized",
+            )
+        except Exception as exc:
+            gune_init_error = sanitize_exception(exc)
+            record_log(
+                "enrollment.gune",
+                "CRITICAL",
+                f"GUNE initialization failed (fail-closed 503 on /api/v2/nodes/*): {gune_init_error}",
+                event="gune.init_failed",
+                exc=exc,
+            )
+            if os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1":
+                raise
+            gune_service = None
 
     if federation_registry is None:
         federation_registry = FederationRegistry(storage_path=os.path.join(storage_dir, "federation.json"))
@@ -1012,6 +1048,15 @@ def health():
         "neural_inference_active": cap.get("neural_inference_active", False),
         "symbolic_reasoning_active": True,
         "supabase": supabase_store.health() if supabase_store else {"configured": False},
+        "gdpacs": {
+            "status": "ACTIVE" if gdpacs_service is not None else "UNAVAILABLE",
+            "error": gdpacs_init_error,
+        },
+        "gune": {
+            "status": "ACTIVE" if gune_service is not None else "UNAVAILABLE",
+            "backend": gune_service.store.backend_type if gune_service is not None else None,
+            "error": gune_init_error,
+        },
         "uptime_sec": round(time.time() - START_TIME, 1),
     }
 

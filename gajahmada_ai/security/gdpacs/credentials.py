@@ -136,13 +136,22 @@ def generate_api_token(cred_type: CredentialType) -> Tuple[str, str, str]:
 class GDPACSCredentialStore:
     """SQLite WAL credential registry & lifecycle engine implementing migration `004`."""
 
-    def __init__(self, db_path: str = "./knowledge_store/gdpacs.db", hash_pepper: str = ""):
+    def __init__(
+        self,
+        db_path: str = "./knowledge_store/gdpacs.db",
+        hash_pepper: str = "",
+        shared_store: Optional[Any] = None,
+    ):
         self.db_path = os.path.abspath(db_path)
         self._pepper = hash_pepper or os.environ.get("GAJAHMADA_GDPACS_HASH_PEPPER", "")
         self._lock = threading.Lock()
-        self._init_db()
+        self._shared_store = shared_store
+        if self._shared_store is None:
+            self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> Any:
+        if self._shared_store is not None:
+            return self._shared_store.transaction()
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
@@ -176,7 +185,7 @@ class GDPACSCredentialStore:
         target_id: str,
         details: Dict[str, Any],
     ) -> str:
-        prev = conn.execute("SELECT event_hash FROM gdpacs_pairing_audit_logs ORDER BY rowid DESC LIMIT 1").fetchone()
+        prev = conn.execute("SELECT event_hash FROM gdpacs_pairing_audit_logs ORDER BY created_at DESC LIMIT 1").fetchone()
         prev_hash = prev["event_hash"] if prev else ("0" * 64)
         ev_id = f"gaud-{uuid.uuid4().hex[:12]}"
         created_at = _utc_now()
@@ -530,7 +539,7 @@ class GDPACSCredentialStore:
     def list_audit_logs(self, limit: int = 100) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM gdpacs_pairing_audit_logs ORDER BY rowid DESC LIMIT ?", (int(limit),)
+                "SELECT * FROM gdpacs_pairing_audit_logs ORDER BY created_at DESC LIMIT ?", (int(limit),)
             ).fetchall()
             return [dict(r) for r in rows]
 

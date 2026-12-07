@@ -63,10 +63,11 @@ class GDPACSService:
         authority_identity: Optional[NodeIdentity] = None,
         auto_approve_least_privilege_nodes: bool = False,
         offline_grace_sec: int = 900,
+        shared_store: Optional[Any] = None,
     ):
         self.enabled = os.environ.get("GAJAHMADA_GDPACS_ENABLED", "true").strip().lower() not in ("0", "false", "no")
         self.authority_identity = authority_identity or NodeIdentity(key_path=None)
-        self.credentials = GDPACSCredentialStore(db_path=db_path)
+        self.credentials = GDPACSCredentialStore(db_path=db_path, shared_store=shared_store)
         self.pairing = GDPACSPairingAuthority(
             self.credentials,
             authority_identity=self.authority_identity,

@@ -25,7 +25,11 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 
 class GUNEStorageError(RuntimeError):
-    """Raised when persistent enrollment storage violates durability or constraint invariants."""
+    """Raised when persistent enrollment storage violates durability, driver, or connection invariants."""
+
+    def __init__(self, message: str, *, code: str = "GUNE_STORAGE_ERROR"):
+        super().__init__(message)
+        self.code = code
 
 
 def utc_now_iso() -> str:
@@ -121,7 +125,14 @@ class GUNEPersistentStore:
         self.backend_type = "sqlite_wal"
 
         if self.db_url.startswith(("postgres://", "postgresql://")):
-            import psycopg
+            try:
+                import psycopg
+            except ImportError as exc:
+                raise GUNEStorageError(
+                    "MISSING_POSTGRES_DRIVER: PostgreSQL URL configured for GUNE/GDPACS registry, "
+                    "but `psycopg` (`psycopg[binary]`) is not installed in the runtime.",
+                    code="MISSING_POSTGRES_DRIVER",
+                ) from exc
 
             self._psycopg = psycopg
             self._pg_pool = LifoQueue(maxsize=max(2, int(pool_size)))
@@ -131,14 +142,25 @@ class GUNEPersistentStore:
             is_tmp = norm_path.startswith("/tmp/") or "/tmp/" in norm_path
             if self.require_durable and is_tmp:
                 raise GUNEStorageError(
-                    "Durable shared storage required (`GAJAHMADA_REQUIRE_DURABLE_STORAGE=1`), "
+                    "DURABLE_STORAGE_REQUIRED: Durable shared storage required (`GAJAHMADA_REQUIRE_DURABLE_STORAGE=1`), "
                     "but registry path points to ephemeral `/tmp`. Configure `GAJAHMADA_REGISTRY_DATABASE_URL` "
-                    "(`postgresql://...`) or a persistent `GAJAHMADA_REGISTRY_DB_PATH`."
+                    "(`postgresql://...`) or a persistent `GAJAHMADA_REGISTRY_DB_PATH`.",
+                    code="DURABLE_STORAGE_REQUIRED",
                 )
             if self.is_vercel and is_tmp:
                 self.backend_type = "sqlite_ephemeral_tmp_warning"
 
-        self._apply_migrations()
+        try:
+            self._apply_migrations()
+        except GUNEStorageError:
+            raise
+        except Exception as exc:
+            if self.backend_type == "postgresql_pooled":
+                raise GUNEStorageError(
+                    f"POSTGRES_CONNECTION_FAILED: Unable to connect or migrate PostgreSQL registry: {exc}",
+                    code="POSTGRES_CONNECTION_FAILED",
+                ) from exc
+            raise
 
     def durability_report(self) -> Dict[str, Any]:
         norm_path = self.db_path.replace("\\", "/")
