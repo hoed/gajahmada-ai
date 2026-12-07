@@ -1,7 +1,7 @@
 # FIX #11: Lightweight requirements for Vercel serverless deployment
 # (no llama-cpp-python, faiss-cpu, sentence-transformers — too large for Vercel)
 fastapi>=0.103.0
-uvicorn>=0.23.2
+uvicorn>=0.54.0
 pydantic>=2.3.0
 cryptography>=41.0.3
 httpx>=0.25.0

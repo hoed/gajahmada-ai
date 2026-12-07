@@ -1,6 +1,6 @@
 # Core dependencies (100% compatible with Vercel serverless & localhost)
 fastapi>=0.103.0
-uvicorn>=0.23.2
+uvicorn>=0.54.0
 pydantic>=2.3.0
 cryptography>=41.0.3
 httpx>=0.25.0
