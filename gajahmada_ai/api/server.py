@@ -2572,6 +2572,123 @@ def serve_root_js():
 @app.get("/brain/activity", include_in_schema=False)
 @app.get("/brain/knowledge", include_in_schema=False)
 @app.get("/brain/memory", include_in_schema=False)
+# ── User-Interaction Learning Pipeline (Quarantine → Review → BumbleCore SFT/DPO Export) ──
+class UserStatementSubmitRequest(BaseModel):
+    statement: str = Field(..., min_length=3, max_length=4000)
+    topic: str = Field(default="", max_length=500)
+    expected_answer: str = Field(default="", max_length=4000)
+    source_ref: str = Field(default="", max_length=1000)
+    verification_status: str = Field(default="UNVERIFIED", max_length=40)
+
+
+class InteractionApproveRequest(BaseModel):
+    dataset_version: str = Field(default="bumblecore-sft-v1", max_length=64)
+
+
+class InteractionRejectRequest(BaseModel):
+    reason: str = Field(default="", max_length=240)
+
+
+class InteractionExportRequest(BaseModel):
+    mode: str = Field(default="sft", pattern="^(sft|dpo)$")
+    limit: int = Field(default=500, ge=1, le=2000)
+    include_polite_format: bool = Field(default=False)
+    write_to_disk: bool = Field(default=False)
+
+
+def _get_interaction_learning_pipeline():
+    ensure_initialized()
+    fb = getattr(arbitration_engine, "feedback_store", None) if arbitration_engine is not None else None
+    if fb is None:
+        raise HTTPException(status_code=503, detail="Arbitration feedback store is unavailable.")
+    from gajahmada_ai.learning.user_interaction_pipeline import UserInteractionLearningPipeline
+
+    return UserInteractionLearningPipeline(fb)
+
+
+@app.get("/api/v2/learning/interactions")
+def list_learning_interactions(
+    request: Request,
+    review_status: Optional[str] = None,
+    limit: int = 100,
+):
+    ensure_initialized()
+    auth_manager.authenticate_request(request, required_capability="memory:write")
+    pipe = _get_interaction_learning_pipeline()
+    return pipe.list_interactions(review_status=review_status, limit=limit)
+
+
+@app.post("/api/v2/learning/interactions/statement")
+def submit_learning_statement(req: UserStatementSubmitRequest, request: Request):
+    ensure_initialized()
+    auth_manager.authenticate_request(request, required_capability="memory:write")
+    pipe = _get_interaction_learning_pipeline()
+    return pipe.submit_user_statement(
+        req.statement,
+        topic=req.topic,
+        expected_answer=req.expected_answer,
+        source_ref=req.source_ref,
+        verification_status=req.verification_status,
+    )
+
+
+@app.post("/api/v2/learning/interactions/{feedback_id}/approve")
+def approve_learning_interaction(feedback_id: str, req: InteractionApproveRequest, request: Request):
+    ensure_initialized()
+    actor = auth_manager.authenticate_request(request, required_capability="memory:write")
+    reviewer_id = str((actor or {}).get("actor_id") or (actor or {}).get("role") or "operator")
+    pipe = _get_interaction_learning_pipeline()
+    res = pipe.approve_interaction(
+        feedback_id,
+        reviewer_id=reviewer_id,
+        dataset_version=req.dataset_version,
+    )
+    if not res["approved"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Interaction not found or verification_status is not verified (cannot approve unverified data).",
+        )
+    return res
+
+
+@app.post("/api/v2/learning/interactions/{feedback_id}/reject")
+def reject_learning_interaction(feedback_id: str, req: InteractionRejectRequest, request: Request):
+    ensure_initialized()
+    actor = auth_manager.authenticate_request(request, required_capability="memory:write")
+    reviewer_id = str((actor or {}).get("actor_id") or (actor or {}).get("role") or "operator")
+    pipe = _get_interaction_learning_pipeline()
+    res = pipe.reject_interaction(feedback_id, reviewer_id=reviewer_id, reason=req.reason)
+    if not res["rejected"]:
+        raise HTTPException(status_code=404, detail="Interaction feedback_id not found.")
+    return res
+
+
+@app.get("/api/v2/learning/interactions/knowledge-gaps")
+def get_learning_knowledge_gaps(request: Request, limit: int = 100):
+    ensure_initialized()
+    auth_manager.authenticate_request(request, required_capability="memory:write")
+    pipe = _get_interaction_learning_pipeline()
+    return pipe.knowledge_gap_report(limit=limit)
+
+
+@app.post("/api/v2/learning/interactions/export")
+def export_learning_interactions(req: InteractionExportRequest, request: Request):
+    ensure_initialized()
+    auth_manager.authenticate_request(request, required_capability="memory:write")
+    pipe = _get_interaction_learning_pipeline()
+    out_dir = None
+    if req.write_to_disk:
+        base_dir = "/tmp/gajahmada_exports" if os.environ.get("VERCEL", "").strip() == "1" else "./data/learning_exports"
+        out_dir = os.path.join(base_dir, req.mode)
+    if req.mode == "dpo":
+        return pipe.export_dpo_dataset(output_dir=out_dir, limit=req.limit)
+    return pipe.export_sft_dataset(
+        output_dir=out_dir,
+        limit=req.limit,
+        include_polite_format=req.include_polite_format,
+    )
+
+
 @app.get("/brain/reasoning", include_in_schema=False)
 @app.get("/brain/learning", include_in_schema=False)
 def serve_brain_observatory():
