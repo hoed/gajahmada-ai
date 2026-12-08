@@ -243,6 +243,7 @@ arbitration_engine: Optional[UniversalArbitrationEngine] = None
 gdpacs_service: Optional[GDPACSService] = None
 gune_service: Optional[GUNEService] = None
 developer_service: Optional[DeveloperPlatformService] = None
+developer_init_error: Optional[str] = None
 gune_registry_store: Optional[GUNEPersistentStore] = None
 gdpacs_init_error: Optional[str] = None
 gune_init_error: Optional[str] = None
@@ -296,7 +297,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, developer_service
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, developer_service, developer_init_error
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -531,6 +532,7 @@ def ensure_initialized():
                 db_path=os.path.join(storage_dir, "gdpacs.db"),
                 runtime_ctx_getter=get_runtime_context,
             )
+            developer_init_error = None
             record_log(
                 "developer.platform",
                 "OK",
@@ -538,10 +540,11 @@ def ensure_initialized():
                 event="developer.initialized",
             )
         except Exception as exc:
+            developer_init_error = sanitize_exception(exc)
             record_log(
                 "developer.platform",
                 "WARN",
-                f"Developer Portal initialization warning (fail-closed 503 on /v1/* & /api/v2/developer/*): {sanitize_exception(exc)}",
+                f"Developer Portal initialization warning (fail-closed 503 on /v1/* & /api/v2/developer/*): {developer_init_error}",
                 event="developer.init_failed",
                 exc=exc,
             )
@@ -847,6 +850,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "gdpacs_service": gdpacs_service,
         "gune_service": gune_service,
         "developer_service": developer_service,
+        "developer_init_error": developer_init_error,
     }
 
 

@@ -22,9 +22,11 @@ class ModelCatalogService:
         storage: DeveloperStorage,
         *,
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
+        bumblecore_adapter: Optional[Any] = None,
     ):
         self.storage = storage
         self._runtime_ctx_getter = runtime_ctx_getter
+        self._bumblecore_adapter = bumblecore_adapter
 
     def probe_inference_runtime(self) -> Dict[str, Any]:
         """Inspect actual BumbleCore inference backends without exposing secrets or internal URLs."""
@@ -37,6 +39,18 @@ class ModelCatalogService:
         primary_ready = False
         streaming_supported = False
         tokenizer_available = False
+        adapter_health: Optional[Dict[str, Any]] = None
+
+        if self._bumblecore_adapter is not None:
+            try:
+                adapter_health = self._bumblecore_adapter.health_report()
+                if adapter_health.get("ready"):
+                    primary_ready = True
+                    if adapter_health.get("runtime_mode") == "local_native":
+                        tokenizer_available = True
+                        streaming_supported = True
+            except Exception:
+                adapter_health = None
 
         router = getattr(engine, "router", None) if engine is not None else None
         if router is not None:
@@ -78,6 +92,7 @@ class ModelCatalogService:
             "tokenizer_available": tokenizer_available,
             "backends": active_backends,
             "authorized_inference_nodes": authorized_inference_nodes,
+            "bumblecore_adapter": adapter_health,
         }
 
     def list_models(self, *, include_disabled: bool = False) -> List[Dict[str, Any]]:

@@ -32,7 +32,22 @@ class V1ChatCompletionRequest(BaseModel):
     max_tokens: int = Field(default=256, ge=1, le=2048)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     top_p: float = Field(default=0.9, ge=0.05, le=1.0)
+    top_k: Optional[int] = Field(default=None, ge=1, le=500)
+    repetition_penalty: Optional[float] = Field(default=None, ge=1.0, le=2.5)
+    stop: Optional[Any] = None
+    seed: Optional[int] = None
+    n: int = Field(default=1)
     stream: bool = Field(default=False)
+    # Explicitly capture unsupported OpenAI fields so we reject them honestly rather than silently ignoring
+    tools: Optional[Any] = None
+    tool_choice: Optional[Any] = None
+    functions: Optional[Any] = None
+    function_call: Optional[Any] = None
+    response_format: Optional[Any] = None
+    logprobs: Optional[Any] = None
+    presence_penalty: Optional[Any] = None
+    frequency_penalty: Optional[Any] = None
+    logit_bias: Optional[Any] = None
 
 
 def _extract_bearer_api_key(request: Request) -> Optional[str]:
@@ -80,6 +95,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
                 max_tokens=req.max_tokens,
                 temperature=req.temperature,
                 top_p=req.top_p,
+                top_k=req.top_k,
+                repetition_penalty=req.repetition_penalty,
+                stop=req.stop,
+                seed=req.seed,
+                n=req.n,
+                extra_params={
+                    "tools": req.tools,
+                    "tool_choice": req.tool_choice,
+                    "functions": req.functions,
+                    "function_call": req.function_call,
+                    "response_format": req.response_format,
+                    "logprobs": req.logprobs,
+                    "presence_penalty": req.presence_penalty,
+                    "frequency_penalty": req.frequency_penalty,
+                    "logit_bias": req.logit_bias,
+                },
                 stream=req.stream,
                 request_id=req_id,
                 client_ip=ip,

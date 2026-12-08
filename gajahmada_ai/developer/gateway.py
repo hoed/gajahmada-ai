@@ -18,6 +18,7 @@ import time
 import uuid
 from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Tuple
 
+from gajahmada_ai.developer.bumblecore_adapter import BumbleCoreAdapterError, BumbleCoreInferenceAdapter
 from gajahmada_ai.developer.keys import DeveloperAPIKeyService, DeveloperKeyError
 from gajahmada_ai.developer.metering import QuotaError, UsageMeteringService, count_tokens_honest
 from gajahmada_ai.developer.models_catalog import ModelCatalogService
@@ -82,11 +83,13 @@ class DeveloperAPIGateway:
         catalog: ModelCatalogService,
         metering: UsageMeteringService,
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
+        bumblecore_adapter: Optional[BumbleCoreInferenceAdapter] = None,
     ):
         self.keys = keys
         self.catalog = catalog
         self.metering = metering
         self._runtime_ctx_getter = runtime_ctx_getter
+        self.bumblecore_adapter = bumblecore_adapter
         self._rl_lock = threading.Lock()
         self._rpm_buckets: Dict[str, Deque[float]] = {}
         self._breaker = _CircuitBreaker()
@@ -155,6 +158,12 @@ class DeveloperAPIGateway:
         max_tokens: int = 256,
         temperature: float = 0.7,
         top_p: float = 0.9,
+        top_k: Optional[int] = None,
+        repetition_penalty: Optional[float] = None,
+        stop: Optional[Any] = None,
+        seed: Optional[int] = None,
+        n: int = 1,
+        extra_params: Optional[Dict[str, Any]] = None,
         stream: bool = False,
         request_id: Optional[str] = None,
         client_ip: Optional[str] = None,
@@ -167,6 +176,21 @@ class DeveloperAPIGateway:
 
         if not messages or not isinstance(messages, list):
             raise GatewayError("Field 'messages' wajib berupa daftar pesan non-kosong.", code="INVALID_MESSAGES", status_code=400, request_id=req_id)
+
+        # Strict parameter validation: reject unsupported OpenAI parameters explicitly
+        try:
+            BumbleCoreInferenceAdapter.validate_parameters(
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                repetition_penalty=repetition_penalty,
+                stop=stop,
+                n=n,
+                extra_params=extra_params,
+            )
+        except BumbleCoreAdapterError as bae:
+            raise GatewayError(str(bae), code=bae.code, status_code=bae.status_code, request_id=req_id) from bae
 
         # 1. Authenticate caller (Developer API Key OR Playground authenticated session)
         if session_override_user is not None:
@@ -272,7 +296,117 @@ class DeveloperAPIGateway:
             )
             raise GatewayError(str(ge), code=ge.code, status_code=429, request_id=req_id) from ge
 
-        # 4. Select authorized inference runtime (honest 503 if offline — NEVER fake production inference!)
+        # 4. Direct Native BumbleCore 300M Adapter path (priority for gnnm-bumblecore-300m when ready)
+        if (
+            canonical_model_id == "gnnm-bumblecore-300m"
+            and self.bumblecore_adapter is not None
+            and self.bumblecore_adapter.is_ready()
+        ):
+            try:
+                bc_res = self.bumblecore_adapter.generate_chat(
+                    messages=messages,
+                    max_tokens=max_out,
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                    repetition_penalty=repetition_penalty,
+                    stop=stop,
+                    seed=seed,
+                    stream=stream,
+                    n=n,
+                    extra_params=extra_params,
+                )
+            except BumbleCoreAdapterError as bae:
+                lat_err = round((time.perf_counter() - t0) * 1000.0, 2)
+                self.metering.record_usage_idempotent(
+                    request_id=req_id,
+                    user_id=user_id,
+                    key_id=key_id,
+                    model_id=canonical_model_id,
+                    endpoint="/v1/chat/completions",
+                    status="FAILED",
+                    http_status=bae.status_code,
+                    input_tokens=0,
+                    output_tokens=0,
+                    metering_mode="none",
+                    tokenizer_source="none",
+                    latency_ms=lat_err,
+                    error_code=bae.code,
+                )
+                self.metering.record_request_log(
+                    request_id=req_id,
+                    user_id=user_id,
+                    key_id=key_id,
+                    model_id=canonical_model_id,
+                    method="POST",
+                    path="/v1/chat/completions",
+                    http_status=bae.status_code,
+                    latency_ms=lat_err,
+                    error_code=bae.code,
+                    client_ip=client_ip,
+                )
+                raise GatewayError(str(bae), code=bae.code, status_code=bae.status_code, request_id=req_id) from bae
+
+            usage_rec = self.metering.record_usage_idempotent(
+                request_id=req_id,
+                user_id=user_id,
+                key_id=key_id,
+                model_id=canonical_model_id,
+                endpoint="/v1/chat/completions",
+                status="SUCCEEDED",
+                http_status=200,
+                input_tokens=bc_res.prompt_tokens,
+                output_tokens=bc_res.completion_tokens,
+                metering_mode=bc_res.metering_mode,
+                tokenizer_source=bc_res.tokenizer_source,
+                latency_ms=bc_res.latency_ms,
+            )
+            self.metering.record_request_log(
+                request_id=req_id,
+                user_id=user_id,
+                key_id=key_id,
+                model_id=canonical_model_id,
+                method="POST",
+                path="/v1/chat/completions",
+                http_status=200,
+                latency_ms=bc_res.latency_ms,
+                client_ip=client_ip,
+            )
+            return {
+                "id": f"chatcmpl-{req_id}",
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": canonical_model_id,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": bc_res.text},
+                        "finish_reason": bc_res.finish_reason,
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": bc_res.prompt_tokens,
+                    "completion_tokens": bc_res.completion_tokens,
+                    "total_tokens": bc_res.total_tokens,
+                    "metering_mode": bc_res.metering_mode,
+                    "tokenizer_source": bc_res.tokenizer_source,
+                },
+                "gajahmada": {
+                    "request_id": req_id,
+                    "timestamp": ts_now,
+                    "latency_ms": bc_res.latency_ms,
+                    "first_token_latency_ms": bc_res.first_token_latency_ms,
+                    "tokens_per_second": bc_res.tokens_per_second,
+                    "runtime_mode": bc_res.runtime_mode,
+                    "checkpoint_sha256_prefix": bc_res.checkpoint_sha256[:16] if bc_res.checkpoint_sha256 else None,
+                    "billing_status": usage_rec["billing_status"],
+                    "cost_minor": int(usage_rec["cost_minor"]),
+                    "currency": usage_rec["currency"],
+                    "idempotent_replay": bool(usage_rec.get("idempotent_replay", False)),
+                },
+            }
+
+        # 4b. Select authorized inference runtime from ModelRouter (honest 503 if offline — NEVER fake production inference!)
         backend_id, backend, tokenizer = self._select_authorized_backend(canonical_model_id)
         if backend is None or backend_id is None:
             lat = (time.perf_counter() - t0) * 1000.0

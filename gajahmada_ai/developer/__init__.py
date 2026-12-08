@@ -3,10 +3,17 @@ GajahMada AI Unified Developer Platform & BumbleCore API Monetization Facade.
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Callable, Dict, Optional
 
 from gajahmada_ai.developer.auth import DeveloperAuthError, DeveloperAuthService
 from gajahmada_ai.developer.billing import BillingError, DeveloperBillingService
+from gajahmada_ai.developer.bumblecore_adapter import (
+    BumbleCoreAdapterError,
+    BumbleCoreGenerationResponse,
+    BumbleCoreInferenceAdapter,
+    SUPPORTED_GENERATION_PARAMS,
+)
 from gajahmada_ai.developer.gateway import DeveloperAPIGateway, GatewayError
 from gajahmada_ai.developer.keys import (
     ALLOWED_DEVELOPER_SCOPES,
@@ -41,7 +48,15 @@ class DeveloperPlatformService:
         )
         self.auth = DeveloperAuthService(self.storage)
         self.keys = DeveloperAPIKeyService(self.storage)
-        self.catalog = ModelCatalogService(self.storage, runtime_ctx_getter=runtime_ctx_getter)
+        self.bumblecore_adapter = BumbleCoreInferenceAdapter(
+            auto_load_local=(os.environ.get("GAJAHMADA_BUMBLECORE_AUTOLOAD", "0").strip() == "1"),
+            runtime_ctx_getter=runtime_ctx_getter,
+        )
+        self.catalog = ModelCatalogService(
+            self.storage,
+            runtime_ctx_getter=runtime_ctx_getter,
+            bumblecore_adapter=self.bumblecore_adapter,
+        )
         self.billing = DeveloperBillingService(self.storage)
         self.payments = PaymentWebhookProcessor(self.storage, self.billing)
         self.metering = UsageMeteringService(self.storage, self.billing)
@@ -50,6 +65,7 @@ class DeveloperPlatformService:
             catalog=self.catalog,
             metering=self.metering,
             runtime_ctx_getter=runtime_ctx_getter,
+            bumblecore_adapter=self.bumblecore_adapter,
         )
 
     def get_user_overview(self, user_id: str) -> Dict[str, Any]:

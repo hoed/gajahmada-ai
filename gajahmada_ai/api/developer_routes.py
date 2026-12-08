@@ -70,9 +70,16 @@ def _get_dev_service(ctx_getter: Callable[[], Dict[str, Any]]) -> DeveloperPlatf
     ctx = ctx_getter()
     svc = ctx.get("developer_service")
     if svc is None:
+        init_err = ctx.get("developer_init_error") or ""
+        hint = (
+            " Pastikan DATABASE_URL di Vercel memakai Supabase IPv4 Session/Transaction Pooler URL (*.pooler.supabase.com)."
+            if "POSTGRES_CONNECTION_FAILED" in str(init_err) or "resolve host" in str(init_err)
+            else ""
+        )
+        msg = f"Developer Platform service belum siap.{(' ' + str(init_err)) if init_err else ''}{hint}"
         raise HTTPException(
             status_code=503,
-            detail={"error": {"code": "DEVELOPER_SERVICE_UNAVAILABLE", "message": "Developer Platform service belum siap."}},
+            detail={"error": {"code": "DEVELOPER_SERVICE_UNAVAILABLE", "message": msg}},
         )
     return svc
 
@@ -146,6 +153,11 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
             "models": svc.catalog.list_models(include_disabled=False),
             "runtime": svc.catalog.probe_inference_runtime(),
         }
+
+    @router.get("/runtime/health")
+    def runtime_health():
+        svc = _get_dev_service(ctx_getter)
+        return svc.bumblecore_adapter.health_report()
 
     @router.get("/plans")
     def list_public_plans():
