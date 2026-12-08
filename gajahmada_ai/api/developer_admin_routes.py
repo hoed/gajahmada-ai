@@ -1,0 +1,266 @@
+"""
+Role-Based Admin Console API for Developer Portal & Monetization (`/api/v2/admin/developer/*`).
+
+Security guarantees:
+- Strict Admin RBAC (accepts ONLY an authenticated `role == "admin"` session OR `AuthManager` Admin Key).
+- Admin NEVER sees plaintext user API Key secrets (metadata & masked_key only).
+- Every sensitive mutation records an immutable row in `developer_admin_audit_logs`.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Callable, Dict, List, Optional
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from gajahmada_ai.developer import (
+    BillingError,
+    DeveloperAuthError,
+    DeveloperKeyError,
+    DeveloperPlatformService,
+)
+
+
+class AdminUpdateUserRequest(BaseModel):
+    status: Optional[str] = Field(default=None, pattern="^(ACTIVE|SUSPENDED|DISABLED)$")
+    role: Optional[str] = Field(default=None, pattern="^(user|developer|admin)$")
+
+
+class AdminRevokeKeyRequest(BaseModel):
+    reason: str = Field(default="revoked_by_admin", max_length=160)
+
+
+class AdminUpsertPlanRequest(BaseModel):
+    plan_code: str = Field(..., min_length=2, max_length=32)
+    name: str = Field(..., min_length=1, max_length=80)
+    description: str = Field(default="", max_length=300)
+    price_minor: int = Field(default=0, ge=0)
+    currency: str = Field(default="IDR", max_length=8)
+    billing_cycle_days: int = Field(default=30, ge=1, le=365)
+    monthly_token_quota: int = Field(default=0, ge=0)
+    monthly_request_quota: int = Field(default=0, ge=0)
+    rpm_limit: int = Field(default=10, ge=1, le=10000)
+    max_api_keys: int = Field(default=3, ge=1, le=1000)
+    allowed_models: List[str] = Field(default_factory=lambda: ["gnnm-bumblecore-300m"])
+    payg_enabled: bool = False
+    payg_input_per_1k_minor: int = Field(default=0, ge=0)
+    payg_output_per_1k_minor: int = Field(default=0, ge=0)
+    status: str = Field(default="ACTIVE", pattern="^(ACTIVE|INACTIVE|ARCHIVED)$")
+    sort_order: int = Field(default=10, ge=0, le=999)
+
+
+class AdminActivateSubRequest(BaseModel):
+    user_id: str = Field(..., min_length=3, max_length=64)
+    plan_code: str = Field(..., min_length=2, max_length=32)
+    custom_token_quota: Optional[int] = Field(default=None, ge=0)
+    custom_request_quota: Optional[int] = Field(default=None, ge=0)
+    custom_rpm_limit: Optional[int] = Field(default=None, ge=1, le=10000)
+    charge_balance: bool = False
+
+
+class AdminBalanceAdjustRequest(BaseModel):
+    user_id: str = Field(..., min_length=3, max_length=64)
+    tx_type: str = Field(..., pattern="^(TOPUP|REFUND|ADMIN_ADJUSTMENT)$")
+    amount_minor: int
+    reference: str = Field(..., min_length=1, max_length=120)
+    description: str = Field(default="", max_length=240)
+    idempotency_key: str = Field(..., min_length=3, max_length=120)
+
+
+class AdminUpsertModelRequest(BaseModel):
+    model_id: str = Field(..., min_length=2, max_length=128)
+    display_name: str = Field(..., min_length=2, max_length=128)
+    family: str = Field(default="GNNM", max_length=64)
+    canonical_name: Optional[str] = None
+    hf_repo: Optional[str] = None
+    context_length: int = Field(default=2048, ge=256, le=131072)
+    max_output_tokens: int = Field(default=1024, ge=64, le=32768)
+    supports_streaming: bool = True
+    status: str = Field(default="ACTIVE", pattern="^(ACTIVE|BETA|DEPRECATED|DISABLED)$")
+    input_price_per_1k_minor: int = Field(default=0, ge=0)
+    output_price_per_1k_minor: int = Field(default=0, ge=0)
+    currency: str = Field(default="IDR", max_length=8)
+    min_plan_tier: str = Field(default="FREE", max_length=32)
+
+
+def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRouter:
+    router = APIRouter(prefix="/api/v2/admin/developer", tags=["Developer Admin Console"])
+
+    def _require_admin(request: Request) -> tuple[DeveloperPlatformService, Dict[str, str]]:
+        ctx = ctx_getter()
+        svc: Optional[DeveloperPlatformService] = ctx.get("developer_service")
+        if svc is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"error": {"code": "DEVELOPER_SERVICE_UNAVAILABLE", "message": "Developer service belum siap."}},
+            )
+
+        # 1. Check authenticated Developer Portal session with role == 'admin'
+        sess_hdr = request.headers.get("X-Developer-Session") or request.headers.get("Authorization") or ""
+        raw_sess = sess_hdr[7:].strip() if sess_hdr.lower().startswith("bearer ") else sess_hdr.strip()
+        if raw_sess.startswith("gm_sess_"):
+            try:
+                user = svc.auth.authenticate_session(raw_sess)
+            except DeveloperAuthError as exc:
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail={"error": {"code": exc.code, "message": str(exc)}},
+                ) from exc
+            if user.get("role") != "admin":
+                raise HTTPException(
+                    status_code=403,
+                    detail={"error": {"code": "ADMIN_ROLE_REQUIRED", "message": "Akses khusus Administrator diperlukan."}},
+                )
+            return svc, {"actor_id": user["user_id"], "actor_role": "admin"}
+
+        # 2. Check existing AuthManager Admin API Key (`X-API-Key` / `Authorization: Bearer gm-admin-...`)
+        auth_mgr = ctx.get("auth") or ctx.get("auth_manager")
+        if auth_mgr is not None:
+            try:
+                info = auth_mgr.resolve_optional_actor(request)
+                raw_role = info.get("role", "")
+                role_val = str(getattr(raw_role, "value", raw_role)).lower()
+                if role_val == "admin":
+                    return svc, {"actor_id": str(info.get("actor") or "platform-admin"), "actor_role": "admin"}
+            except Exception:
+                pass
+
+        raise HTTPException(
+            status_code=403,
+            detail={"error": {"code": "ADMIN_AUTH_REQUIRED", "message": "Autentikasi Administrator diperlukan."}},
+        )
+
+    @router.get("/overview")
+    def admin_overview(request: Request):
+        svc, _ = _require_admin(request)
+        return {
+            "analytics": svc.metering.get_admin_analytics(),
+            "runtime": svc.catalog.probe_inference_runtime(),
+            "storage": svc.storage.storage_info(),
+        }
+
+    @router.get("/users")
+    def admin_list_users(request: Request, limit: int = 100, offset: int = 0):
+        svc, _ = _require_admin(request)
+        users = svc.auth.list_accounts(limit=limit, offset=offset)
+        for u in users:
+            u["subscription"] = svc.billing.get_active_subscription(u["user_id"])
+        return {"users": users}
+
+    @router.patch("/users/{user_id}")
+    def admin_update_user(user_id: str, req: AdminUpdateUserRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            updated = svc.auth.update_account_status_or_role(
+                user_id=user_id,
+                actor_id=actor["actor_id"],
+                actor_role=actor["actor_role"],
+                status=req.status,
+                role=req.role,
+            )
+            return {"account": updated}
+        except DeveloperAuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"error": {"code": exc.code, "message": str(exc)}}) from exc
+
+    @router.get("/keys")
+    def admin_list_keys(request: Request, user_id: Optional[str] = None, limit: int = 100):
+        svc, _ = _require_admin(request)
+        return {"keys": svc.keys.list_keys(user_id=user_id, limit=limit)}
+
+    @router.post("/keys/{key_id}/revoke")
+    def admin_revoke_key(key_id: str, req: AdminRevokeKeyRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            key = svc.keys.revoke_key(
+                key_id=key_id,
+                actor_user_id=actor["actor_id"],
+                actor_role="admin",
+                reason=req.reason,
+            )
+            return {"status": "revoked", "key": key}
+        except DeveloperKeyError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"error": {"code": exc.code, "message": str(exc)}}) from exc
+
+    @router.get("/plans")
+    def admin_list_plans(request: Request):
+        svc, _ = _require_admin(request)
+        return {"plans": svc.billing.list_plans(include_inactive=True)}
+
+    @router.post("/plans")
+    def admin_upsert_plan(req: AdminUpsertPlanRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            plan = svc.billing.upsert_plan(req.model_dump(), actor_id=actor["actor_id"], actor_role="admin")
+            return {"plan": plan}
+        except BillingError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"error": {"code": exc.code, "message": str(exc)}}) from exc
+
+    @router.post("/models")
+    def admin_upsert_model(req: AdminUpsertModelRequest, request: Request):
+        svc, actor = _require_admin(request)
+        model = svc.catalog.upsert_model(req.model_dump(), actor_id=actor["actor_id"], actor_role="admin")
+        return {"model": model}
+
+    @router.post("/subscriptions/activate")
+    def admin_activate_subscription(req: AdminActivateSubRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            sub = svc.billing.activate_subscription(
+                user_id=req.user_id,
+                plan_code=req.plan_code,
+                actor_id=actor["actor_id"],
+                actor_role="admin",
+                payment_provider="manual_admin",
+                custom_token_quota=req.custom_token_quota,
+                custom_request_quota=req.custom_request_quota,
+                custom_rpm_limit=req.custom_rpm_limit,
+                charge_balance=req.charge_balance,
+            )
+            return {"subscription": sub}
+        except BillingError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"error": {"code": exc.code, "message": str(exc)}}) from exc
+
+    @router.post("/billing/adjust")
+    def admin_adjust_balance(req: AdminBalanceAdjustRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            tx = svc.billing.record_balance_transaction(
+                user_id=req.user_id,
+                tx_type=req.tx_type,
+                amount_minor=req.amount_minor,
+                idempotency_key=req.idempotency_key,
+                reference=req.reference,
+                description=req.description or f"Admin {req.tx_type}",
+                actor_id=actor["actor_id"],
+                actor_role="admin",
+            )
+            return {"transaction": tx}
+        except BillingError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"error": {"code": exc.code, "message": str(exc)}}) from exc
+
+    @router.get("/transactions")
+    def admin_list_transactions(request: Request, limit: int = 100):
+        svc, _ = _require_admin(request)
+        with svc.storage.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM developer_billing_transactions ORDER BY created_at DESC LIMIT ?",
+                (max(1, min(500, int(limit))),),
+            ).fetchall()
+        return {"transactions": [dict(r) for r in rows]}
+
+    @router.get("/audit-logs")
+    def admin_audit_logs(request: Request, limit: int = 100):
+        svc, _ = _require_admin(request)
+        with svc.storage.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM developer_admin_audit_logs ORDER BY created_at DESC LIMIT ?",
+                (max(1, min(500, int(limit))),),
+            ).fetchall()
+        return {
+            "audit_logs": [
+                {**dict(r), "details": json.loads(r["details_json"] or "{}")}
+                for r in rows
+            ]
+        }
+
+    return router

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GajahMada AI — Developer Portal &amp; BumbleCore API Platform</title>
+  <link rel="icon" type="image/png" href="/ui/logo.png?v=9.0" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/ui/brain.css?v=2.0" />
+  <style>
+    .dev-shell { display:flex; flex-direction:column; min-height:100vh; }
+    .dev-nav { display:flex; flex-wrap:wrap; gap:6px; padding:8px 18px; background:rgba(8,13,24,0.92); border-bottom:1px solid var(--border-subtle); }
+    .dev-tab { background:transparent; border:1px solid transparent; color:var(--txt-dim); font-family:var(--font-mono); font-size:11px; padding:6px 12px; border-radius:6px; cursor:pointer; }
+    .dev-tab:hover, .dev-tab.active { color:var(--cyan); border-color:var(--border-active); background:rgba(0,229,255,0.08); }
+    .dev-tab.admin-tab { color:#fbbf24; }
+    .dev-tab.admin-tab.active { border-color:rgba(245,158,11,0.6); background:rgba(245,158,11,0.12); }
+    .dev-main { padding:18px; max-width:1440px; width:100%; margin:0 auto; flex:1; }
+    .dev-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:16px; }
+    .dev-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:10px; padding:14px 16px; }
+    .dev-card h3 { margin:0 0 8px 0; font-family:var(--font-sans); font-size:13px; color:var(--cyan); letter-spacing:0.3px; }
+    .dev-kpi { font-family:var(--font-sans); font-size:22px; font-weight:700; color:var(--txt-main); }
+    .dev-sub { font-size:11px; color:var(--txt-dim); margin-top:4px; }
+    .dev-input, .dev-select, .dev-textarea { width:100%; background:#070c17; border:1px solid rgba(56,189,248,0.28); color:var(--txt-main); font-family:var(--font-mono); font-size:12px; padding:8px 10px; border-radius:6px; box-sizing:border-box; }
+    .dev-textarea { min-height:96px; resize:vertical; }
+    .dev-btn { background:rgba(0,229,255,0.12); border:1px solid rgba(0,229,255,0.45); color:#a5f3fc; font-family:var(--font-mono); font-size:11px; font-weight:600; padding:7px 12px; border-radius:6px; cursor:pointer; }
+    .dev-btn:hover { background:rgba(0,229,255,0.22); }
+    .dev-btn.danger { border-color:rgba(239,68,68,0.55); color:#fecaca; background:rgba(239,68,68,0.12); }
+    .dev-btn.amber { border-color:rgba(245,158,11,0.55); color:#fde68a; background:rgba(245,158,11,0.12); }
+    .dev-table { width:100%; border-collapse:collapse; font-size:11.5px; }
+    .dev-table th, .dev-table td { text-align:left; padding:8px 10px; border-bottom:1px solid rgba(56,189,248,0.14); vertical-align:top; }
+    .dev-table th { color:var(--txt-dim); font-weight:600; font-size:10.5px; text-transform:uppercase; }
+    .dev-badge { display:inline-block; padding:2px 7px; border-radius:999px; font-size:10px; font-weight:700; }
+    .b-ok { background:rgba(34,197,94,0.16); color:#86efac; border:1px solid rgba(34,197,94,0.4); }
+    .b-warn { background:rgba(245,158,11,0.16); color:#fde68a; border:1px solid rgba(245,158,11,0.4); }
+    .b-err { background:rgba(239,68,68,0.16); color:#fecaca; border:1px solid rgba(239,68,68,0.4); }
+    .b-info { background:rgba(56,189,248,0.16); color:#bae6fd; border:1px solid rgba(56,189,248,0.4); }
+    .dev-secret-banner { display:none; margin-bottom:14px; padding:12px 14px; border-radius:8px; border:1px solid rgba(34,197,94,0.55); background:rgba(6,78,59,0.28); }
+    .dev-auth-wrap { max-width:440px; margin:28px auto; }
+    .dev-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .dev-code { background:#020617; border:1px solid rgba(56,189,248,0.22); border-radius:8px; padding:12px; font-size:11.5px; overflow-x:auto; color:#a5f3fc; white-space:pre; }
+    .dev-toast { position:fixed; bottom:18px; right:18px; padding:10px 14px; border-radius:8px; background:#0f172a; border:1px solid var(--cyan); color:#e2e8f0; font-size:12px; display:none; z-index:9999; max-width:420px; }
+  </style>
+</head>
+<body>
+  <div class="dev-shell">
+    <header class="obs-header">
+      <div class="obs-brand">
+        <img src="/ui/logo.png?v=9.0" alt="GajahMada AI Logo" class="obs-logo" />
+        <div class="obs-title-wrap">
+          <div class="obs-title">GAJAHMADA AI — DEVELOPER PORTAL &amp; BUMBLECORE API</div>
+          <div class="obs-subtitle" id="dev-header-sub">UNIFIED AI &amp; DEVELOPER PLATFORM · /v1/chat/completions</div>
+        </div>
+      </div>
+      <div class="obs-meta-bar">
+        <span class="obs-pill" id="dev-runtime-pill">CHECKING RUNTIME...</span>
+        <span class="obs-pill" id="dev-user-pill" style="display:none"></span>
+        <button class="obs-btn auth" id="btn-dev-admin-key" title="Opsional: Masukkan Platform Admin Key untuk Admin Console">🔑 ADMIN KEY</button>
+        <button class="obs-btn" id="btn-dev-logout" style="display:none">LOGOUT</button>
+        <a class="obs-btn" href="/">🏠 HOME</a>
+        <a class="obs-btn" href="/dashboard">📊 DASHBOARD</a>
+        <a class="obs-btn" href="/brain">🧠 BRAIN</a>
+      </div>
+    </header>
+
+    <nav class="dev-nav" id="dev-nav">
+      <button class="dev-tab active" data-tab="overview">Overview</button>
+      <button class="dev-tab" data-tab="keys">API Keys</button>
+      <button class="dev-tab" data-tab="models">Model Access</button>
+      <button class="dev-tab" data-tab="playground">API Playground</button>
+      <button class="dev-tab" data-tab="billing">Subscription &amp; Billing</button>
+      <button class="dev-tab" data-tab="docs">API Docs</button>
+      <button class="dev-tab admin-tab" data-tab="admin" id="tab-btn-admin" style="display:none">🛡 Admin Console</button>
+    </nav>
+
+    <main class="dev-main">
+      <!-- Auth Gate (Login / Register) when not signed in -->
+      <section id="dev-auth-section" class="dev-auth-wrap" style="display:none">
+        <div class="dev-card">
+          <div class="dev-row" style="justify-content:space-between;margin-bottom:12px">
+            <h3 id="auth-form-title" style="margin:0">Masuk ke GajahMada Developer Portal</h3>
+            <button class="dev-btn" id="btn-toggle-auth-mode" type="button">Daftar Akun Baru</button>
+          </div>
+          <form id="dev-auth-form" style="display:flex;flex-direction:column;gap:10px">
+            <div id="auth-name-wrap" style="display:none">
+              <label class="dev-sub">Nama Tampilan</label>
+              <input class="dev-input" id="auth-name" type="text" placeholder="Nama Developer / Organisasi" />
+            </div>
+            <div>
+              <label class="dev-sub">Email</label>
+              <input class="dev-input" id="auth-email" type="email" required placeholder="dev@contoh.id" />
+            </div>
+            <div>
+              <label class="dev-sub">Password (min. 8 karakter)</label>
+              <input class="dev-input" id="auth-password" type="password" required minlength="8" placeholder="••••••••" />
+            </div>
+            <button class="dev-btn" type="submit" id="btn-auth-submit">MASUK</button>
+          </form>
+          <div id="auth-error-msg" class="dev-sub" style="color:#fca5a5;margin-top:8px"></div>
+        </div>
+      </section>
+
+      <!-- Authenticated / Public Views -->
+      <section id="panel-overview" class="dev-panel" style="display:none"></section>
+      <section id="panel-keys" class="dev-panel" style="display:none"></section>
+      <section id="panel-models" class="dev-panel" style="display:none"></section>
+      <section id="panel-playground" class="dev-panel" style="display:none"></section>
+      <section id="panel-billing" class="dev-panel" style="display:none"></section>
+      <section id="panel-docs" class="dev-panel" style="display:none"></section>
+      <section id="panel-admin" class="dev-panel" style="display:none"></section>
+    </main>
+  </div>
+
+  <div class="dev-toast" id="dev-toast"></div>
+  <script src="/ui/developer.js?v=1.0"></script>
+</body>
+</html>

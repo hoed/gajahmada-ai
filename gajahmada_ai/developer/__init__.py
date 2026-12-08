@@ -1,0 +1,100 @@
+"""
+GajahMada AI Unified Developer Platform & BumbleCore API Monetization Facade.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, Optional
+
+from gajahmada_ai.developer.auth import DeveloperAuthError, DeveloperAuthService
+from gajahmada_ai.developer.billing import BillingError, DeveloperBillingService
+from gajahmada_ai.developer.gateway import DeveloperAPIGateway, GatewayError
+from gajahmada_ai.developer.keys import (
+    ALLOWED_DEVELOPER_SCOPES,
+    DEFAULT_DEVELOPER_SCOPES,
+    DeveloperAPIKeyService,
+    DeveloperKeyError,
+)
+from gajahmada_ai.developer.metering import QuotaError, UsageMeteringService
+from gajahmada_ai.developer.models_catalog import ModelCatalogService
+from gajahmada_ai.developer.payments import PaymentWebhookProcessor
+from gajahmada_ai.developer.storage import DeveloperStorage
+from gajahmada_ai.enrollment.storage import GUNEPersistentStore
+
+
+class DeveloperPlatformService:
+    """Single facade coordinating auth, API keys, model catalog, gateway, metering, billing & payments."""
+
+    def __init__(
+        self,
+        *,
+        shared_store: Optional[GUNEPersistentStore] = None,
+        db_path: str = "./knowledge_store/gdpacs.db",
+        db_url: Optional[str] = None,
+        require_durable: Optional[bool] = None,
+        runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
+    ):
+        self.storage = DeveloperStorage(
+            shared_store=shared_store,
+            db_path=db_path,
+            db_url=db_url,
+            require_durable=require_durable,
+        )
+        self.auth = DeveloperAuthService(self.storage)
+        self.keys = DeveloperAPIKeyService(self.storage)
+        self.catalog = ModelCatalogService(self.storage, runtime_ctx_getter=runtime_ctx_getter)
+        self.billing = DeveloperBillingService(self.storage)
+        self.payments = PaymentWebhookProcessor(self.storage, self.billing)
+        self.metering = UsageMeteringService(self.storage, self.billing)
+        self.gateway = DeveloperAPIGateway(
+            keys=self.keys,
+            catalog=self.catalog,
+            metering=self.metering,
+            runtime_ctx_getter=runtime_ctx_getter,
+        )
+
+    def get_user_overview(self, user_id: str) -> Dict[str, Any]:
+        account = self.auth.get_account(user_id)
+        usage = self.metering.get_user_usage_summary(user_id, limit=30)
+        billing = self.billing.get_billing_summary(user_id)
+        keys = self.keys.list_keys(user_id=user_id)
+        active_keys = sum(1 for k in keys if k["status"] == "ACTIVE")
+        runtime = self.catalog.probe_inference_runtime()
+        return {
+            "account": account,
+            "active_api_keys": active_keys,
+            "total_api_keys": len(keys),
+            "usage": usage,
+            "billing": {
+                "balance_minor": billing["balance_minor"],
+                "currency": billing["currency"],
+                "subscription": billing["subscription"],
+                "total_usage_charges_minor": billing["total_usage_charges_minor"],
+            },
+            "api_service_status": {
+                "gateway_status": "ONLINE",
+                "inference_ready": runtime["inference_ready"],
+                "runtime_mode": runtime["runtime_mode"],
+                "authorized_inference_nodes": runtime["authorized_inference_nodes"],
+                "storage": self.storage.storage_info(),
+            },
+        }
+
+
+__all__ = [
+    "ALLOWED_DEVELOPER_SCOPES",
+    "BillingError",
+    "DEFAULT_DEVELOPER_SCOPES",
+    "DeveloperAPIGateway",
+    "DeveloperAPIKeyService",
+    "DeveloperAuthError",
+    "DeveloperAuthService",
+    "DeveloperBillingService",
+    "DeveloperKeyError",
+    "DeveloperPlatformService",
+    "DeveloperStorage",
+    "GatewayError",
+    "ModelCatalogService",
+    "PaymentWebhookProcessor",
+    "QuotaError",
+    "UsageMeteringService",
+]

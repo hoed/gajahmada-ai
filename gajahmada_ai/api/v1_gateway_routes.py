@@ -1,0 +1,165 @@
+"""
+OpenAI-Compatible Hosted BumbleCore API Gateway Routes (`/v1/*`).
+
+Endpoints:
+- POST /v1/chat/completions  (scope: model:inference)
+- GET  /v1/models            (scope: model:read)
+- GET  /v1/usage             (scope: usage:read)
+- GET  /v1/account           (scope: billing:read or usage:read)
+"""
+from __future__ import annotations
+
+from typing import Any, Callable, Dict, List, Optional
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from gajahmada_ai.developer import (
+    DeveloperKeyError,
+    DeveloperPlatformService,
+    GatewayError,
+)
+from gajahmada_ai.enrollment.storage import utc_now_iso
+
+
+class ChatMessage(BaseModel):
+    role: str = Field(..., pattern="^(system|user|assistant)$")
+    content: str = Field(..., min_length=1, max_length=16384)
+
+
+class V1ChatCompletionRequest(BaseModel):
+    model: str = Field(default="gnnm-bumblecore-300m", max_length=128)
+    messages: List[ChatMessage] = Field(..., min_length=1, max_length=40)
+    max_tokens: int = Field(default=256, ge=1, le=2048)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    top_p: float = Field(default=0.9, ge=0.05, le=1.0)
+    stream: bool = Field(default=False)
+
+
+def _extract_bearer_api_key(request: Request) -> Optional[str]:
+    if any(k in request.query_params for k in ("api_key", "key", "token")):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": {
+                    "code": "QUERY_PARAM_CREDENTIAL_FORBIDDEN",
+                    "message": "API Key tidak boleh dikirim melalui URL query parameter. Gunakan header Authorization: Bearer <API_KEY>.",
+                    "timestamp": utc_now_iso(),
+                }
+            },
+        )
+    auth = request.headers.get("Authorization") or ""
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    x_key = request.headers.get("X-API-Key")
+    return x_key.strip() if x_key else None
+
+
+def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRouter:
+    router = APIRouter(prefix="/v1", tags=["BumbleCore Hosted API v1"])
+
+    def _service() -> DeveloperPlatformService:
+        svc = ctx_getter().get("developer_service")
+        if svc is None:
+            raise HTTPException(
+                status_code=503,
+                detail={"error": {"code": "GATEWAY_UNAVAILABLE", "message": "Hosted API Gateway belum siap.", "timestamp": utc_now_iso()}},
+            )
+        return svc
+
+    @router.post("/chat/completions")
+    def v1_chat_completions(req: V1ChatCompletionRequest, request: Request):
+        svc = _service()
+        raw_key = _extract_bearer_api_key(request)
+        req_id = request.headers.get("Idempotency-Key") or request.headers.get("X-Request-Id") or None
+        ip = request.client.host if request.client else None
+        try:
+            return svc.gateway.chat_completions(
+                raw_api_key=raw_key,
+                model_id=req.model,
+                messages=[m.model_dump() for m in req.messages],
+                max_tokens=req.max_tokens,
+                temperature=req.temperature,
+                top_p=req.top_p,
+                stream=req.stream,
+                request_id=req_id,
+                client_ip=ip,
+            )
+        except DeveloperKeyError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
+            ) from exc
+        except GatewayError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={
+                    "error": {
+                        "code": exc.code,
+                        "message": str(exc),
+                        "request_id": exc.request_id,
+                        "timestamp": utc_now_iso(),
+                    }
+                },
+            ) from exc
+
+    @router.get("/models")
+    def v1_list_models(request: Request):
+        svc = _service()
+        raw_key = _extract_bearer_api_key(request)
+        try:
+            svc.keys.authenticate_api_key(raw_key, required_scope="model:read")
+        except DeveloperKeyError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
+            ) from exc
+        models = svc.catalog.list_models(include_disabled=False)
+        return {"object": "list", "data": models, "timestamp": utc_now_iso()}
+
+    @router.get("/usage")
+    def v1_usage(request: Request, limit: int = 50):
+        svc = _service()
+        raw_key = _extract_bearer_api_key(request)
+        try:
+            key_info = svc.keys.authenticate_api_key(raw_key, required_scope="usage:read")
+        except DeveloperKeyError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
+            ) from exc
+        summary = svc.metering.get_user_usage_summary(key_info["user_id"], limit=limit)
+        return {"object": "usage", "user_id": key_info["user_id"], "timestamp": utc_now_iso(), **summary}
+
+    @router.get("/account")
+    def v1_account(request: Request):
+        svc = _service()
+        raw_key = _extract_bearer_api_key(request)
+        try:
+            key_info = svc.keys.authenticate_api_key(raw_key, required_scope=None)
+        except DeveloperKeyError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
+            ) from exc
+        if "billing:read" not in key_info["scopes"] and "usage:read" not in key_info["scopes"]:
+            raise HTTPException(
+                status_code=403,
+                detail={"error": {"code": "INSUFFICIENT_SCOPE", "message": "Diperlukan scope 'billing:read' atau 'usage:read'.", "timestamp": utc_now_iso()}},
+            )
+        acc = svc.auth.get_account(key_info["user_id"])
+        sub = svc.billing.get_active_subscription(key_info["user_id"])
+        return {
+            "object": "account",
+            "account": acc,
+            "subscription": sub,
+            "api_key": {
+                "key_id": key_info["key_id"],
+                "name": key_info["name"],
+                "environment": key_info["environment"],
+                "masked_key": key_info["masked_key"],
+                "scopes": key_info["scopes"],
+            },
+            "timestamp": utc_now_iso(),
+        }
+
+    return router

@@ -61,6 +61,10 @@ from gajahmada_ai.neural.distributed_registry import DistributedModelRegistry
 from gajahmada_ai.api.awi_routes import create_awi_router
 from gajahmada_ai.api.bitcoin_routes import create_bitcoin_router
 from gajahmada_ai.api.arbitration_routes import create_arbitration_router
+from gajahmada_ai.api.developer_routes import create_developer_router
+from gajahmada_ai.api.developer_admin_routes import create_developer_admin_router
+from gajahmada_ai.api.v1_gateway_routes import create_v1_gateway_router
+from gajahmada_ai.developer import DeveloperPlatformService
 from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
 from gajahmada_ai.arbitration.final_authority import (
     enforce_final_answer,
@@ -238,6 +242,7 @@ unified_training_survival_core: Optional[Any] = None
 arbitration_engine: Optional[UniversalArbitrationEngine] = None
 gdpacs_service: Optional[GDPACSService] = None
 gune_service: Optional[GUNEService] = None
+developer_service: Optional[DeveloperPlatformService] = None
 gune_registry_store: Optional[GUNEPersistentStore] = None
 gdpacs_init_error: Optional[str] = None
 gune_init_error: Optional[str] = None
@@ -291,7 +296,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, developer_service
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -518,6 +523,29 @@ def ensure_initialized():
             if os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1":
                 raise
             gune_service = None
+
+    if developer_service is None:
+        try:
+            developer_service = DeveloperPlatformService(
+                shared_store=gune_registry_store,
+                db_path=os.path.join(storage_dir, "gdpacs.db"),
+                runtime_ctx_getter=get_runtime_context,
+            )
+            record_log(
+                "developer.platform",
+                "OK",
+                f"Developer Portal & Hosted API Gateway active (backend={developer_service.storage.backend_type})",
+                event="developer.initialized",
+            )
+        except Exception as exc:
+            record_log(
+                "developer.platform",
+                "WARN",
+                f"Developer Portal initialization warning (fail-closed 503 on /v1/* & /api/v2/developer/*): {sanitize_exception(exc)}",
+                event="developer.init_failed",
+                exc=exc,
+            )
+            developer_service = None
 
     if federation_registry is None:
         federation_registry = FederationRegistry(storage_path=os.path.join(storage_dir, "federation.json"))
@@ -818,6 +846,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "arbitration_engine": arbitration_engine,
         "gdpacs_service": gdpacs_service,
         "gune_service": gune_service,
+        "developer_service": developer_service,
     }
 
 
@@ -832,6 +861,9 @@ app.include_router(create_bitcoin_router(get_runtime_context))
 app.include_router(create_arbitration_router(get_runtime_context))
 app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v2/gdpacs"))
 app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v1"))
+app.include_router(create_developer_router(get_runtime_context))
+app.include_router(create_v1_gateway_router(get_runtime_context))
+app.include_router(create_developer_admin_router(get_runtime_context))
 configure_contribution_routes(auth_getter=lambda: auth_manager)
 app.include_router(contribution_router)
 configure_collaborative_routes(ctx_getter=get_runtime_context)
@@ -2504,6 +2536,21 @@ def serve_brain_observatory():
 def serve_platform_pages():
     return FileResponse(
         os.path.join(UI_PATH, "platform.html"),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
+
+
+@app.get("/developer", include_in_schema=False)
+@app.get("/developer/", include_in_schema=False)
+@app.get("/developer/login", include_in_schema=False)
+@app.get("/login", include_in_schema=False)
+@app.get("/register", include_in_schema=False)
+@app.get("/admin", include_in_schema=False)
+@app.get("/admin/", include_in_schema=False)
+@app.get("/admin/login", include_in_schema=False)
+def serve_developer_portal():
+    return FileResponse(
+        os.path.join(UI_PATH, "developer.html"),
         headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
     )
 
