@@ -99,12 +99,20 @@ class _PostgresConnAdapter:
     def execute(self, sql: str, params: Sequence[Any] = ()) -> _PostgresCursorAdapter:
         pg_sql = _translate_qmarks_to_pg(sql)
         cur = self._conn.cursor()
-        cur.execute(pg_sql, tuple(params))
+        if params:
+            cur.execute(pg_sql, tuple(params))
+        else:
+            cur.execute(pg_sql)
         return _PostgresCursorAdapter(cur)
 
     def executescript(self, script: str) -> None:
         cur = self._conn.cursor()
-        cur.execute(script)
+        try:
+            from psycopg import sql as _pg_sql
+
+            cur.execute(_pg_sql.SQL(script))
+        except Exception:
+            cur.execute(script.replace("%", "%%"))
 
     def commit(self) -> None:
         self._conn.commit()
@@ -202,7 +210,7 @@ class GUNEPersistentStore:
                 try:
                     raw_conn = self._pg_pool.get_nowait()
                 except Empty:
-                    raw_conn = self._psycopg.connect(self.db_url, autocommit=False)
+                    raw_conn = self._psycopg.connect(self.db_url, autocommit=False, prepare_threshold=None)
                 adapter = _PostgresConnAdapter(raw_conn)
                 try:
                     yield adapter

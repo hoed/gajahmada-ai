@@ -22,24 +22,30 @@ class RelationalMemoryStore(StorageBackend):
         db_url: Optional[str] = None,
         sqlite_path: str = "./knowledge_store/gajahmada_v2.db",
     ):
-        self.db_url = (db_url or os.environ.get("DATABASE_URL", "")).strip()
+        raw_url = (db_url or os.environ.get("DATABASE_URL", "")).strip()
+        try:
+            from gajahmada_ai.enrollment.storage import _normalize_postgres_url
+
+            self.db_url = _normalize_postgres_url(raw_url)
+        except Exception:
+            self.db_url = raw_url
         self.sqlite_path = sqlite_path
+        if os.environ.get("VERCEL") == "1" and not self.sqlite_path.startswith("/tmp"):
+            self.sqlite_path = "/tmp/knowledge_store/gajahmada_v2.db"
+        os.makedirs(os.path.dirname(os.path.abspath(self.sqlite_path)), exist_ok=True)
+
         self.engine_type = "sqlite"
         self._pg_conn = None
 
         if self.db_url.startswith("postgres"):
             try:
                 import psycopg
-                self._pg_conn = psycopg.connect(self.db_url, autocommit=True)
+                # prepare_threshold=None ensures full compatibility with Supabase Transaction Pooler (port 6543)
+                self._pg_conn = psycopg.connect(self.db_url, autocommit=True, prepare_threshold=None)
                 self.engine_type = "postgresql+pgvector"
             except Exception:
                 self._pg_conn = None
                 self.engine_type = "sqlite"
-
-        if self.engine_type == "sqlite":
-            if os.environ.get("VERCEL") == "1" and not self.sqlite_path.startswith("/tmp"):
-                self.sqlite_path = "/tmp/knowledge_store/gajahmada_v2.db"
-            os.makedirs(os.path.dirname(os.path.abspath(self.sqlite_path)), exist_ok=True)
 
         self._run_migrations()
 
@@ -50,14 +56,18 @@ class RelationalMemoryStore(StorageBackend):
 
     def _run_migrations(self):
         if self.engine_type == "postgresql+pgvector" and self._pg_conn is not None:
-            mig_file = os.path.join(os.path.dirname(__file__), "migrations", "001_initial_v2_schema.sql")
-            if os.path.exists(mig_file):
-                with open(mig_file, "r", encoding="utf-8") as f:
-                    sql = f.read()
-                with self._pg_conn.cursor() as cur:
-                    cur.execute(sql)
-            return
+            try:
+                mig_file = os.path.join(os.path.dirname(__file__), "migrations", "001_initial_v2_schema.sql")
+                if os.path.exists(mig_file):
+                    with open(mig_file, "r", encoding="utf-8") as f:
+                        sql = f.read()
+                    with self._pg_conn.cursor() as cur:
+                        cur.execute(sql)
+            except Exception:
+                # Keep startup resilient if PG migration fails (e.g. extension privilege on pooler)
+                pass
 
+        # Always ensure local SQLite mirror tables exist because read/health helpers query _get_sqlite()
         with self._get_sqlite() as conn:
             conn.executescript(
                 """
