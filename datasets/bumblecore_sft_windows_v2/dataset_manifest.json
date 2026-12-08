@@ -1,0 +1,63 @@
+{
+  "dataset_id": "bumblecore-windows-sft-v2",
+  "dataset_version": "2.0.0",
+  "dataset_description": "Complete Windows-ready SFT dataset for GNNM BumbleCore 300M combining Hoedhud/datasets-tourism, Hoedhud/datasets-cybersecurity, Hoedhud/bitcoin-bips, and verified GajahMada Nusantara + World Facts + polite instruction & abstention examples.",
+  "source_name": "gajahmada-hoedhud-sft-v2",
+  "source_url": "https://huggingface.co/Hoedhud",
+  "included_repositories": [
+    "Hoedhud/datasets-tourism",
+    "Hoedhud/datasets-cybersecurity",
+    "Hoedhud/bitcoin-bips"
+  ],
+  "source_stats": {
+    "gajahmada-curated-and-facts": {
+      "total": 170
+    },
+    "Hoedhud/datasets-tourism": {
+      "train": 156,
+      "validation": 6,
+      "test": 24,
+      "total": 186
+    },
+    "Hoedhud/datasets-cybersecurity": {
+      "train": 94,
+      "validation": 18,
+      "test": 18,
+      "total": 130
+    },
+    "Hoedhud/bitcoin-bips": {
+      "train": 7392,
+      "validation": 891,
+      "test": 834,
+      "total": 9117
+    }
+  },
+  "license": "Apache-2.0",
+  "language": [
+    "id",
+    "en"
+  ],
+  "created_at": "2026-12-08T12:06:34.587272+00:00",
+  "document_count": 9603,
+  "token_count": 5408350,
+  "tokenizer_used": true,
+  "train_split": "train.jsonl",
+  "validation_split": "validation.jsonl",
+  "test_split": "test.jsonl",
+  "split_counts": {
+    "train": 7796,
+    "validation": 923,
+    "test": 884
+  },
+  "split_hashes": {
+    "train": "50ae107c4cb498eb541fcdf96b956e49a771da4292816105e9d3cdd919da5385",
+    "validation": "39a81c17278aa68bdc2ced2fd7f04fac3a4af1857505d560fbff6de0f5859fdf",
+    "test": "35d7d00a258a328f4c611811c6b3d1b797fcf802a498c24e35393887b03e4344"
+  },
+  "approval_status": "approved",
+  "approval_evidence": {
+    "approved_by": "hoedhud@gmail.com",
+    "review_reference": "scripts/prepare_bumblecore_sft_windows.py"
+  },
+  "manifest_checksum": "ab4d4445f4d43c750df23b89cf61abd2c48ccba731bbcd3807c750b315f77f9c"
+}
