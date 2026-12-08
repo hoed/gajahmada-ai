@@ -20,8 +20,28 @@ import os
 from queue import Empty, LifoQueue
 import sqlite3
 import threading
+from urllib.parse import quote, unquote
 import uuid
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+
+
+def _normalize_postgres_url(raw_url: str) -> str:
+    """Safely percent-encode special characters (such as `@`, `#`, `?`, `/`) inside the password
+    portion of a PostgreSQL URI so passwords with `@` or `#` never break host parsing or leak."""
+    url = (raw_url or "").strip()
+    if not url.startswith(("postgres://", "postgresql://")) or "://" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    if "@" not in rest:
+        return url
+    # Split on the LAST '@' before the host[:port]/db section
+    userinfo, host_and_path = rest.rsplit("@", 1)
+    if ":" not in userinfo:
+        return url
+    user, raw_pass = userinfo.split(":", 1)
+    enc_user = quote(unquote(user), safe="._-")
+    enc_pass = quote(unquote(raw_pass), safe="")
+    return f"{scheme}://{enc_user}:{enc_pass}@{host_and_path}"
 
 
 class GUNEStorageError(RuntimeError):
@@ -106,11 +126,12 @@ class GUNEPersistentStore:
         require_durable: Optional[bool] = None,
         pool_size: int = 6,
     ):
-        self.db_url = (
+        raw_db_url = (
             db_url
             or os.environ.get("GAJAHMADA_REGISTRY_DATABASE_URL", "").strip()
             or os.environ.get("DATABASE_URL", "").strip()
         )
+        self.db_url = _normalize_postgres_url(raw_db_url)
         env_db_path = os.environ.get("GAJAHMADA_REGISTRY_DB_PATH", "").strip()
         self.db_path = os.path.abspath(env_db_path or db_path)
         self.is_vercel = os.environ.get("VERCEL", "").strip() == "1"

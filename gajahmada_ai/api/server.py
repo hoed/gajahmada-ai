@@ -122,6 +122,18 @@ START_TIME = time.time()
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
+if not IS_VERCEL and not os.environ.get("PYTEST_CURRENT_TEST"):
+    _local_env = os.path.join(_ROOT, ".env")
+    if os.path.isfile(_local_env):
+        try:
+            with open(_local_env, "r", encoding="utf-8") as _efh:
+                for _ln in _efh:
+                    _s = _ln.strip()
+                    if _s and not _s.startswith("#") and "=" in _s:
+                        _k, _v = _s.split("=", 1)
+                        os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+        except Exception:
+            pass
 UI_PATH = os.path.join(_ROOT, "interface", "html")
 CONFIG_PATH = os.environ.get("GAJAHMADA_CONFIG_PATH", "").strip() or os.path.join(_ROOT, "config.yaml")
 
