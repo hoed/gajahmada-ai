@@ -370,11 +370,13 @@ def export_and_push_checkpoint(
             f"(step {global_step:,}, {total_tokens_processed:,} tokens, val_loss={val_loss:.5f})"
         )
         print(f"[HUB] Uploading verified bundle to {repo_id}: {msg}", flush=True)
+        # Preserve the full rich Model Card on Hugging Face Hub (never overwrite with the minimal export stub)
         api.upload_folder(
             repo_id=repo_id,
             repo_type="model",
             folder_path=export_dir,
             commit_message=msg,
+            ignore_patterns=["README.md"],
         )
         print(f"[HUB] Upload completed to {repo_id}!", flush=True)
 

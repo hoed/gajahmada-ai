@@ -3,30 +3,30 @@
   "release": "2.9.1",
   "transformers_auto_compatible": false,
   "safetensors_exported": true,
-  "exported_at": "2026-12-07T19:47:41.736418+00:00",
+  "exported_at": "2026-12-08T07:03:26.969103+00:00",
   "model_name": "GNNM-BumbleCore-300M",
   "exact_parameters": 303350784,
   "repo_id": "Hoedhud/GNNM_bumblecore_300m",
   "training_status": "TRAINED_WITH_PROVENANCE",
   "training_provenance": {
     "stage": "pretraining",
-    "actual_steps": 2125,
-    "global_step": 4169,
-    "actual_tokens_processed": 138575872,
-    "val_loss": 2.97505
+    "actual_steps": 2800,
+    "global_step": 4844,
+    "actual_tokens_processed": 160694272,
+    "val_loss": 2.91439
   },
-  "source_checkpoint_sha256": "57ffa192bf31436fcfd1e01709982a8a8bb38ea6dc51370cbec1ce138f8a26c3",
+  "source_checkpoint_sha256": "32455b279706e91a22df7075870e3a90b0280755b39c68bbb32159caf3de359e",
   "config_tokenizer_consistent": true,
   "excludes_optimizer_state": true,
   "files_sha256": {
     "config.json": "7c7d1218429fd0746fe35d0b0b52367d39a8e1c831cd9a1def0842a41388a97b",
     "tokenizer.json": "002ba9e31434acd06cd4b62a50dadeee832f2aab287a7c4032bd1c95b74d21ba",
     "generation_config.json": "809dc40d09b11ce30f3818d4524f789aa48093b8a18998b0b6fc6c7d5d7b8759",
-    "model.pt": "57ffa192bf31436fcfd1e01709982a8a8bb38ea6dc51370cbec1ce138f8a26c3",
-    "model.safetensors": "4787729f3d57527e0b782ce9287c206b723703735fd96035608f2d3a129c78d8",
-    "README.md": "9f22eb08a2107f51e6395d647d707a982a2152f7df15f8a7b6006d68c69a2d8d",
-    "assets/training_progress.svg": "943033c5d380365c7979b6cab1cd071d32211c325aea44e4c9385f562e7c33e5",
+    "model.pt": "32455b279706e91a22df7075870e3a90b0280755b39c68bbb32159caf3de359e",
+    "model.safetensors": "f444b475328ee3628180e291e4d213cee51316b0548c03e5c04e1a4e00bb3f52",
+    "README.md": "54bd15129a8192ee8ed7734b9e95eb14651ca78a0311edf144902a4bfbe96361",
+    "assets/training_progress.svg": "137e4364b6d19a8d1cf7e06cc54a635e12448d2252246606a065847ada825763",
     "assets/corpus_mix_chart.svg": "c70d17c690f3849564543f2a3e9ea0aee75fea2c2db125526ff8396c9e9c7e43"
   },
-  "card_synced_at": "2026-12-07T19:58:12.079671+00:00"
+  "card_synced_at": "2026-12-08T13:49:13.159653+00:00"
 }
