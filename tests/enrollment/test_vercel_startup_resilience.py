@@ -96,10 +96,23 @@ def test_server_lifespan_resilient_fail_closed_on_postgres_outage(monkeypatch):
     monkeypatch.setattr(srv, "gune_service", None)
 
     with TestClient(srv.app) as client:
+        # P2 Liveness: process is alive even when Postgres/GUNE/GDPACS are down
+        live = client.get("/health/live")
+        assert live.status_code == 200
+        assert live.json()["ok"] is True
+        assert live.json()["status"] == "alive"
+
+        # P2 Readiness & Comprehensive Health: never report false healthy (503, ok=False)
+        ready = client.get("/health/ready")
+        assert ready.status_code == 503
+        assert ready.json()["ok"] is False
+
         h = client.get("/health")
-        assert h.status_code == 200
+        assert h.status_code == 503
         body = h.json()
-        assert body["ok"] is True
+        assert body["ok"] is False
+        assert body["components"]["gune"]["status"] == "unavailable"
+        assert body["components"]["gdpacs"]["status"] == "unavailable"
         assert body["gune"]["status"] == "UNAVAILABLE"
         assert body["gdpacs"]["status"] == "UNAVAILABLE"
         assert "secretpass" not in json.dumps(body)

@@ -12,6 +12,7 @@ WIB_TZ = timezone(timedelta(hours=7), name="WIB")
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -65,6 +66,7 @@ from gajahmada_ai.api.developer_routes import create_developer_router
 from gajahmada_ai.api.developer_admin_routes import create_developer_admin_router
 from gajahmada_ai.api.v1_gateway_routes import create_v1_gateway_router
 from gajahmada_ai.developer import DeveloperPlatformService
+from gajahmada_ai.monitoring import HealthCheckService
 from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
 from gajahmada_ai.arbitration.final_authority import (
     enforce_final_answer,
@@ -811,6 +813,9 @@ def ensure_initialized():
         else:
             record_log("storage.supabase", "INFO", "Supabase not configured; running in local-first SQLite mode")
 
+    if "health_check_service" in globals() and health_check_service is not None:
+        health_check_service.invalidate_cache()
+
 
 def get_runtime_context() -> Dict[str, Any]:
     ensure_initialized()
@@ -861,6 +866,9 @@ def get_runtime_context() -> Dict[str, Any]:
         "arbitration_engine": arbitration_engine,
         "gdpacs_service": gdpacs_service,
         "gune_service": gune_service,
+        "gune_registry_store": gune_registry_store,
+        "gdpacs_init_error": gdpacs_init_error,
+        "gune_init_error": gune_init_error,
         "developer_service": developer_service,
         "developer_init_error": developer_init_error,
     }
@@ -1086,27 +1094,39 @@ def web_manifest():
     }
 
 
+health_check_service = HealthCheckService(
+    runtime_ctx_getter=get_runtime_context,
+    app_name="GajahMada AI",
+    start_time=START_TIME,
+)
+
+
+@app.get("/health/live")
+def health_live():
+    """Liveness probe: verifies process & event loop only (no DB, GUNE, GDPACS, or external calls)."""
+    status_code, payload = health_check_service.check_liveness()
+    return JSONResponse(status_code=status_code, content=payload)
+
+
+@app.get("/health/ready")
+def health_ready(profile: str = "default"):
+    """Readiness probe: HTTP 200 if required dependencies for `profile` are healthy, else HTTP 503."""
+    status_code, payload = health_check_service.check_readiness(profile=profile)
+    return JSONResponse(status_code=status_code, content=payload)
+
+
 @app.get("/health")
-def health():
-    ensure_initialized()
-    cap = engine.capability_status() if engine else {}
-    return {
-        "ok": True,
-        "mode": "serverless" if IS_VERCEL else "full",
-        "neural_inference_active": cap.get("neural_inference_active", False),
-        "symbolic_reasoning_active": True,
-        "supabase": supabase_store.health() if supabase_store else {"configured": False},
-        "gdpacs": {
-            "status": "ACTIVE" if gdpacs_service is not None else "UNAVAILABLE",
-            "error": gdpacs_init_error,
-        },
-        "gune": {
-            "status": "ACTIVE" if gune_service is not None else "UNAVAILABLE",
-            "backend": gune_service.store.backend_type if gune_service is not None else None,
-            "error": gune_init_error,
-        },
-        "uptime_sec": round(time.time() - START_TIME, 1),
-    }
+def health(request: Request, include_diagnostics: bool = False):
+    """Comprehensive health report across all subsystems (never returns false healthy)."""
+    allow_diag = False
+    if include_diagnostics and auth_manager is not None:
+        try:
+            actor = auth_manager.resolve_optional_actor(request)
+            allow_diag = str(actor.get("role", "")).lower() == "admin"
+        except Exception:
+            allow_diag = False
+    status_code, payload = health_check_service.build_health_report(include_diagnostics=allow_diag)
+    return JSONResponse(status_code=status_code, content=payload)
 
 
 # ─── AI & Command Interface Endpoints ─────────────────────────────────────
