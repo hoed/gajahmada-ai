@@ -40,7 +40,15 @@ def extract_atomic_claims(text: str, max_claims: int = 12) -> List[str]:
         text,
         maxsplit=1,
     )[0]
-    raw_parts = _SENTENCE_SPLIT_RE.split(body.strip())
+    from gajahmada_ai.cognition.answer_relevance import split_clean_sentences
+
+    raw_parts: List[str] = []
+    for line in body.strip().splitlines():
+        if line.strip():
+            # Protect numbered list markers like "3. B.J. Habibie" from splitting after "3."
+            protected = re.sub(r"^(\s*\d+)\.\s+", lambda m: m.group(1) + "\x01 ", line.strip())
+            for seg in split_clean_sentences(protected):
+                raw_parts.append(seg.replace("\x01", "."))
     claims: List[str] = []
     seen = set()
     for part in raw_parts:

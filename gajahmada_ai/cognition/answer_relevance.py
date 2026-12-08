@@ -221,6 +221,7 @@ def _term_present(term: FocusTerm, text_lower: str, text_tokens: Sequence[str]) 
             return True
         return bool(
             re.search(rf"(?:^|\n)\s*[•\-*]?\s*{n}[.)]\s", text_lower)
+            or re.search(rf"\({n}\)\s", text_lower)
             or re.search(rf"\bke[-\s]?{n}\b", text_lower)
             or any(w for w, v in _ORDINALS.items() if v == n and w in text_lower)
         )
@@ -284,8 +285,18 @@ def _split_units_with_groups(passage: str) -> Tuple[str, List[Tuple[int, str]]]:
         # query selects only the requested item rather than the entire multi-item list.
         if re.search(r"\(1\)\s+.+\(2\)\s+", ln):
             parts = [p.strip(" ,;") for p in re.split(r"(?=\(\d{1,2}\)\s+)", ln) if p.strip(" ,;")]
-            for sub_i, part in enumerate(parts):
-                grouped_units.append((line_idx * 1000 + sub_i, part))
+            lead = ""
+            if parts and not re.match(r"^\(\d{1,2}\)\s+", parts[0]):
+                raw_lead = parts[0].rstrip(": ")
+                # Use the last sentence of the lead-in (e.g. "Urutan Presiden Republik Indonesia...")
+                lead_sents = split_clean_sentences(raw_lead)
+                lead = lead_sents[-1].rstrip(": ") if lead_sents else raw_lead
+                parts = parts[1:]
+                if len(raw_lead) >= 40:
+                    grouped_units.append((line_idx * 1000, raw_lead))
+            for sub_i, part in enumerate(parts, start=1):
+                unit_txt = f"{lead}: {part}" if lead and len(lead) <= 180 else part
+                grouped_units.append((line_idx * 1000 + sub_i, unit_txt))
         elif len(ln) > 260:
             for s in split_clean_sentences(ln):
                 grouped_units.append((line_idx, s))
@@ -297,6 +308,99 @@ def _split_units_with_groups(passage: str) -> Tuple[str, List[Tuple[int, str]]]:
 def _split_units(passage: str) -> Tuple[str, List[str]]:
     title, grouped = _split_units_with_groups(passage)
     return title, [u for _, u in grouped]
+
+
+_WHEN_CUE_RE = re.compile(
+    r"(?i)\b(?:\d{4}|januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember|"
+    r"january|february|march|may|june|july|august|october|december|abad|tahun|tanggal|sejak|periode|era)\b"
+)
+_WHERE_CUE_RE = re.compile(
+    r"(?i)\b(?:di\s+[a-z0-9]|jl\.|jalan|jakarta|surabaya|bandung|yogyakarta|pegangsaan|kota|provinsi|"
+    r"pulau|negara|benua|samudra|terletak|berada|lokasi|in\s+[a-z]|at\s+[a-z]|located)\b"
+)
+_HOW_MANY_CUE_RE = re.compile(
+    r"(?i)\b(?:\d+(?:[.,]\d+)?|satu|dua|tiga|empat|lima|enam|tujuh|delapan|sembilan|sepuluh|seratus|seribu|juta|miliar|billion|million)\b"
+)
+_WHY_CUE_RE = re.compile(r"(?i)\b(?:karena|sebab|akibat|bertujuan|untuk|agar|because|due\s+to|since|reason)\b")
+_HOW_CUE_RE = re.compile(r"(?i)\b(?:melalui|dengan\s+cara|proses|tahap|langkah|mengubah|bekerja|by\s+|through|process)\b")
+_CONTRIBUTION_Q_RE = re.compile(r"(?i)\b(?:peran|kontribusi|jasa|kiprah|role|contribution)\b")
+_CONTRIBUTION_A_RE = re.compile(
+    r"(?i)\b(?:memproklamasikan|memimpin|merumuskan|berperan|kontribusi|proklamator|pendiri|menggagas|"
+    r"mencetuskan|memperjuangkan|menandatangani|menyampaikan\s+pidato|proclaimed|led|founded|drafted)\b"
+)
+_WHO_IDENTITY_CUE_RE = re.compile(
+    r"(?i)\b(?:adalah|merupakan|ialah|presiden|wakil\s+presiden|proklamator|pahlawan|panglima|tokoh|"
+    r"pemain|ilmuwan|penemu|pendiri|penulis|penyair|raja|sultan|mahapatih|perdana\s+menteri|"
+    r"is\s+an?|was\s+an?|known\s+as|president|founder|scientist|footballer|hero)\b"
+)
+
+
+def answer_type_match_score(question: str, answer: str, answer_type: Optional[str] = None) -> float:
+    """
+    Score (0..1) how well `answer` actually satisfies the requested answer type (P0-D),
+    preventing keyword-only matches (e.g., a BPUPKI history sentence for 'Siapa Soekarno?').
+    """
+    ans = _strip_markup(answer or "").strip()
+    if not ans:
+        return 0.0
+    q = (question or "").strip()
+    at = (answer_type or "").upper()
+    if not at:
+        ql = q.lower()
+        if re.match(r"^(?:siapa|who)\b", ql):
+            at = "WHO"
+        elif re.match(r"^(?:kapan|tanggal\s+berapa|tahun\s+berapa|when|what\s+(?:year|date))\b", ql):
+            at = "WHEN"
+        elif re.match(r"^(?:di\s*mana|dimana|where)\b", ql) or re.search(r"\b(?:lokasi|letak)\b", ql):
+            at = "WHERE"
+        elif re.match(r"^(?:berapa|how\s+(?:many|much|old|tall|far|long))\b", ql):
+            at = "HOW_MANY"
+        elif re.match(r"^(?:mengapa|kenapa|why)\b", ql):
+            at = "WHY"
+        elif re.match(r"^(?:bagaimana|how)\b", ql):
+            at = "HOW"
+        elif re.match(r"^(?:apa|jelaskan|sebutkan|ceritakan|what|explain|describe|list)\b", ql):
+            at = "WHAT"
+        else:
+            at = "GENERAL"
+
+    if at == "WHO":
+        terms = [t.term for t in extract_focus_terms(q) if not t.term.startswith("<")]
+        head = ans[:110].lower()
+        has_def = bool(_DEFINITIONAL_PREDICATE_RE.search(ans))
+        has_id_cue = bool(_WHO_IDENTITY_CUE_RE.search(ans))
+        # Check if the asked entity is the subject near the start of the sentence
+        entity_at_front = any(t in head for t in terms) if terms else True
+        if has_def and has_id_cue and entity_at_front:
+            return 1.0
+        if has_id_cue and entity_at_front:
+            return 0.85
+        if has_def and has_id_cue:
+            return 0.65
+        # Merely mentioning the person's name inside an unrelated event sentence
+        return 0.25
+
+    if at == "WHEN":
+        return 1.0 if _WHEN_CUE_RE.search(ans) else 0.20
+
+    if at == "WHERE":
+        return 1.0 if _WHERE_CUE_RE.search(ans) else 0.20
+
+    if at == "HOW_MANY":
+        return 1.0 if _HOW_MANY_CUE_RE.search(ans) else 0.25
+
+    if at == "WHY":
+        return 1.0 if _WHY_CUE_RE.search(ans) else 0.45
+
+    if at == "HOW":
+        return 1.0 if _HOW_CUE_RE.search(ans) else 0.45
+
+    if at == "WHAT":
+        if _CONTRIBUTION_Q_RE.search(q):
+            return 1.0 if _CONTRIBUTION_A_RE.search(ans) else 0.40
+        return 1.0 if _DEFINITIONAL_PREDICATE_RE.search(ans) else 0.70
+
+    return 0.80
 
 
 def select_best_passage(
@@ -338,11 +442,12 @@ def select_best_passage(
                 continue
             shown = window if window == title or not title.endswith(":") else f"{title} {window}"
             shown = _clip(shown.strip(), limit=clip_limit)
+            at_score = answer_type_match_score(question, shown)
             if is_overview:
                 def_q = definitional_lead_quality(question, unit, unit_index=i)
-                rank = (round(score, 2), round(def_q, 2), float(-i), float(-passage_idx), float(-abs(len(shown) - 240)))
+                rank = (round(score, 2), round(at_score, 2), round(def_q, 2), float(-i), float(-passage_idx), float(-abs(len(shown) - 240)))
             else:
-                rank = (round(score, 2), float(-len(shown)))
+                rank = (round(score, 2), round(at_score, 2), float(-len(shown)))
             if best is None or best_rank is None or rank > best_rank:
                 best = (shown, score)
                 best_rank = rank

@@ -70,6 +70,8 @@ class QueryAnalysis:
     recommended_model_tier: str = "gnnm-01-12m"
     sub_queries: List[str] = field(default_factory=list)
     reasons: List[str] = field(default_factory=list)
+    answer_type: str = "GENERAL"
+    entities: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)

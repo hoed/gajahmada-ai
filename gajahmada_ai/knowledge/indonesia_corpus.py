@@ -87,6 +87,17 @@ def get_indonesia_knowledge_corpus():
             "persatuan Bahasa Indonesia, serta dikumandangkannya lagu Indonesia Raya oleh W.R. Supratman."
         ),
         (
+            "Identitas & Biografi Ir. Soekarno (Presiden Pertama Republik Indonesia): Ir. Soekarno (lahir Kusno Sosrodihardjo "
+            "di Surabaya, 6 Juni 1901 – wafat di Jakarta, 21 Juni 1970) adalah Presiden pertama Republik Indonesia yang menjabat "
+            "pada periode 1945–1967 sekaligus Proklamator Kemerdekaan Indonesia bersama Drs. Mohammad Hatta."
+        ),
+        (
+            "Peran Ir. Soekarno dalam Kemerdekaan & Perumusan Pancasila: Peran utama Ir. Soekarno dalam kemerdekaan Indonesia "
+            "mencakup kepemimpinan pergerakan nasional melalui Partai Nasional Indonesia (PNI, 1927), penyampaian pidato gagasan "
+            "dasar negara Pancasila dalam sidang BPUPKI pada 1 Juni 1945, serta pembacaan teks Proklamasi Kemerdekaan Republik "
+            "Indonesia pada 17 Agustus 1945 di Jalan Pegangsaan Timur No. 56, Jakarta."
+        ),
+        (
             "Pancasila (Lima Sila Dasar Negara Republik Indonesia): Pancasila adalah dasar negara Republik Indonesia "
             "yang terdiri atas lima sila, yaitu: (1) Ketuhanan Yang Maha Esa, (2) Kemanusiaan yang Adil dan Beradab, "
             "(3) Persatuan Indonesia, (4) Kerakyatan yang Dipimpin oleh Hikmat Kebijaksanaan dalam Permusyawaratan/Perwakilan, "
@@ -127,6 +138,10 @@ def get_indonesia_knowledge_corpus():
             "mencapai swasembada beras (penghargaan FAO 1984), serta mengembangkan industri dirgantara nasional (IPTN / pesawat "
             "N-250 yang dipimpin Prof. Dr. Ing. B.J. Habibie), sebelum berakhir akibat krisis moneter Asia dan Gerakan Reformasi "
             "Mei 1998."
+        ),
+        (
+            f"Presiden Republik Indonesia saat ini (tahun {current_year}) adalah Jenderal TNI (Purn.) Prabowo Subianto "
+            f"(Presiden ke-8 RI, menjabat sejak 20 Oktober 2024 – sekarang) didampingi Wakil Presiden Gibran Rakabuming Raka."
         ),
         (
             f"Era Reformasi & Daftar Presiden Republik Indonesia (1998 – Sekarang Tahun {current_year}): Era Reformasi (sejak 1998) "

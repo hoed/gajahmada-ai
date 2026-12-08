@@ -34,6 +34,88 @@ _FICTIONAL_ENTITY_ROLE_RE = re.compile(
 )
 _AMBIGUOUS_SHORT_RE = re.compile(r"(?i)^(itu|ini|dia|mereka|hal\s+tersebut|gimana|bagaimana\s+itu|apa\s+itu)\??$")
 
+# P0-D: Structured question answer-type classification (Indonesian + English)
+_AT_WHO_RE = re.compile(r"(?i)^\s*(?:siapa(?:kah)?|who(?:\s+(?:is|was|are|were|did))?)\b")
+_AT_WHEN_RE = re.compile(
+    r"(?i)^\s*(?:kapan(?:kah)?|tanggal\s+berapa|tahun\s+berapa|when(?:\s+(?:was|did|is|were))?|what\s+(?:year|date))\b"
+)
+_AT_WHERE_RE = re.compile(
+    r"^\s*(?:di\s*mana(?:kah)?|dimana(?:kah)?|where(?:\s+(?:is|was|are|were|did))?)\b|"
+    r"\b(?:lokasi|letak|berada\s+di\s+mana|terletak\s+di\s+mana)\b",
+    re.IGNORECASE,
+)
+_AT_HOW_MANY_RE = re.compile(
+    r"^\s*(?:berapa(?:kah)?|how\s+(?:many|much|old|tall|far|long))\b",
+    re.IGNORECASE,
+)
+_AT_WHY_RE = re.compile(
+    r"^\s*(?:mengapa|kenapa|why(?:\s+(?:is|are|was|were|did|do|does))?)\b|"
+    r"\b(?:apa\s+penyebab|apa\s+alasan)\b",
+    re.IGNORECASE,
+)
+_AT_HOW_RE = re.compile(
+    r"^\s*(?:bagaimana(?:kah)?|how(?:\s+(?:does|do|did|to|can|is|are))?)\b",
+    re.IGNORECASE,
+)
+_AT_WHICH_RE = re.compile(
+    r"^\s*(?:yang\s+mana|mana(?:kah)?(?:\s+yang)?|which\b|bandingkan|compare)\b|"
+    r"\b(?:perbedaan|difference\s+between)\b",
+    re.IGNORECASE,
+)
+_AT_YES_NO_RE = re.compile(
+    r"(?i)^\s*(?:apakah\s+(?!itu\b|yang\b|arti\b|pengertian\b|definisi\b|peran\b|kontribusi\b|nama\b|ibu\s*kota\b|mata\s+uang\b|saja\b)|"
+    r"benarkah|betulkah|is\s+it\s+true|(?:is|are|was|were|does|do|did|can)\s+\w+)"
+)
+_AT_WHAT_RE = re.compile(
+    r"(?i)^\s*(?:apa(?:kah)?|jelaskan|sebutkan|ceritakan|terangkan|uraikan|what|explain|describe|list|tell\s+me)\b"
+)
+_GENERIC_NON_ENTITY = frozenset({
+    "presiden", "menteri", "ibu", "kota", "mata", "uang", "tahun", "tanggal", "bulan", "hari",
+    "peran", "kontribusi", "sejarah", "kemerdekaan", "jumlah", "daftar", "sila", "negara",
+    "pertama", "kedua", "ketiga", "saat", "sekarang", "terkini", "president", "minister",
+    "capital", "currency", "role", "contribution", "history", "independence", "number", "first",
+})
+
+
+def classify_answer_type(query: str) -> str:
+    """Classify the expected answer type of a question (WHO/WHAT/WHEN/WHERE/WHY/HOW/WHICH/HOW_MANY/YES_NO/GENERAL)."""
+    q = (query or "").strip()
+    if not q:
+        return "GENERAL"
+    if _AT_WHO_RE.search(q):
+        return "WHO"
+    if _AT_WHEN_RE.search(q):
+        return "WHEN"
+    if _AT_WHERE_RE.search(q):
+        return "WHERE"
+    if _AT_HOW_MANY_RE.search(q):
+        return "HOW_MANY"
+    if _AT_WHY_RE.search(q):
+        return "WHY"
+    if _AT_HOW_RE.search(q):
+        return "HOW"
+    if _AT_WHICH_RE.search(q):
+        return "WHICH"
+    if _AT_YES_NO_RE.search(q) and not _AT_WHAT_RE.match(q.split()[0] if q.split() else ""):
+        return "YES_NO"
+    if _AT_WHAT_RE.search(q):
+        return "WHAT"
+    return "GENERAL"
+
+
+def extract_query_entities(query: str, focus_terms: List[str]) -> List[str]:
+    """Extract candidate entity terms (excluding generic role/slot words and ordinal tags)."""
+    out: List[str] = []
+    seen = set()
+    for t in focus_terms:
+        tl = (t or "").strip().lower()
+        if not tl or tl.startswith("<") or tl in _GENERIC_NON_ENTITY or len(tl) < 3:
+            continue
+        if tl not in seen:
+            seen.add(tl)
+            out.append(tl)
+    return out
+
 
 class QueryAnalyzer:
     """Deterministic query understanding engine shared across all GNNM models."""
@@ -114,6 +196,8 @@ class QueryAnalyzer:
             rec_tier = "gnnm-01-12m"
             requires_retrieval = False
 
+        answer_type = classify_answer_type(q)
+        entities = extract_query_entities(q, focus)
         est_tokens = max(16, int(len(q.split()) * 1.5) + (128 if is_complex else 32))
         return QueryAnalysis(
             query=q,
@@ -129,4 +213,6 @@ class QueryAnalyzer:
             recommended_model_tier=rec_tier,
             sub_queries=sub_queries,
             reasons=reasons,
+            answer_type=answer_type,
+            entities=entities,
         )

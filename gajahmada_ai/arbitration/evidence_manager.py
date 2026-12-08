@@ -94,6 +94,16 @@ def compute_freshness_score(
     return 0.15
 
 
+_SELF_GENERATED_SOURCE_TYPES = frozenset({
+    "generated_answer",
+    "model_output",
+    "rule_based_fallback",
+    "rule_knowledge",
+    "cognitive_pipeline",
+    "candidate_self",
+})
+
+
 class EvidenceManager:
     """Normalizes, deduplicates, isolates, and ranks evidence from all internal & external sources."""
 
@@ -106,6 +116,7 @@ class EvidenceManager:
         """
         Convert raw evidence dicts / `EvidenceItem` objects into deduplicated,
         prompt-injection-isolated, tier-ranked `EvidenceItem` records.
+        Strictly rejects generated answers attempting self-verification (P0-C).
         """
         requires_current = bool(query_analysis.requires_current_info) if query_analysis else False
         query_text = query_analysis.query if query_analysis else ""
@@ -114,6 +125,16 @@ class EvidenceManager:
         notes: List[str] = []
 
         for idx, raw in enumerate(raw_evidence or []):
+            if isinstance(raw, dict):
+                raw_st = str(raw.get("source_type") or "").strip().lower()
+                if raw.get("is_generated_answer") is True or raw_st in _SELF_GENERATED_SOURCE_TYPES:
+                    notes.append(f"SELF_VERIFICATION_REJECTED:ev-{idx}")
+                    continue
+            elif isinstance(raw, EvidenceItem):
+                raw_st = str(getattr(raw, "source_type", "") or "").strip().lower()
+                if raw_st in _SELF_GENERATED_SOURCE_TYPES:
+                    notes.append(f"SELF_VERIFICATION_REJECTED:{raw.evidence_id}")
+                    continue
             if isinstance(raw, EvidenceItem):
                 cleaned_content, inj = detect_and_strip_prompt_injection(redact_sensitive_output(raw.content))
                 if inj:

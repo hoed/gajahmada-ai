@@ -63,8 +63,11 @@ class ContradictionDetector:
         if len(shared) < 2:
             return None
 
-        words_a = set(re.findall(r"[a-z0-9]+", text_a.lower()))
-        words_b = set(re.findall(r"[a-z0-9]+", text_b.lower()))
+        # Strip numeric abbreviation "No. 56" / "No 12" (Nomor) so it is never misclassified as English negation "no"
+        clean_neg_a = re.sub(r"(?i)\bno\.?\s*\d+", "nomor", text_a)
+        clean_neg_b = re.sub(r"(?i)\bno\.?\s*\d+", "nomor", text_b)
+        words_a = set(re.findall(r"[a-z0-9]+", clean_neg_a.lower()))
+        words_b = set(re.findall(r"[a-z0-9]+", clean_neg_b.lower()))
         subject_label = " ".join(sorted(shared)[:4])
 
         # 1. Negation polarity contradiction on highly overlapping statements

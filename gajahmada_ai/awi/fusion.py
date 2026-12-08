@@ -153,10 +153,13 @@ def _strip_source_title_prefix(text: str) -> str:
     return clean
 
 
-def _extract_direct_answer_sentence(query: str, passage: str) -> str:
-    """Extract the most directly responsive answer window (complete definition + key context for
-    entity/concept overview questions; crisp direct sentence for narrow factoids)."""
+def _extract_direct_answer_sentence(query: str, passage: str, *, answer_type: Optional[str] = None) -> str:
+    """
+    Extract the most directly responsive answer window using relevance + answer-type validation (P0-E).
+    Never returns an irrelevant raw paragraph when no sentence meets the relevance threshold.
+    """
     from gajahmada_ai.cognition.answer_relevance import (
+        answer_type_match_score,
         definitional_lead_quality,
         is_overview_or_definition_query,
         relevance_score,
@@ -168,7 +171,8 @@ def _extract_direct_answer_sentence(query: str, passage: str) -> str:
         return ""
     sents = [s.strip() for s in split_clean_sentences(text) if len(s.strip()) >= 12]
     if len(sents) <= 1:
-        return text
+        # Even for single-sentence passages, reject completely irrelevant raw text
+        return text if relevance_score(query, text) >= 0.45 else ""
 
     is_overview = is_overview_or_definition_query(query)
     if is_overview:
@@ -176,6 +180,7 @@ def _extract_direct_answer_sentence(query: str, passage: str) -> str:
             (
                 (
                     round(relevance_score(query, s), 3),
+                    round(answer_type_match_score(query, s, answer_type=answer_type), 3),
                     round(definitional_lead_quality(query, s, unit_index=idx), 3),
                     -idx,
                     idx,
@@ -185,7 +190,7 @@ def _extract_direct_answer_sentence(query: str, passage: str) -> str:
             ),
             reverse=True,
         )
-        best_rel, _, _, best_idx, best_sent = scored_ov[0]
+        best_rel, _, _, _, best_idx, best_sent = scored_ov[0]
         if best_rel >= 0.45:
             if (
                 best_idx + 1 < len(sents)
@@ -194,17 +199,25 @@ def _extract_direct_answer_sentence(query: str, passage: str) -> str:
             ):
                 return f"{best_sent} {sents[best_idx + 1]}".strip()
             return best_sent
-        return text
+        return ""
 
     scored = sorted(
-        ((relevance_score(query, s), len(s), idx, s) for idx, s in enumerate(sents)),
-        key=lambda x: (round(x[0], 3), -x[1], -x[2]),
+        (
+            (
+                round(relevance_score(query, s), 3),
+                round(answer_type_match_score(query, s, answer_type=answer_type), 3),
+                -len(s),
+                -idx,
+                s,
+            )
+            for idx, s in enumerate(sents)
+        ),
         reverse=True,
     )
-    best_score, _, _, best_sent = scored[0]
+    best_score, _, _, _, best_sent = scored[0]
     if best_score >= 0.45:
         return best_sent
-    return text
+    return ""
 
 
 # ─── Module G: GNNM-Grounded Answer Generation ──────────────────────────────────
@@ -263,16 +276,20 @@ class AWIAnswerGenerator:
                     else model_router.get_active_neural_backend()
                 )
                 if active_b is not None:
-                    # Controlled generation with 1 lower-temperature retry on incoherence
+                    # Controlled generation with question-first prompt + 1 lower-temperature retry on incoherence
                     for temp in (0.2, 0.05):
                         gen = active_b.generate(
-                            prompt=f"Jawab ringkas dan akurat berdasarkan bukti berikut:\n{structured_ctx}\n\nPertanyaan: {query}\nJawaban:",
+                            prompt=(
+                                f"Pertanyaan: {query}\n"
+                                f"Jawab pertanyaan di atas secara langsung, ringkas, dan akurat terlebih dahulu "
+                                f"dengan menggunakan konteks pendukung berikut:\n{structured_ctx}\n\nJawaban:"
+                            ),
                             context=structured_ctx,
                             max_tokens=160,
                             temperature=temp,
                         )
                         if gen.neural_used and gen.text and len(gen.text.strip()) >= 12:
-                            q_check = assess_generation_quality(gen.text, query)
+                            q_check = assess_generation_quality(gen.text, query, evidence=structured_ctx)
                             if q_check.usable and relevance_score(query, gen.text) >= 0.45:
                                 candidate_text = gen.text.strip()
                                 used_gnnm = True
@@ -282,18 +299,29 @@ class AWIAnswerGenerator:
                 used_gnnm = False
 
         if not candidate_text:
-            # Direct answer candidate extraction rather than raw paragraph concatenation
+            # Direct answer candidate extraction using QueryAnalyzer answer_type (never raw irrelevant paragraph)
+            from gajahmada_ai.arbitration.query_analyzer import classify_answer_type
+
+            at = classify_answer_type(query)
             parts: List[str] = []
             if fused.get("best_web_passage"):
-                direct = _extract_direct_answer_sentence(query, str(fused["best_web_passage"]))
-                parts.append(direct)
+                direct = _extract_direct_answer_sentence(query, str(fused["best_web_passage"]), answer_type=at)
+                if direct:
+                    parts.append(direct)
             if fused.get("best_internal_passage"):
-                direct_int = _extract_direct_answer_sentence(query, str(fused["best_internal_passage"]))
-                if not parts:
-                    parts.append(direct_int)
-                elif direct_int[:50] not in parts[0]:
-                    parts.append(direct_int)
-            candidate_text = "\n\n".join(parts)
+                direct_int = _extract_direct_answer_sentence(query, str(fused["best_internal_passage"]), answer_type=at)
+                if direct_int:
+                    if not parts:
+                        parts.append(direct_int)
+                    elif direct_int[:50] not in parts[0]:
+                        parts.append(direct_int)
+            if parts:
+                candidate_text = "\n\n".join(parts)
+            else:
+                candidate_text = (
+                    "Informasi yang ditemukan belum cukup relevan untuk menjawab pertanyaan ini secara langsung, "
+                    "sehingga saya memilih untuk tidak mengarang jawaban."
+                )
 
         if conflict_note:
             candidate_text += f"\n\nCatatan perbedaan sumber: {conflict_note}"

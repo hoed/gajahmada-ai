@@ -140,8 +140,30 @@ class AdaptiveRetrievalController:
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
+        # P0-B: Filter out irrelevant fetched documents before merging (never pad evidence count with noise)
+        from gajahmada_ai.cognition.answer_relevance import relevance_score as _rel_score
+
+        filtered_fetched: List[Any] = []
+        dropped_irrelevant = 0
+        for item in fetched_raw[: max(1, int(max_results)) * 2]:
+            txt = (
+                item.content
+                if isinstance(item, EvidenceItem)
+                else str(item.get("content") or item.get("excerpt") or item.get("snippet") or "")
+                if isinstance(item, dict)
+                else str(item)
+            )
+            if not txt.strip():
+                continue
+            if query_analysis.focus_terms and _rel_score(query_analysis.query, txt) < 0.45:
+                dropped_irrelevant += 1
+                continue
+            filtered_fetched.append(item)
+        if dropped_irrelevant:
+            notes.append(f"RETRIEVAL_DROPPED_IRRELEVANT:{dropped_irrelevant}")
+
         merged, norm_notes = self.evidence_manager.normalize_evidence(
-            list(existing_evidence) + list(fetched_raw),
+            list(existing_evidence) + filtered_fetched,
             query_analysis=query_analysis,
         )
         notes.extend(norm_notes)

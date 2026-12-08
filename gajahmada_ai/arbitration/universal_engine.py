@@ -68,12 +68,18 @@ class UniversalArbitrationEngine:
         evidence: List[Any],
         query_analysis: Any,
     ) -> List[CandidateEvaluation]:
+        from gajahmada_ai.cognition.answer_relevance import answer_type_match_score
+
         evals: List[CandidateEvaluation] = []
+        at = getattr(query_analysis, "answer_type", None)
         for cand in candidates:
             rel, assessments = self.claim_verifier.verify_candidate(cand, evidence, query_analysis)
+            at_score = answer_type_match_score(query_analysis.query, cand.answer_text, answer_type=at)
+            # P0-G: Relevance validation must consider answer type, not just keyword overlap
+            eff_rel = round(rel * (0.55 + 0.45 * at_score), 4)
             dims, cal_score = self.calibrator.calibrate(
                 model_id=cand.model_id,
-                relevance=rel,
+                relevance=eff_rel,
                 assessments=assessments,
                 evidence=evidence,
                 query_analysis=query_analysis,
@@ -89,7 +95,7 @@ class UniversalArbitrationEngine:
                 CandidateEvaluation(
                     candidate_id=cand.candidate_id,
                     model_id=cand.model_id,
-                    relevance_score=rel,
+                    relevance_score=eff_rel,
                     claim_assessments=assessments,
                     confidence=dims,
                     supported_claims=sup,

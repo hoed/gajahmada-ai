@@ -683,7 +683,55 @@ def ensure_initialized():
 
     if arbitration_engine is None:
         arb_fb = ArbitrationFeedbackStore(db_path=os.path.join(storage_dir, "arbitration_feedback.db"))
-        arb_ret = AdaptiveRetrievalController(awi_orchestrator=awi_orchestrator, max_attempts=1)
+
+        def _internal_rag_retriever(q_str: str, k_limit: int = 5) -> List[Dict[str, Any]]:
+            from gajahmada_ai.cognition.answer_relevance import relevance_score as _r_sc
+
+            hits: List[Dict[str, Any]] = []
+            seen_txt = set()
+            if rag is not None and engine is not None:
+                try:
+                    q_v = engine.create_embedding(q_str)
+                    if q_v:
+                        for doc in rag.search(q_v, k=max(3, int(k_limit)), query_text=q_str):
+                            if doc and not _is_user_qa_entry(doc) and doc not in seen_txt and _r_sc(q_str, doc) >= 0.55:
+                                seen_txt.add(doc)
+                                hits.append({
+                                    "content": doc,
+                                    "source_name": "sovereign_core_corpus",
+                                    "source_type": "trusted_dataset",
+                                    "published_at": "2026-01-01",
+                                    "verification_status": "VERIFIED",
+                                })
+                except Exception:
+                    pass
+            try:
+                curated_pool = get_world_knowledge_corpus() + get_indonesia_knowledge_corpus()
+                scored_c = [
+                    (_r_sc(q_str, c), c)
+                    for c in curated_pool
+                    if c not in seen_txt and _r_sc(q_str, c) >= 0.65
+                ]
+                scored_c.sort(key=lambda x: x[0], reverse=True)
+                for _, c in scored_c[: max(2, int(k_limit))]:
+                    seen_txt.add(c)
+                    hits.append({
+                        "content": c,
+                        "source_name": "sovereign_world_facts",
+                        "source_type": "trusted_dataset",
+                        "published_at": "2026-01-01",
+                        "verification_status": "VERIFIED",
+                    })
+            except Exception:
+                pass
+            return hits[: max(1, int(k_limit))]
+
+        arb_ret = AdaptiveRetrievalController(
+            awi_orchestrator=awi_orchestrator,
+            rag_retriever_fn=_internal_rag_retriever,
+            max_attempts=2,
+            timeout_seconds=6.0,
+        )
         arbitration_engine = UniversalArbitrationEngine(
             models_dir=os.path.join(_ROOT, "models"),
             retrieval_controller=arb_ret,
@@ -1473,12 +1521,17 @@ async def ai_chat(req: ChatRequest, request: Request):
         or model_sel.get("effective_model")
         or "gajahmada-hybrid"
     )
-    if response and response.strip():
+    _has_web_evidence = bool(awi_payload and awi_payload.get("sources"))
+    _is_unavailable_placeholder = (
+        (composed is not None and composed.origin == "unavailable" and not _has_web_evidence)
+        or (response and "belum menemukan" in response.lower() and not _has_web_evidence)
+    )
+    if response and response.strip() and not _is_unavailable_placeholder:
         arb_candidates.append({
             "candidate_id": f"cand-primary-{int(start * 1000)}",
             "model_id": str(active_mid),
             "answer_text": response,
-            "source_type": "awi_fused" if (awi_payload and awi_payload.get("sources")) else "cognitive_pipeline",
+            "source_type": "awi_fused" if _has_web_evidence else "cognitive_pipeline",
         })
     if awi_payload and awi_payload.get("answer") and awi_payload.get("answer") != response:
         arb_candidates.append({
@@ -1489,7 +1542,6 @@ async def ai_chat(req: ChatRequest, request: Request):
         })
 
     arb_evidence: List[Dict[str, Any]] = []
-    _has_web_evidence = bool(awi_payload and awi_payload.get("sources"))
 
     _is_who_query = bool(re.match(r"^(siapa|who)\b", query_text.strip().lower()))
     _is_when_query = bool(re.match(r"^(kapan|when|tanggal\s+berapa|tahun\s+berapa)\b", query_text.strip().lower()))
@@ -1538,7 +1590,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             if rag is not None and use_knowledge:
                 q_emb2 = engine.create_embedding(query_text)
                 if q_emb2:
-                    for doc in rag.search(q_emb2, k=3, query_text=query_text):
+                    for doc in rag.search(q_emb2, k=5, query_text=query_text):
                         if doc and not _is_user_qa_entry(doc) and _internal_matches_query_entity(doc):
                             arb_evidence.append({
                                 "content": doc,
@@ -1565,7 +1617,7 @@ async def ai_chat(req: ChatRequest, request: Request):
             from gajahmada_ai.cognition.answer_relevance import select_best_passage as _sel_wf
             from gajahmada_ai.knowledge.world_facts import get_world_knowledge_corpus as _build_wf
 
-            wf_pool = _build_wf() + (get_indonesia_knowledge_corpus() if _is_when_query else [])
+            wf_pool = _build_wf() + get_indonesia_knowledge_corpus()
             wf_res = _sel_wf(query_text, wf_pool)
             wf_match = wf_res[0] if isinstance(wf_res, tuple) else wf_res
             if wf_match and _internal_matches_query_entity(str(wf_match)):
@@ -1636,23 +1688,9 @@ async def ai_chat(req: ChatRequest, request: Request):
             "reply_text": response,
             "validated": True,
         }
-    elif (
-        not _has_web_evidence
-        and composed is not None
-        and composed.origin in ("rule_knowledge", "rule_based_fallback")
-        and reasoning_res.verification_status in ("VERIFIED", "MODEL_ASSESSED")
-        and response
-        and "belum menemukan" not in response.lower()
-        and "Permintaan telah diproses" not in response
-    ):
-        # Curated internal rule/indonesia_corpus/world-facts response verified by cognitive pipeline
-        arb_evidence.append({
-            "content": response,
-            "source_name": "sovereign_world_facts_curated",
-            "source_type": "trusted_dataset",
-            "published_at": "2026-01-01",
-            "verification_status": "VERIFIED",
-        })
+    # P0-C: Strictly NO self-verification. Generated answers (including rule_knowledge / rule_based_fallback)
+    # are NEVER inserted into `arb_evidence` as VERIFIED/trusted_dataset evidence to validate themselves.
+    # Claim verification relies solely on independent retrieved evidence (RAG, curated corpus, AWI web).
 
     def _audit_uuaae(audit_rec: Dict[str, Any]) -> None:
         record_log(
@@ -1665,6 +1703,14 @@ async def ai_chat(req: ChatRequest, request: Request):
             metadata=audit_rec,
         )
 
+    _allow_adaptive_ret = (
+        use_knowledge
+        and dialogue_act is None
+        and not is_exact_math_call
+        and not _is_pure_math_prompt
+        and not _has_web_evidence
+        and os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() != "NATIVE_ONLY"
+    )
     fin_res = enforce_final_answer(
         query=query_text,
         candidates=arb_candidates,
@@ -1672,7 +1718,7 @@ async def ai_chat(req: ChatRequest, request: Request):
         engine=arbitration_engine,
         endpoint="/ai/chat",
         model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
-        retrieval_context={"allow_adaptive_retrieval": False},
+        retrieval_context={"allow_adaptive_retrieval": _allow_adaptive_ret, "max_attempts": 1},
         deterministic_policy=det_policy,
         legacy_path_invoked=legacy_style,
         audit_callback=_audit_uuaae,
@@ -1728,6 +1774,37 @@ async def ai_chat(req: ChatRequest, request: Request):
                     expected_request_id=fin_res.request_id,
                 )
     arbitration_payload = fin_res.to_contract_dict()
+
+    # P0 Observability: structured correlation-ID pipeline trace (no secrets/credentials logged)
+    try:
+        from gajahmada_ai.arbitration.query_analyzer import QueryAnalyzer as _ObsQA
+
+        _qa_obs = _ObsQA().analyze(query_text)
+        record_log(
+            "chat.pipeline.p0",
+            "INFO",
+            f"corr={fin_res.request_id} intent={_qa_obs.intent} answer_type={_qa_obs.answer_type} "
+            f"entities={_qa_obs.entities[:5]} ev={len(arb_evidence)} "
+            f"adaptive_ret={_allow_adaptive_ret} attempts={arbitration_payload.get('retrieval_attempts', 0)} "
+            f"decision={fin_res.decision} status={fin_res.verification_status}",
+            event="p0.chat_pipeline.trace",
+            metadata={
+                "correlation_id": fin_res.request_id,
+                "query_preview": sanitize_text(query_text[:160]),
+                "detected_intent": _qa_obs.intent,
+                "answer_type": _qa_obs.answer_type,
+                "extracted_entities": _qa_obs.entities[:8],
+                "retrieved_evidence_count": len(arb_evidence),
+                "adaptive_retrieval_enabled": _allow_adaptive_ret,
+                "retrieval_attempts": arbitration_payload.get("retrieval_attempts", 0),
+                "evidence_references": arbitration_payload.get("evidence_references", []),
+                "arbitration_decision": fin_res.decision,
+                "verification_status": fin_res.verification_status,
+                "abstained": bool(fin_res.abstained),
+            },
+        )
+    except Exception:
+        pass
     if not legacy_style and session is not None and session.key != "ephemeral":
         conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)
 
@@ -2567,11 +2644,6 @@ def serve_root_js():
     )
 
 
-@app.get("/brain", include_in_schema=False)
-@app.get("/brain/", include_in_schema=False)
-@app.get("/brain/activity", include_in_schema=False)
-@app.get("/brain/knowledge", include_in_schema=False)
-@app.get("/brain/memory", include_in_schema=False)
 # ── User-Interaction Learning Pipeline (Quarantine → Review → BumbleCore SFT/DPO Export) ──
 class UserStatementSubmitRequest(BaseModel):
     statement: str = Field(..., min_length=3, max_length=4000)
@@ -2689,6 +2761,11 @@ def export_learning_interactions(req: InteractionExportRequest, request: Request
     )
 
 
+@app.get("/brain", include_in_schema=False)
+@app.get("/brain/", include_in_schema=False)
+@app.get("/brain/activity", include_in_schema=False)
+@app.get("/brain/knowledge", include_in_schema=False)
+@app.get("/brain/memory", include_in_schema=False)
 @app.get("/brain/reasoning", include_in_schema=False)
 @app.get("/brain/learning", include_in_schema=False)
 def serve_brain_observatory():

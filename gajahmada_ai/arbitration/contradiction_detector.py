@@ -46,8 +46,12 @@ def _norm_tokens(text: str) -> List[str]:
     return [t for t in re.findall(r"[a-z0-9\u00c0-\u024f]+", (text or "").lower()) if len(t) >= 2 and t not in _COPULA_STOP]
 
 
+_TITLE_ABBR_RE = re.compile(r"\b(Ir|Dr|Drs|Prof|Purn|Hj|St|Jl|No|Tn|Ny|K\.H|B\.J|R\.A|H\.O\.S|W\.R)\.", re.IGNORECASE)
+
+
 def _extract_copula_fact(text: str) -> Optional[Tuple[set, set, str]]:
-    m = _COPULA_FACT_RE.search((text or "").strip())
+    safe = _TITLE_ABBR_RE.sub(r"\1", (text or "").strip())
+    m = _COPULA_FACT_RE.search(safe)
     if not m:
         return None
     subj_toks = set(_norm_tokens(m.group(1)))
@@ -86,6 +90,19 @@ class ArbitrationContradictionDetector:
                 mb = set(_norm_tokens(text_b)).intersection(_MEASUREMENT_ATTRS)
                 if ma and mb and ma.isdisjoint(mb):
                     base_hit = None
+                else:
+                    # Complementary detail check: if every number in the shorter statement also appears
+                    # in the longer narrative, OR both multi-number historical passages share a key
+                    # number/year (e.g., 1945 in Soekarno's biography vs Soekarno's proclamation role),
+                    # it is complementary context rather than a numerical contradiction.
+                    nums_a = set(re.findall(r"\b\d+(?:[.,]\d+)?\b", text_a or ""))
+                    nums_b = set(re.findall(r"\b\d+(?:[.,]\d+)?\b", text_b or ""))
+                    if nums_a and nums_b and (
+                        nums_a.issubset(nums_b)
+                        or nums_b.issubset(nums_a)
+                        or (bool(nums_a & nums_b) and (len(nums_a) >= 2 or len(nums_b) >= 2))
+                    ):
+                        base_hit = None
         if base_hit is not None:
             return ContradictionRecord(
                 contradiction_id=base_hit.contradiction_id,
@@ -142,14 +159,20 @@ class ArbitrationContradictionDetector:
                         reason=f"Conflicting attribute value ('{raw_obj_a}' vs '{raw_obj_b}') for subject ({subj_lbl})",
                     )
 
-        # 3. Year mismatch on shared subject (e.g., "1945" vs "1950" even with other digits)
+        # 3. Year mismatch on shared subject (e.g., "1945" vs "1950" on identical slot/qualifier)
         years_a = set(re.findall(r"\b(?:1[0-9]{3}|20[0-9]{2})\b", text_a or ""))
         years_b = set(re.findall(r"\b(?:1[0-9]{3}|20[0-9]{2})\b", text_b or ""))
         if years_a and years_b and years_a.isdisjoint(years_b):
             toks_a = set(_norm_tokens(text_a)) - years_a
             toks_b = set(_norm_tokens(text_b)) - years_b
+            qual_a = toks_a.intersection(_QUALIFIER_TOKENS)
+            qual_b = toks_b.intersection(_QUALIFIER_TOKENS)
             shared = toks_a.intersection(toks_b)
-            if len(shared) >= 3 and (len(shared) / max(1, min(len(toks_a), len(toks_b)))) >= 0.65:
+            if (
+                qual_a == qual_b
+                and len(shared) >= 3
+                and (len(shared) / max(1, min(len(toks_a), len(toks_b)))) >= 0.65
+            ):
                 subj_lbl = " ".join(sorted(shared)[:4])
                 return ContradictionRecord(
                     contradiction_id=f"contra-yr-{id_a}-{id_b}",
