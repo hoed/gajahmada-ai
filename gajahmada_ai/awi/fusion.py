@@ -289,8 +289,10 @@ class AWIAnswerGenerator:
                 parts.append(direct)
             if fused.get("best_internal_passage"):
                 direct_int = _extract_direct_answer_sentence(query, str(fused["best_internal_passage"]))
-                if not parts or direct_int[:50] not in parts[0]:
-                    parts.append(f"Konteks internal: {direct_int}")
+                if not parts:
+                    parts.append(direct_int)
+                elif direct_int[:50] not in parts[0]:
+                    parts.append(direct_int)
             candidate_text = "\n\n".join(parts)
 
         if conflict_note:

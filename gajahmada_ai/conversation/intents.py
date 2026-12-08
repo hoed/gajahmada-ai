@@ -122,7 +122,7 @@ _RE_REASONING = re.compile(
     re.I,
 )
 _RE_EXPLAIN = re.compile(
-    r"\b(jelaskan|terangkan|uraikan|explain|describe|mengapa|kenapa|why|bagaimana (cara|proses|bisa|kerja|sih)|cara kerja|how (does|do|can|to)|"
+    r"\b(jelaskan|terangkan|uraikan|sebutkan|ceritakan|explain|describe|mengapa|kenapa|why|bagaimana (cara|proses|bisa|kerja|sih)|cara kerja|how (does|do|can|to)|"
     r"apa (itu|yang dimaksud|arti|makna|perbedaan|bedanya)|what (is|are|does)|difference between|perbedaan|bandingkan|compare|contoh|example of|"
     r"apa (saja )?(manfaat|fungsi|dampak|penyebab|akibat|kelebihan|kekurangan))\b",
     re.I,

@@ -79,8 +79,13 @@ def assess_generation_quality(text: str, question: str = "", evidence: str = "")
             overlap = sum(1 for t in ctoks if t in gset) / len(ctoks)
             q_hit = len(gset.intersection(ctoks)) / max(1, len(set(content_tokens(question)) or gset))
             if overlap < 0.08 and q_hit < 0.2:
-                score -= 0.4
+                score -= 0.50
                 reasons.append("ungrounded_vs_question_or_evidence")
+
+    # Early-stage checkpoints frequently hallucinate synthetic Q&A continuations ("Pertanyaan: ...", "Jawaban: ...")
+    if re.search(r"(?i)(?:^|\s)(?:pertanyaan|question|jawaban|answer)\s*:", text or ""):
+        score -= 0.55
+        reasons.append("prompt_leakage")
 
     score = max(0.0, min(1.0, score))
     metrics = {

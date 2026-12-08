@@ -422,3 +422,138 @@ class ResponseComposer:
         if origin in (ORIGIN_RULES, ORIGIN_EVIDENCE) and native_ran is False:
             notes.append("native_inference_not_used")
         return make(text, origin)
+
+
+# ── Polite Question-Echoing Presentation Wrapper ───────────────────────────
+_POLITE_ALREADY_PREFIX = re.compile(
+    r"^\s*(?:baik(?:lah)?|tentu(?: saja)?|dengan senang hati|terima kasih atas pertanyaannya|mohon maaf|maaf|"
+    r"certainly|of course|sure|gladly|regarding your question|i apologize|sorry|halo|hai|hello|hi|sama-sama|sampai jumpa)\b",
+    re.I,
+)
+_Q_STRIP_PREFIX_ID = re.compile(
+    r"^\s*(?:tolong\s+)?(?:"
+    r"siapa(?:kah)?(?:\s+itu|\s+nama)?|"
+    r"apa(?:kah)?(?:\s+itu|\s+saja|\s+yang\s+dimaksud\s+dengan|\s+arti(?:nya)?|\s+pengertian|\s+definisi)?|"
+    r"sebutkan(?:lah)?(?:\s+isi|\s+daftar|\s+nama)?|"
+    r"jelaskan(?:lah)?(?:\s+(?:tentang|mengenai|secara\s+singkat))?|"
+    r"ceritakan(?:lah)?(?:\s+(?:tentang|mengenai))?|"
+    r"beritahu(?:\s+saya)?(?:\s+(?:tentang|mengenai))?|"
+    r"bagaimana(?:kah)?(?:\s+cara)?|"
+    r"kapan(?:kah)?|"
+    r"di\s*mana(?:kah)?|"
+    r"mengapa|kenapa|"
+    r"berapa(?:kah)?"
+    r")\s+",
+    re.I,
+)
+_Q_STRIP_PREFIX_EN = re.compile(
+    r"^\s*(?:please\s+)?(?:"
+    r"who\s+(?:is|was|are|were)|"
+    r"what\s+(?:is|was|are|were)(?:\s+(?:the\s+meaning\s+of|the\s+definition\s+of))?|"
+    r"explain(?:\s+about)?|"
+    r"tell\s+me(?:\s+about)?|"
+    r"list(?:\s+the)?|"
+    r"how\s+(?:does|do|did|is|are|to)|"
+    r"when\s+(?:was|did|is|were)|"
+    r"where\s+(?:is|was|are|were)|"
+    r"why\s+(?:is|are|does|do|did)"
+    r")\s+",
+    re.I,
+)
+_ROLE_LEAD_WORDS = frozenset({
+    "presiden", "wakil", "menteri", "pendiri", "pencipta", "penemu", "raja", "sultan",
+    "gubernur", "bupati", "walikota", "ketua", "pemenang", "penulis", "pengarang",
+    "pemimpin", "tokoh", "pahlawan", "president", "minister", "founder", "creator",
+    "inventor", "king", "queen", "winner", "author", "leader", "the", "a", "an",
+})
+_TRAILING_DANGLING = frozenset({
+    "yang", "dan", "di", "ke", "dari", "untuk", "dengan", "pada", "atau", "tentang", "mengenai",
+    "of", "in", "to", "for", "with", "on", "at", "by", "and", "or", "the", "a", "an", "about",
+})
+
+
+def extract_question_echo_phrase(question: str, language: str = "id") -> str:
+    """Extract a concise, natural topic phrase from the user's question to echo politely."""
+    raw = re.sub(r"\s+", " ", (question or "").strip()).strip(" ?!.,;:\"'")
+    if not raw:
+        return ""
+    is_who = bool(re.match(r"^(?:siapa(?:kah)?|who\s+(?:is|was))\b", raw, re.I))
+    cleaned = _Q_STRIP_PREFIX_EN.sub("", raw) if language == "en" else _Q_STRIP_PREFIX_ID.sub("", raw)
+    cleaned = _Q_STRIP_PREFIX_ID.sub("", cleaned) if language == "en" else _Q_STRIP_PREFIX_EN.sub("", cleaned)
+    # Strip any nested leading question/filler phrases ("Jelaskan apa itu X" -> "X", "Dan ibu kota X" -> "ibu kota X")
+    for _ in range(2):
+        cleaned = re.sub(
+            r"^(?:apa(?:kah)?\s+itu|apa(?:kah)?\s+yang|yang|dan|tentang|mengenai|itu|adalah|what\s+is|what\s+the|about|the)\s+",
+            "",
+            cleaned.strip(),
+            flags=re.I,
+        ).strip(" ?!.,;:")
+    if not cleaned:
+        cleaned = raw
+
+    words = cleaned.split()
+    if len(words) > 7:
+        words = words[:7]
+    while len(words) > 1 and words[-1].lower() in _TRAILING_DANGLING:
+        words.pop()
+    phrase = " ".join(words).strip()
+    if not phrase:
+        return ""
+
+    # Title-case bare lowercase person names for "siapa <name>" queries ("siapa messi" -> "Messi")
+    if is_who and phrase == phrase.lower() and words[0].lower() not in _ROLE_LEAD_WORDS and len(words) <= 4:
+        phrase = " ".join(w.capitalize() for w in words)
+    return phrase
+
+
+def format_polite_response(
+    question: str,
+    answer: str,
+    *,
+    language: str = "id",
+    abstained: bool = False,
+) -> str:
+    """
+    Wrap an authorized answer with refined, polite phrasing that naturally repeats key words
+    from the user's question while preserving `answer` verbatim inside the returned string
+    (compatible with U-UAAE `verify_response_consistency(..., allowed_presentation_transform=True)`).
+    """
+    body = (answer or "").strip()
+    if not body:
+        return body
+    if _POLITE_ALREADY_PREFIX.match(body):
+        return body
+
+    is_abstain = abstained or any(m in body.lower() for m in _NOT_FOUND_MARKERS) or "belum cukup" in body.lower()
+    phrase = extract_question_echo_phrase(question, language=language)
+
+    if language == "en":
+        if is_abstain:
+            prefix = f"I apologize, regarding your question about {phrase}, " if phrase else "I apologize, "
+        else:
+            templates = (
+                [
+                    f"Gladly, regarding {phrase}, ",
+                    f"Regarding your question about {phrase}, ",
+                ]
+                if phrase
+                else ["Gladly, "]
+            )
+            prefix = _pick(templates, question or body)
+        return f"{prefix}{body}"
+
+    # Default: refined, warm Bahasa Indonesia
+    if is_abstain:
+        prefix = f"Mohon maaf, terkait pertanyaan Anda mengenai {phrase}, " if phrase else "Mohon maaf, "
+    else:
+        templates = (
+            [
+                f"Baik, mengenai {phrase}, ",
+                f"Dengan senang hati, untuk pertanyaan mengenai {phrase}: ",
+                f"Terima kasih atas pertanyaannya mengenai {phrase}, ",
+            ]
+            if phrase
+            else ["Baik, "]
+        )
+        prefix = _pick(templates, question or body)
+    return f"{prefix}{body}"

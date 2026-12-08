@@ -1693,11 +1693,40 @@ async def ai_chat(req: ChatRequest, request: Request):
             )
         else:
             response = fin_res.final_answer
-            verify_response_consistency(
-                fin_res,
-                delivered_text=response,
-                expected_request_id=fin_res.request_id,
+            _is_native_only_mode = os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() == "NATIVE_ONLY"
+            _should_wrap_polite = (
+                dialogue_act is None
+                and not _is_native_only_mode
+                and isinstance(arbitration_engine, UniversalArbitrationEngine)
+                and bool(response and response.strip())
+                and "NATIVE_MODEL_UNAVAILABLE" not in response
             )
+            if _should_wrap_polite:
+                from gajahmada_ai.conversation.composer import format_polite_response
+
+                _resp_lang = (
+                    composed.language
+                    if composed is not None and getattr(composed, "language", None)
+                    else (intent_res.language if intent_res is not None else "id")
+                )
+                response = format_polite_response(
+                    query_text,
+                    fin_res.final_answer,
+                    language=_resp_lang,
+                    abstained=bool(fin_res.abstained),
+                )
+                verify_response_consistency(
+                    fin_res,
+                    delivered_text=response,
+                    expected_request_id=fin_res.request_id,
+                    allowed_presentation_transform=True,
+                )
+            else:
+                verify_response_consistency(
+                    fin_res,
+                    delivered_text=response,
+                    expected_request_id=fin_res.request_id,
+                )
     arbitration_payload = fin_res.to_contract_dict()
     if not legacy_style and session is not None and session.key != "ephemeral":
         conversation_memory.record_turn(session, req.prompt, response, intent_res.intent, resolved_text=query_text)

@@ -71,6 +71,7 @@ _INDONESIA = [
     "Proklamasi Kemerdekaan Indonesia dibacakan oleh Soekarno dan Mohammad Hatta pada tanggal 17 Agustus 1945 di Jakarta.",
     "Indonesia adalah negara kepulauan terbesar di dunia dengan lebih dari 17.000 pulau.",
     "Pancasila terdiri atas lima sila: Ketuhanan Yang Maha Esa; Kemanusiaan yang adil dan beradab; Persatuan Indonesia; Kerakyatan yang dipimpin oleh hikmat kebijaksanaan dalam permusyawaratan/perwakilan; dan Keadilan sosial bagi seluruh rakyat Indonesia.",
+    "Jenderal Besar TNI (Purn.) Raden Soedirman (Jenderal Sudirman, 24 Januari 1916 – 29 Januari 1950) adalah Panglima Besar Tentara Nasional Indonesia (TNI) yang pertama dan pahlawan nasional yang memimpin Pertempuran Ambarawa serta perang gerilya mempertahankan kemerdekaan Indonesia.",
     "Mata uang Indonesia adalah Rupiah, dengan kode ISO IDR.",
 ]
 

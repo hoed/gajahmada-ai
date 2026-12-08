@@ -87,6 +87,20 @@ def get_indonesia_knowledge_corpus():
             "persatuan Bahasa Indonesia, serta dikumandangkannya lagu Indonesia Raya oleh W.R. Supratman."
         ),
         (
+            "Pancasila (Lima Sila Dasar Negara Republik Indonesia): Pancasila adalah dasar negara Republik Indonesia "
+            "yang terdiri atas lima sila, yaitu: (1) Ketuhanan Yang Maha Esa, (2) Kemanusiaan yang Adil dan Beradab, "
+            "(3) Persatuan Indonesia, (4) Kerakyatan yang Dipimpin oleh Hikmat Kebijaksanaan dalam Permusyawaratan/Perwakilan, "
+            "dan (5) Keadilan Sosial bagi Seluruh Rakyat Indonesia. Rumusan Pancasila disahkan dalam Pembukaan UUD 1945 "
+            "pada 18 Agustus 1945 dan Hari Lahir Pancasila diperingati setiap 1 Juni."
+        ),
+        (
+            "Jenderal Besar TNI (Purn.) Raden Soedirman (Panglima Besar Jenderal Sudirman): Jenderal Sudirman (lahir di "
+            "Purbalingga, 24 Januari 1916 – wafat di Magelang, 29 Januari 1950) adalah perwira tinggi Indonesia pada masa "
+            "Revolusi Nasional Indonesia sekaligus Panglima Besar Tentara Nasional Indonesia (TNI) yang pertama. Ia dikenal "
+            "luas memimpin Pertempuran Ambarawa (1945) serta memimpin perang gerilya mempertahankan kemerdekaan Indonesia "
+            "meski dalam kondisi sakit keras pasca Agresi Militer Belanda II."
+        ),
+        (
             "BPUPKI, Kelahiran Pancasila, PPKI & Proklamasi Kemerdekaan RI (1942 – 17 Agustus 1945): Pada masa pendudukan Jepang "
             "(1942–1945), dibentuk BPUPKI (Dokuritsu Junbi Cosakai) yang bersidang merumuskan dasar negara (29 Mei – 1 Juni 1945: "
             "Moh. Yamin, Prof. Soepomo, dan pidato Ir. Soekarno pada 1 Juni 1945 tentang Pancasila), dilanjutkan Panitia Sembilan "

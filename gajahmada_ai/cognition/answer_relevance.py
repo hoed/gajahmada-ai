@@ -45,7 +45,7 @@ _OVERVIEW_START_RE = re.compile(
     r"siapa(?:kah)?|who\s+(?:is|was|are|were)|who\b|"
     r"apa(?:kah)?\s+(?:itu|yang\s+dimaksud(?:\s+dengan)?|arti|makna|definisi|pengertian)\b|"
     r"what\s+(?:is|are|was|were|does)\b|"
-    r"jelaskan|terangkan|ceritakan|deskripsikan|uraikan|explain|describe|tell\s+me\s+about"
+    r"jelaskan|terangkan|ceritakan|deskripsikan|uraikan|sebutkan|explain|describe|tell\s+me\s+about|list\b"
     r")\b",
     re.IGNORECASE,
 )
@@ -60,8 +60,8 @@ _NARROW_ROLE_OR_SLOT_RE = re.compile(
 )
 _DEFINITIONAL_PREDICATE_RE = re.compile(
     r"\b(?:"
-    r"adalah|merupakan|ialah|dikenal\s+sebagai|berarti|mengacu\s+pada|"
-    r"is\s+an?|are\s+|was\s+an?|were\s+|refers\s+to|known\s+as"
+    r"adalah|merupakan|ialah|terdiri\s+(?:atas|dari)|dikenal\s+sebagai|berarti|mengacu\s+pada|"
+    r"is\s+an?|are\s+|was\s+an?|were\s+|consists?\s+of|refers\s+to|known\s+as"
     r")\b",
     re.IGNORECASE,
 )
@@ -309,7 +309,7 @@ def select_best_passage(
     clip_limit = 480 if is_overview else 420
     best: Optional[Tuple[str, float]] = None
     best_rank: Optional[Tuple[float, ...]] = None
-    for passage in passages:
+    for passage_idx, passage in enumerate(passages):
         if not passage or not passage.strip():
             continue
         title, grouped_units = _split_units_with_groups(passage)
@@ -340,7 +340,7 @@ def select_best_passage(
             shown = _clip(shown.strip(), limit=clip_limit)
             if is_overview:
                 def_q = definitional_lead_quality(question, unit, unit_index=i)
-                rank = (round(score, 2), round(def_q, 2), float(-i), float(-abs(len(shown) - 240)))
+                rank = (round(score, 2), round(def_q, 2), float(-i), float(-passage_idx), float(-abs(len(shown) - 240)))
             else:
                 rank = (round(score, 2), float(-len(shown)))
             if best is None or best_rank is None or rank > best_rank:
