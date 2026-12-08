@@ -59,5 +59,47 @@
     "approved_by": "hoedhud@gmail.com",
     "review_reference": "scripts/prepare_bumblecore_sft_windows.py"
   },
-  "manifest_checksum": "ab4d4445f4d43c750df23b89cf61abd2c48ccba731bbcd3807c750b315f77f9c"
+  "manifest_checksum": "c3894a0a9765172fe81b1a7d8fc56ce1c488e94457f323aa4a9230fb7cb90ab2",
+  "source_licenses": {
+    "Hoedhud/bitcoin-bips": {
+      "BSD-2-Clause": 3087,
+      "BSD-3-Clause": 1833,
+      "PD": 1227,
+      "CC0-1.0": 1107,
+      "BSD-3-Clause OR CC0-1.0": 240,
+      "MIT": 114,
+      "BSD-2-Clause OR OPUBL-1.0": 246,
+      "Unspecified (check original BIP file)": 714,
+      "CC-BY-SA-4.0": 120,
+      "CC0-1.0 OR MIT": 249,
+      "CC0-1.0 OR FSFAP": 66,
+      "CC-BY-4.0": 96,
+      "BSD-2-Clause OR FSFAP": 18
+    },
+    "Hoedhud/datasets-cybersecurity": {
+      "Public Domain / Reference Framework": 2,
+      "MITRE ATT&CK Terms of Use": 122,
+      "CC-BY-SA-4.0 / Reference Framework": 4,
+      "Reference Framework": 2
+    },
+    "Hoedhud/datasets-tourism": {
+      "CC-BY-SA-4.0 (Wikivoyage Contributors)": 162,
+      "CC-BY-4.0": 24
+    },
+    "gajahmada-curated-instructions": {
+      "Apache-2.0 (internal curated)": 18
+    },
+    "gajahmada-curated-seed": {
+      "Apache-2.0 (internal curated)": 32
+    },
+    "gajahmada-world-facts": {
+      "Apache-2.0 (internal curated)": 120
+    }
+  },
+  "license_audit": {
+    "bundle_license": "Apache-2.0",
+    "per_source_tracked": true,
+    "unspecified_upstream_records": 714,
+    "governance_note": "All upstream record licenses are tracked per source; upstream BIP files with unspecified license headers must be reviewed before commercial redistribution."
+  }
 }

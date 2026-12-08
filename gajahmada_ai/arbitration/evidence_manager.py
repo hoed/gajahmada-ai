@@ -33,6 +33,14 @@ _REPUTABLE_NEWS_DOMAINS = (
     "reuters.com", "apnews.com", "bbc.com", "kompas.com", "tempo.co", "antaranews.com",
     "cnbcindonesia.com", "wikipedia.org", "britannica.com",
 )
+_SELF_GENERATED_SOURCE_TYPES = frozenset({
+    "generated_answer",
+    "model_output",
+    "rule_based_fallback",
+    "rule_knowledge",
+    "cognitive_pipeline",
+    "candidate_self",
+})
 
 
 def classify_source_tier(
@@ -50,19 +58,17 @@ def classify_source_tier(
         except Exception:
             host = ""
 
+    if st_low in _SELF_GENERATED_SOURCE_TYPES:
+        return SourceTier.COMMUNITY_UNVERIFIED
     if any(host.endswith(d) or d in host for d in _OFFICIAL_DOMAINS) or st_low in ("official", "government", "primary", "primary_official"):
         return SourceTier.PRIMARY_OFFICIAL
     if any(host.endswith(d) or d in host for d in _ACADEMIC_DOMAINS) or st_low in ("academic", "journal", "paper"):
         return SourceTier.ACADEMIC
-    if st_low in ("trusted_dataset", "dataset", "gkds", "world_facts") or "world_facts" in sn_low or "gkds" in sn_low:
+    if st_low in ("trusted_dataset", "dataset", "gkds", "world_facts"):
         return SourceTier.TRUSTED_DATASET
     if any(d in host for d in _REPUTABLE_NEWS_DOMAINS) or st_low in ("news", "reputable_reporting"):
         return SourceTier.REPUTABLE_REPORTING
-    if (
-        st_low in ("internal", "verified_internal", "sovereign_core_corpus", "rag", "knowledge_graph", "memory")
-        or "sovereign" in sn_low
-        or verification_status.upper() == "VERIFIED"
-    ):
+    if st_low in ("internal", "verified_internal", "sovereign_core_corpus", "rag", "knowledge_graph", "memory"):
         return SourceTier.VERIFIED_INTERNAL
     return SourceTier.COMMUNITY_UNVERIFIED
 
@@ -104,6 +110,13 @@ _SELF_GENERATED_SOURCE_TYPES = frozenset({
 })
 
 
+_INDEPENDENT_PROVENANCE_TYPES = frozenset({
+    "official", "government", "primary", "primary_official", "academic", "journal", "paper",
+    "trusted_dataset", "dataset", "gkds", "world_facts", "news", "reputable_reporting",
+    "sovereign_core_corpus", "rag", "knowledge_graph", "verified_internal",
+})
+
+
 class EvidenceManager:
     """Normalizes, deduplicates, isolates, and ranks evidence from all internal & external sources."""
 
@@ -112,6 +125,7 @@ class EvidenceManager:
         raw_evidence: List[Any],
         *,
         query_analysis: Optional[QueryAnalysis] = None,
+        candidate_texts: Optional[List[str]] = None,
     ) -> Tuple[List[EvidenceItem], List[str]]:
         """
         Convert raw evidence dicts / `EvidenceItem` objects into deduplicated,
@@ -120,6 +134,11 @@ class EvidenceManager:
         """
         requires_current = bool(query_analysis.requires_current_info) if query_analysis else False
         query_text = query_analysis.query if query_analysis else ""
+        cand_hashes = {
+            sha256_text(re.sub(r"\s+", " ", str(ct).strip().lower()))
+            for ct in (candidate_texts or [])
+            if ct and str(ct).strip()
+        }
         items: List[EvidenceItem] = []
         seen_hashes = set()
         notes: List[str] = []
@@ -130,6 +149,13 @@ class EvidenceManager:
                 if raw.get("is_generated_answer") is True or raw_st in _SELF_GENERATED_SOURCE_TYPES:
                     notes.append(f"SELF_VERIFICATION_REJECTED:ev-{idx}")
                     continue
+                raw_txt = str(raw.get("content") or raw.get("excerpt") or raw.get("snippet") or "").strip()
+                raw_url = str(raw.get("source_url") or raw.get("url") or "").strip()
+                has_independent_prov = bool(raw_url) or raw_st in _INDEPENDENT_PROVENANCE_TYPES or bool(raw.get("corpus_id"))
+                if cand_hashes and raw_txt and not has_independent_prov:
+                    if sha256_text(re.sub(r"\s+", " ", raw_txt.lower())) in cand_hashes:
+                        notes.append(f"SELF_VERIFICATION_CONTENT_MATCH_REJECTED:ev-{idx}")
+                        continue
             elif isinstance(raw, EvidenceItem):
                 raw_st = str(getattr(raw, "source_type", "") or "").strip().lower()
                 if raw_st in _SELF_GENERATED_SOURCE_TYPES:

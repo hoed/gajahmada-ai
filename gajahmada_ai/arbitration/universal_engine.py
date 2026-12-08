@@ -126,7 +126,11 @@ class UniversalArbitrationEngine:
         request_id = (model_context or {}).get("request_id") or f"uaae-{uuid.uuid4().hex[:12]}"
         analysis = self.query_analyzer.analyze(query)
         norm_cands = self.normalizer.normalize_many(request_id=request_id, raw_candidates=candidates)
-        norm_ev, audit_notes = self.evidence_manager.normalize_evidence(evidence, query_analysis=analysis)
+        norm_ev, audit_notes = self.evidence_manager.normalize_evidence(
+            evidence,
+            query_analysis=analysis,
+            candidate_texts=[c.answer_text for c in norm_cands],
+        )
 
         ret_ctx = dict(retrieval_context or {})
         allow_adaptive_retrieval = bool(ret_ctx.get("allow_adaptive_retrieval", True))

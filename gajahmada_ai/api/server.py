@@ -1585,6 +1585,7 @@ async def ai_chat(req: ChatRequest, request: Request):
                     "verification_status": str(getattr(ev_item, "verification_status", "VERIFIED")),
                 })
     # Also include matched curated sovereign/world-fact corpus hits when cognitive_pipeline answered from them
+    _curated_retrieved_at = datetime.now(timezone.utc).isoformat()
     if engine is not None and not arb_evidence and not _has_web_evidence and (composed is None or composed.origin not in ("unavailable",)):
         try:
             if rag is not None and use_knowledge:
@@ -1596,6 +1597,11 @@ async def ai_chat(req: ChatRequest, request: Request):
                                 "content": doc,
                                 "source_name": "sovereign_core_corpus",
                                 "source_type": "trusted_dataset",
+                                "source_url": "internal://gajahmada_ai/knowledge/indonesia_corpus.py",
+                                "corpus_id": "gajahmada-indonesia-corpus-v2",
+                                "license": "Apache-2.0",
+                                "document_hash": hashlib.sha256(doc.encode("utf-8")).hexdigest(),
+                                "retrieved_at": _curated_retrieved_at,
                                 "published_at": "2026-01-01",
                                 "verification_status": "VERIFIED",
                             })
@@ -1603,11 +1609,14 @@ async def ai_chat(req: ChatRequest, request: Request):
             pass
     # Include crawled internet extract directly when available (e.g., Wikipedia live lookup)
     if crawled_refs and isinstance(crawled_refs, dict) and crawled_refs.get("extract"):
+        _c_txt = str(crawled_refs["extract"])
         arb_evidence.append({
-            "content": str(crawled_refs["extract"]),
+            "content": _c_txt,
             "source_name": str(crawled_refs.get("title") or "internet_knowledge_crawler"),
             "source_url": crawled_refs.get("source_url"),
             "source_type": "reputable_reporting",
+            "document_hash": hashlib.sha256(_c_txt.encode("utf-8")).hexdigest(),
+            "retrieved_at": _curated_retrieved_at,
             "published_at": "2026-01-01",
             "verification_status": "VERIFIED",
         })
@@ -1621,10 +1630,16 @@ async def ai_chat(req: ChatRequest, request: Request):
             wf_res = _sel_wf(query_text, wf_pool)
             wf_match = wf_res[0] if isinstance(wf_res, tuple) else wf_res
             if wf_match and _internal_matches_query_entity(str(wf_match)):
+                _wf_str = str(wf_match)
                 arb_evidence.append({
-                    "content": str(wf_match),
+                    "content": _wf_str,
                     "source_name": "sovereign_world_facts",
                     "source_type": "trusted_dataset",
+                    "source_url": "internal://gajahmada_ai/knowledge/world_facts.py",
+                    "corpus_id": "gajahmada-world-facts-v2",
+                    "license": "Apache-2.0",
+                    "document_hash": hashlib.sha256(_wf_str.encode("utf-8")).hexdigest(),
+                    "retrieved_at": _curated_retrieved_at,
                     "published_at": "2026-01-01",
                     "verification_status": "VERIFIED",
                 })
@@ -1708,7 +1723,6 @@ async def ai_chat(req: ChatRequest, request: Request):
         and dialogue_act is None
         and not is_exact_math_call
         and not _is_pure_math_prompt
-        and not _has_web_evidence
         and os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() != "NATIVE_ONLY"
     )
     fin_res = enforce_final_answer(
@@ -1718,7 +1732,7 @@ async def ai_chat(req: ChatRequest, request: Request):
         engine=arbitration_engine,
         endpoint="/ai/chat",
         model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
-        retrieval_context={"allow_adaptive_retrieval": _allow_adaptive_ret, "max_attempts": 1},
+        retrieval_context={"allow_adaptive_retrieval": _allow_adaptive_ret, "max_attempts": 2},
         deterministic_policy=det_policy,
         legacy_path_invoked=legacy_style,
         audit_callback=_audit_uuaae,

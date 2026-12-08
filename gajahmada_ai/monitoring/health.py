@@ -96,7 +96,10 @@ class HealthCheckService:
         self._ctx_getter = runtime_ctx_getter
         self.app_name = app_name
         self.start_time = start_time if start_time is not None else time.time()
-        self.per_check_timeout_sec = max(0.05, float(per_check_timeout_sec))
+        if os.environ.get("VERCEL", "").strip() == "1" and float(per_check_timeout_sec) == 2.0:
+            self.per_check_timeout_sec = 4.0
+        else:
+            self.per_check_timeout_sec = max(0.05, float(per_check_timeout_sec))
         if cache_ttl_sec is None:
             env_ttl = os.environ.get("GAJAHMADA_HEALTH_CACHE_TTL_SEC", "2.0").strip()
             try:
@@ -236,19 +239,51 @@ class HealthCheckService:
                 return {"status": HealthStatus.UNAVAILABLE, "reason": "Database connection failed during initialization"}
             return {"status": HealthStatus.NOT_CONFIGURED, "reason": "Registry database store not initialized"}
 
-        # Lightweight read-only ping (`SELECT 1`)
+        # Lightweight read-only ping (`SELECT 1`) + sanitized Supabase connectivity telemetry (P2)
+        t_ping = time.perf_counter()
+        tables_ok: Dict[str, bool] = {}
         with store.read_conn() as conn:
             row = conn.execute("SELECT 1 AS ok").fetchone()
             if row is None:
                 return {"status": HealthStatus.UNAVAILABLE, "reason": "Database ping returned empty result"}
+            for tbl in ("gdpacs_node_registry", "gune_enrollments", "developer_accounts"):
+                try:
+                    conn.execute(f"SELECT 1 FROM {tbl} LIMIT 1").fetchone()
+                    tables_ok[tbl] = True
+                except Exception:
+                    tables_ok[tbl] = False
+        ping_ms = round((time.perf_counter() - t_ping) * 1000.0, 2)
         backend = str(getattr(store, "backend_type", "unknown"))
+        db_url_raw = str(getattr(store, "db_url", "") or "").lower()
+        if "pooler.supabase.com" in db_url_raw:
+            provider = "supabase_ipv4_pooler"
+            pool_mode = "transaction_6543" if ":6543" in db_url_raw else ("session_5432" if ":5432" in db_url_raw else "pooled")
+        elif "supabase.co" in db_url_raw:
+            provider = "supabase_direct"
+            pool_mode = "direct"
+        elif backend == "postgresql_pooled":
+            provider = "postgresql"
+            pool_mode = "pooled"
+        else:
+            provider = "sqlite"
+            pool_mode = "local"
+
+        details = {
+            "backend": backend,
+            "provider": provider,
+            "pool_mode": pool_mode,
+            "ssl_enforced": "sslmode=require" in db_url_raw or "supabase" in db_url_raw,
+            "ping_ms": ping_ms,
+            "tables_reachable": tables_ok,
+            "supabase_auth_configured": bool(os.environ.get("SUPABASE_URL", "").strip()),
+        }
         if backend == "sqlite_ephemeral_tmp_warning":
             return {
                 "status": HealthStatus.DEGRADED,
                 "reason": "Running on ephemeral serverless SQLite storage",
-                "details": {"backend": backend},
+                "details": details,
             }
-        return {"status": HealthStatus.HEALTHY, "details": {"backend": backend}}
+        return {"status": HealthStatus.HEALTHY, "details": details}
 
     def check_gdpacs(self, ctx: Dict[str, Any]) -> Dict[str, Any]:
         enabled = os.environ.get("GAJAHMADA_GDPACS_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
@@ -257,6 +292,29 @@ class HealthCheckService:
         gdpacs = ctx.get("gdpacs_service")
         if gdpacs is None:
             return {"status": HealthStatus.UNAVAILABLE, "reason": "GDPACS authorization service unavailable"}
+        # Fast single-query read-only check on backing store (avoids multi-RTT timeouts across Vercel -> Supabase)
+        store = ctx.get("gune_registry_store") or getattr(gdpacs, "store", None) or getattr(gdpacs, "_store", None)
+        if store is not None and hasattr(store, "read_conn"):
+            try:
+                with store.read_conn() as conn:
+                    row = conn.execute(
+                        "SELECT "
+                        "(SELECT COUNT(*) FROM gdpacs_node_registry) AS nodes, "
+                        "(SELECT COUNT(*) FROM gdpacs_credentials WHERE status = 'ACTIVE') AS creds"
+                    ).fetchone()
+                    if isinstance(row, dict):
+                        nodes = int(row.get("nodes", 0))
+                        creds = int(row.get("creds", 0))
+                    else:
+                        nodes = int(row[0])
+                        creds = int(row[1])
+                return {
+                    "status": HealthStatus.HEALTHY,
+                    "details": {"active_credentials": creds, "registered_nodes": nodes},
+                }
+            except Exception:
+                # Fall through to service status interface if schema differs (e.g. custom/mock service in tests)
+                pass
         # Verify real read-only status/store access without mutating state or exposing credentials
         status_fn = getattr(gdpacs, "status_summary", None) or getattr(gdpacs, "status", None)
         if status_fn is None:

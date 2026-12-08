@@ -63,8 +63,9 @@ dist
 .DS_Store
 Thumbs.db
 
-# Generated conversational datasets (large; regenerate with scripts/prepare_prompts_chat.py)
+# Generated conversational & Windows SFT datasets (regenerate with scripts/prepare_bumblecore_sft_windows.py)
 datasets/conversational/generated/
+datasets/bumblecore_sft_windows_v2/*.jsonl
 
 # Large generated Shared Corpus v1.1 JSONL splits (regenerate via scripts/build_shared_corpus_v1_1.py)
 datasets/gnnm_general_knowledge/validated/*_v1.1.jsonl
