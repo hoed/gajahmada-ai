@@ -179,6 +179,11 @@ class DeveloperStorage:
             if self.backend_type == "postgresql_pooled":
                 for stmt in (s.strip() for s in ddl.split(";") if s.strip()):
                     conn.execute(stmt)
+                # Always enforce Row Level Security on PostgreSQL/Supabase tables so PostgREST anon never sees them
+                rls_path = self._migration_sql_path("007_supabase_enable_rls.sql")
+                if os.path.isfile(rls_path):
+                    with open(rls_path, "r", encoding="utf-8") as rfh:
+                        conn.execute(rfh.read())
             else:
                 conn.executescript(ddl)
             now = utc_now_iso()
