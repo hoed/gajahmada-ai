@@ -9,6 +9,8 @@
   let authMode = initPath === '/register' ? 'register' : 'login';
   let currentUser = null;
   let lastCreatedSecret = null;
+  let authPublicConfig = { recaptcha_enabled: false, recaptcha_site_key: null, supabase_url: null, google_oauth_enabled: false };
+  let recaptchaWidgetId = null;
 
   const elAuthSection = document.getElementById('dev-auth-section');
   const elAuthForm = document.getElementById('dev-auth-form');
@@ -23,6 +25,35 @@
   const elBtnAdminKey = document.getElementById('btn-dev-admin-key');
   const elTabBtnAdmin = document.getElementById('tab-btn-admin');
   const elToast = document.getElementById('dev-toast');
+  const elRecaptchaWrap = document.getElementById('dev-recaptcha-wrap');
+  const elRecaptchaWidget = document.getElementById('dev-recaptcha-widget');
+  const elBtnGoogleLogin = document.getElementById('btn-google-login');
+
+  function loadRecaptchaWidget(siteKey) {
+    if (!siteKey || !elRecaptchaWrap || !elRecaptchaWidget) return;
+    elRecaptchaWrap.style.display = 'block';
+    const renderWidget = () => {
+      if (window.grecaptcha && typeof window.grecaptcha.render === 'function' && recaptchaWidgetId === null) {
+        recaptchaWidgetId = window.grecaptcha.render(elRecaptchaWidget, {
+          sitekey: siteKey,
+          theme: 'dark',
+        });
+      }
+    };
+    if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
+      renderWidget();
+      return;
+    }
+    window.__gmOnRecaptchaReady = renderWidget;
+    if (!document.getElementById('gm-recaptcha-script')) {
+      const s = document.createElement('script');
+      s.id = 'gm-recaptcha-script';
+      s.src = 'https://www.google.com/recaptcha/api.js?onload=__gmOnRecaptchaReady&render=explicit';
+      s.async = true;
+      s.defer = true;
+      document.head.appendChild(s);
+    }
+  }
 
   function esc(v) {
     return String(v ?? '')
@@ -739,8 +770,18 @@ console.log(await res.json());`)}</pre>
       const password = document.getElementById('auth-password').value;
       const displayName = document.getElementById('auth-name').value.trim();
       try {
+        let recaptchaToken = null;
+        if (authPublicConfig.recaptcha_enabled && window.grecaptcha && recaptchaWidgetId !== null) {
+          recaptchaToken = window.grecaptcha.getResponse(recaptchaWidgetId);
+          if (!recaptchaToken) {
+            elAuthErr.textContent = 'Silakan selesaikan verifikasi Google reCAPTCHA terlebih dahulu.';
+            return;
+          }
+        }
         const path = authMode === 'register' ? '/api/v2/developer/auth/register' : '/api/v2/developer/auth/login';
-        const body = authMode === 'register' ? { email, password, display_name: displayName || undefined } : { email, password };
+        const body = authMode === 'register'
+          ? { email, password, display_name: displayName || undefined, recaptcha_token: recaptchaToken }
+          : { email, password, recaptcha_token: recaptchaToken };
         const res = await apiFetch(path, { method: 'POST', body: JSON.stringify(body) });
         sessionStorage.setItem(SESSION_STORAGE_KEY, res.session_token);
         currentUser = res.account;
@@ -749,6 +790,20 @@ console.log(await res.json());`)}</pre>
         renderActiveTab();
       } catch (err) {
         elAuthErr.textContent = err.message;
+        if (window.grecaptcha && recaptchaWidgetId !== null) {
+          try { window.grecaptcha.reset(recaptchaWidgetId); } catch { /* ignore */ }
+        }
+      }
+    };
+  }
+
+  if (elBtnGoogleLogin) {
+    elBtnGoogleLogin.onclick = () => {
+      if (authPublicConfig.supabase_url) {
+        const redirectTo = encodeURIComponent(`${window.location.origin}/developer`);
+        window.location.href = `${authPublicConfig.supabase_url}/auth/v1/authorize?provider=google&redirect_to=${redirectTo}`;
+      } else {
+        showToast('Google Login siap dipakai setelah SUPABASE_URL & Google Provider diaktifkan di Supabase Dashboard.');
       }
     };
   }
@@ -780,7 +835,35 @@ console.log(await res.json());`)}</pre>
     btn.onclick = () => setTab(btn.dataset.tab);
   });
 
+  async function handleOAuthHashCallback() {
+    const hash = window.location.hash || '';
+    if (!hash.includes('access_token=')) return;
+    const params = new URLSearchParams(hash.replace(/^#/, ''));
+    const accessToken = params.get('access_token');
+    if (!accessToken) return;
+    // Clean token from URL immediately
+    try { window.history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ }
+    try {
+      const res = await apiFetch('/api/v2/developer/auth/supabase-exchange', {
+        method: 'POST',
+        body: JSON.stringify({ access_token: accessToken }),
+      });
+      sessionStorage.setItem(SESSION_STORAGE_KEY, res.session_token);
+      currentUser = res.account;
+      showToast(`Login Google berhasil. Selamat datang, ${currentUser.display_name}!`);
+    } catch (err) {
+      elAuthErr.textContent = err.message;
+    }
+  }
+
   async function boot() {
+    try {
+      authPublicConfig = await apiFetch('/api/v2/developer/auth/config');
+      if (authPublicConfig.recaptcha_enabled && authPublicConfig.recaptcha_site_key) {
+        loadRecaptchaWidget(authPublicConfig.recaptcha_site_key);
+      }
+    } catch { /* ignore */ }
+    await handleOAuthHashCallback();
     try {
       const m = await apiFetch('/api/v2/developer/models');
       const ready = Boolean(m.runtime && m.runtime.inference_ready);

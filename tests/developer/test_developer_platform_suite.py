@@ -343,3 +343,49 @@ def test_7_migration_rollback_and_backward_compatibility(dev_env):
     svc.storage.apply_migrations()
     svc.storage.seed_defaults()
     assert len(svc.billing.list_plans()) >= 5
+
+
+def test_8_recaptcha_config_enforcement_google_button_and_supabase_sync(dev_env, monkeypatch):
+    from pathlib import Path
+    c = dev_env["client"]
+
+    # 1. Public auth config exposes ONLY site key, NEVER secret key
+    monkeypatch.setenv("RECAPTCHA_SITE_KEY", "6LfTestSiteKey")
+    monkeypatch.setenv("RECAPTCHA_SECRET_KEY", "6LfSuperSecretKeyNeverExpose")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    cfg = c.get("/api/v2/developer/auth/config")
+    assert cfg.status_code == 200
+    cfg_json = cfg.json()
+    assert cfg_json["recaptcha_enabled"] is True
+    assert cfg_json["recaptcha_site_key"] == "6LfTestSiteKey"
+    assert cfg_json["google_oauth_enabled"] is True
+    assert "6LfSuperSecretKeyNeverExpose" not in json.dumps(cfg_json)
+
+    # 2. When reCAPTCHA enforcement is active, missing token is rejected with 400 RECAPTCHA_REQUIRED
+    monkeypatch.setenv("GAJAHMADA_ENFORCE_RECAPTCHA_IN_TEST", "1")
+    r_missing = c.post(
+        "/api/v2/developer/auth/login",
+        json={"email": "hoedhud@gmail.com", "password": "SomePassword123!"},
+    )
+    assert r_missing.status_code == 400
+    assert r_missing.json()["detail"]["error"]["code"] == "RECAPTCHA_REQUIRED"
+    monkeypatch.delenv("GAJAHMADA_ENFORCE_RECAPTCHA_IN_TEST", raising=False)
+
+    # 3. Supabase Auth user sync assigns admin role to configured admin email
+    synced = dev_env["svc"].auth.sync_supabase_user(
+        email="hoedhud@gmail.com",
+        display_name="Hoed Admin",
+        supabase_user_id="supa-uid-001",
+    )
+    assert synced["account"]["role"] == "admin"
+    assert synced["session_token"].startswith("gm_sess_")
+
+    # 4. UI contains reCAPTCHA widget & Google Login button
+    repo_root = Path(__file__).resolve().parents[2]
+    dev_html = (repo_root / "interface" / "html" / "developer.html").read_text(encoding="utf-8")
+    dev_js = (repo_root / "interface" / "html" / "developer.js").read_text(encoding="utf-8")
+    assert "dev-recaptcha-widget" in dev_html
+    assert "btn-google-login" in dev_html
+    assert "Masuk dengan Google" in dev_html
+    assert "/api/v2/developer/auth/supabase-exchange" in dev_js
+

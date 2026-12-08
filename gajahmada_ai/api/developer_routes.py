@@ -3,6 +3,7 @@ Developer Portal Account, API Key, Usage, Billing, Playground & Webhook Routes (
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -14,6 +15,7 @@ from gajahmada_ai.developer import (
     DeveloperPlatformService,
     GatewayError,
 )
+from gajahmada_ai.developer.auth import verify_google_recaptcha
 
 
 class RegisterRequest(BaseModel):
@@ -21,11 +23,17 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     display_name: Optional[str] = Field(default=None, max_length=80)
     wallet_address: Optional[str] = Field(default=None, max_length=128)
+    recaptcha_token: Optional[str] = Field(default=None, max_length=4096)
 
 
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=160)
     password: str = Field(..., min_length=1, max_length=128)
+    recaptcha_token: Optional[str] = Field(default=None, max_length=4096)
+
+
+class SupabaseExchangeRequest(BaseModel):
+    access_token: str = Field(..., min_length=10, max_length=8192)
 
 
 class CreateAPIKeyRequest(BaseModel):
@@ -99,10 +107,25 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
             ) from exc
         return svc, user
 
+    @router.get("/auth/config")
+    def get_auth_public_config():
+        """Public-safe auth configuration (Site Key & OAuth URL only; NEVER exposes secrets)."""
+        site_key = os.environ.get("RECAPTCHA_SITE_KEY", "").strip()
+        secret_set = bool(os.environ.get("RECAPTCHA_SECRET_KEY", "").strip())
+        supa_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+        return {
+            "recaptcha_enabled": bool(site_key and secret_set),
+            "recaptcha_site_key": site_key or None,
+            "supabase_url": supa_url or None,
+            "google_oauth_enabled": bool(supa_url),
+        }
+
     @router.post("/auth/register")
-    def register_account(req: RegisterRequest):
+    def register_account(req: RegisterRequest, request: Request):
         svc = _get_dev_service(ctx_getter)
+        ip = request.client.host if request.client else None
         try:
+            verify_google_recaptcha(req.recaptcha_token, remote_ip=ip)
             return svc.auth.register(
                 email=req.email,
                 password=req.password,
@@ -121,7 +144,31 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
         ip = request.client.host if request.client else None
         ua = request.headers.get("User-Agent")
         try:
-            return svc.auth.login(email=req.email, password=req.password, ip_address=ip, user_agent=ua)
+            verify_google_recaptcha(req.recaptcha_token, remote_ip=ip)
+            return svc.auth.login_with_supabase_sync(
+                email=req.email,
+                password=req.password,
+                ip_address=ip,
+                user_agent=ua,
+            )
+        except DeveloperAuthError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc)}},
+            ) from exc
+
+    @router.post("/auth/supabase-exchange")
+    def exchange_supabase_oauth(req: SupabaseExchangeRequest, request: Request):
+        """Exchange verified Supabase Auth OAuth access_token (e.g. Google Login) for a GajahMada session."""
+        svc = _get_dev_service(ctx_getter)
+        ip = request.client.host if request.client else None
+        ua = request.headers.get("User-Agent")
+        try:
+            return svc.auth.exchange_supabase_access_token(
+                access_token=req.access_token,
+                ip_address=ip,
+                user_agent=ua,
+            )
         except DeveloperAuthError as exc:
             raise HTTPException(
                 status_code=exc.status_code,
