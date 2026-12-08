@@ -1960,3 +1960,59 @@ body {
 .ci-src-local { opacity: .7; }
 .ci-diag pre { margin: 4px 0 0; padding: 8px; max-height: 220px; overflow: auto; background: #04080a;
   border: 1px solid rgba(45,212,191,0.25); border-radius: 3px; font-size: 10.5px; white-space: pre-wrap; word-break: break-word; }
+
+/* ── Per-turn compact pipeline step activity micro-log ── */
+.gm-step-trace {
+  margin: 2px 0 7px;
+  padding: 5px 8px;
+  background: rgba(6, 18, 28, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  border-left: 2px solid rgba(45, 212, 191, 0.65);
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+.gm-step-trace > summary {
+  cursor: pointer;
+  user-select: none;
+  color: #7dd3fc;
+  font-size: 10px;
+  letter-spacing: 0.2px;
+  list-style: none;
+}
+.gm-step-trace > summary::-webkit-details-marker { display: none; }
+.gm-step-trace > summary:hover { color: #38bdf8; }
+.gm-step-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(56, 189, 248, 0.14);
+}
+.gm-step-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #cbd5e1;
+}
+.gm-step-dot {
+  font-size: 9px;
+  font-weight: 700;
+}
+.gm-step-dot.done { color: #34d399; }
+.gm-step-dot.fallback { color: #fbbf24; }
+.gm-step-dot.abstain { color: #f87171; }
+.gm-step-dot.skipped { color: #64748b; }
+.gm-step-detail { color: #64748b; }
+.gm-step-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: #7dd3fc;
+  opacity: 0.9;
+}

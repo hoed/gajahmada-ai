@@ -1943,8 +1943,94 @@ async def ai_chat(req: ChatRequest, request: Request):
         else (bool(composed.native_bumblecore_generated) if composed else None)
     )
 
+    # Structured, user-safe per-turn activity trace (real steps executed for this turn)
+    _caps_map = reasoning_res.capabilities_used or {}
+    _qa_type_lbl = "GENERAL"
+    try:
+        from gajahmada_ai.arbitration.query_analyzer import classify_answer_type as _cls_at
+
+        _qa_type_lbl = _cls_at(query_text)
+    except Exception:
+        pass
+    pipeline_steps: List[Dict[str, Any]] = [
+        {
+            "step": "query_understanding",
+            "label": "Analyzing query",
+            "detail": f"{intent_res.intent.value} · {_qa_type_lbl}",
+            "status": "done",
+        }
+    ]
+    if dialogue_act is not None:
+        pipeline_steps.append({
+            "step": "dialogue_act",
+            "label": "Conversational response",
+            "detail": str(dialogue_act),
+            "status": "done",
+        })
+    elif is_exact_math_call:
+        pipeline_steps.append({
+            "step": "symbolic_engine",
+            "label": "Computing with Symbolic Engine",
+            "detail": "Exact AST calculation",
+            "status": "done",
+        })
+    else:
+        if use_knowledge:
+            pipeline_steps.append({
+                "step": "rag_retrieval",
+                "label": "Searching RAG & Knowledge Base",
+                "detail": f"{matched_docs} passage(s) matched",
+                "status": "done" if matched_docs > 0 else "skipped",
+            })
+        if _caps_map.get("neural_used_in_this_call"):
+            _nat_ok = bool(_caps_map.get("native_output_accepted"))
+            pipeline_steps.append({
+                "step": "neural_inference",
+                "label": "Generating with BumbleCore Neural",
+                "detail": "Accepted by Quality Gate" if _nat_ok else "Filtered by Quality Gate → grounded synthesis",
+                "status": "done" if _nat_ok else "fallback",
+            })
+        else:
+            pipeline_steps.append({
+                "step": "knowledge_synthesis",
+                "label": "Synthesizing from Curated Knowledge",
+                "detail": str(_effective_origin or "hybrid"),
+                "status": "done",
+            })
+        if awi_payload is not None:
+            _awi_src_cnt = len(awi_payload.get("sources") or [])
+            _awi_mode_lbl = str(awi_payload.get("intelligence_mode") or "AWI")
+            pipeline_steps.append({
+                "step": "awi_crawl",
+                "label": "Crawling with AWI",
+                "detail": f"{_awi_src_cnt} web source(s) · {_awi_mode_lbl}" if _awi_src_cnt else f"No external sources ({_awi_mode_lbl})",
+                "status": "done" if _awi_src_cnt else "skipped",
+            })
+    _ret_attempts = int((arbitration_payload or {}).get("retrieval_attempts", 0))
+    if _ret_attempts > 0:
+        pipeline_steps.append({
+            "step": "adaptive_retrieval",
+            "label": "Adaptive Retrieval (RETRIEVE_MORE)",
+            "detail": f"{_ret_attempts} additional pass(es)",
+            "status": "done",
+        })
+    if arbitration_payload:
+        pipeline_steps.append({
+            "step": "uuaae_validation",
+            "label": "Validating with U-UAAE",
+            "detail": f"{arbitration_payload.get('decision', 'ACCEPT')} · {arbitration_payload.get('verification_status', 'VERIFIED')}",
+            "status": "abstain" if _abstained_final else "done",
+        })
+    pipeline_steps.append({
+        "step": "response_composer",
+        "label": "Composing final response",
+        "detail": f"{elapsed:.2f}s",
+        "status": "done",
+    })
+
     return {
         "response": response,
+        "pipeline_steps": pipeline_steps,
         "time_taken": elapsed,
         "block_index": block_idx,
         "task_hash": task_hash,

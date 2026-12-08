@@ -2422,6 +2422,29 @@ document.addEventListener('DOMContentLoaded', () => {
     return html;
   }
 
+  function buildPipelineStepsHTML(meta) {
+    const steps = meta && Array.isArray(meta.pipeline_steps) ? meta.pipeline_steps : [];
+    if (!steps.length) return '';
+    const iconFor = (st) => {
+      if (st === 'fallback') return '↻';
+      if (st === 'abstain') return '!';
+      if (st === 'skipped') return '·';
+      return '✓';
+    };
+    const preview = steps.map((s) => s.label).join(' → ');
+    const items = steps.map((s) => {
+      const st = String(s.status || 'done');
+      const det = s.detail ? ` <span class="gm-step-detail">(${escapeHTML(String(s.detail))})</span>` : '';
+      return `<span class="gm-step-item"><span class="gm-step-dot ${escapeHTML(st)}">${iconFor(st)}</span><span>${escapeHTML(String(s.label || s.step || ''))}</span>${det}</span>`;
+    }).join('');
+    return `
+      <details class="gm-step-trace" open>
+        <summary>▸ Pipeline Activity (${steps.length} steps): ${escapeHTML(preview)}</summary>
+        <div class="gm-step-list">${items}</div>
+      </details>
+    `;
+  }
+
   function createChatElement(role, text, timeTaken = null, blockIndex = null, isDialog = false, meta = null) {
     const isUser = role === 'user';
     const isErr  = role === 'error';
@@ -2447,12 +2470,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const modelWarnHtml = (!isUser && !isErr && meta && meta.model_warning)
       ? `<div style="margin-top:6px;font-size:10.5px;color:#fbbf24;opacity:0.9">⚠ ${escapeHTML(meta.model_warning)}</div>`
       : '';
+    const stepsHtml = (!isUser && !isErr) ? buildPipelineStepsHTML(meta) : '';
 
     item.innerHTML = `
       <div class="ci-meta" ${isDialog ? 'style="font-size:9.5px;margin-bottom:4px"' : ''}>
         <span class="ci-who">${who}</span>
         <span class="ci-sig">${escapeHTML(sig)}</span>
       </div>
+      ${stepsHtml}
       <div class="ci-text">${isUser ? escapeHTML(text) : formatRichChatHTML(text)}${modelWarnHtml}</div>
       ${(!isUser && !isErr) ? buildAnswerExtras(meta) : ''}
     `;
@@ -2604,8 +2629,27 @@ document.addEventListener('DOMContentLoaded', () => {
     setBrainThinking(true);
     if (elBtnSend) elBtnSend.disabled = true;
     if (elBtnModalSend) elBtnModalSend.disabled = true;
+    const livePhases = [
+      'Analyzing query...',
+      'Searching RAG & Knowledge Base...',
+      'Crawling with AWI...',
+      'Validating with U-UAAE...',
+    ];
+    let livePhaseIdx = 0;
+    const setLivePhaseText = (msg) => {
+      [elChatTyping, elModalChatTyping].forEach((el) => {
+        if (!el) return;
+        const lbl = el.querySelector('.typing-label') || el.querySelector('span:last-child');
+        if (lbl) lbl.textContent = msg;
+      });
+    };
     if (elChatTyping) elChatTyping.style.display = 'flex';
     if (elModalChatTyping) elModalChatTyping.style.display = 'flex';
+    setLivePhaseText(livePhases[0]);
+    const livePhaseTimer = setInterval(() => {
+      livePhaseIdx = Math.min(livePhaseIdx + 1, livePhases.length - 1);
+      setLivePhaseText(livePhases[livePhaseIdx]);
+    }, 900);
 
     try {
       const response = await fetch(`${API_URL}/ai/chat`, {
@@ -2662,6 +2706,7 @@ document.addEventListener('DOMContentLoaded', () => {
       localSimulatedBlock += 1;
       appendChatMessage('ai', reply, elapsed, localSimulatedBlock);
     } finally {
+      clearInterval(livePhaseTimer);
       if (elChatTyping) elChatTyping.style.display = 'none';
       if (elModalChatTyping) elModalChatTyping.style.display = 'none';
       isSending = false;

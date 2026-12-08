@@ -119,12 +119,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     const pltSid = 'plt-' + Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
     const pltHistory = [];
+    const renderPltSteps = (steps) => {
+      if (!Array.isArray(steps) || !steps.length) return '';
+      const iconFor = (st) => (st === 'fallback' ? '↻' : st === 'abstain' ? '!' : st === 'skipped' ? '·' : '✓');
+      const colorFor = (st) => (st === 'fallback' ? '#fbbf24' : st === 'abstain' ? '#f87171' : st === 'skipped' ? '#64748b' : '#34d399');
+      const preview = steps.map((s) => s.label).join(' → ');
+      const items = steps.map((s) => {
+        const st = String(s.status || 'done');
+        const det = s.detail ? ` <span style="opacity:.65">(${esc(String(s.detail))})</span>` : '';
+        return `<span style="display:inline-flex;align-items:center;gap:4px"><span style="color:${colorFor(st)};font-weight:700">${iconFor(st)}</span><span>${esc(String(s.label || s.step || ''))}</span>${det}</span>`;
+      }).join('');
+      return `<details open style="margin:0 0 6px;padding:5px 8px;background:rgba(6,18,28,.72);border:1px solid rgba(56,189,248,.18);border-left:2px solid rgba(45,212,191,.65);border-radius:4px;font-family:monospace;font-size:10px;color:#94a3b8"><summary style="cursor:pointer;color:#7dd3fc">▸ Pipeline Activity (${steps.length} steps): ${esc(preview)}</summary><div style="display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;padding-top:4px;border-top:1px dashed rgba(56,189,248,.14);color:#cbd5e1">${items}</div></details>`;
+    };
     const send = async () => {
       const q = inp.value.trim();
       if (!q) return;
       inp.value = '';
       box.innerHTML += `<div class="chat-msg user">${esc(q)}</div>`;
+      const liveId = 'plt-live-' + Date.now();
+      const livePhases = ['Analyzing query...', 'Searching RAG & Knowledge Base...', 'Crawling with AWI...', 'Validating with U-UAAE...'];
+      box.innerHTML += `<div class="chat-msg ai" id="${liveId}" style="font-family:monospace;font-size:10.5px;color:#7dd3fc;opacity:.9">⟳ ${livePhases[0]}</div>`;
       box.scrollTop = box.scrollHeight;
+      let phaseIdx = 0;
+      const phaseTimer = setInterval(() => {
+        phaseIdx = Math.min(phaseIdx + 1, livePhases.length - 1);
+        const liveEl = document.getElementById(liveId);
+        if (liveEl) liveEl.textContent = `⟳ ${livePhases[phaseIdx]}`;
+      }, 900);
       try {
         const res = await fetch('/ai/chat', {
           method: 'POST',
@@ -132,17 +153,22 @@ document.addEventListener('DOMContentLoaded', async () => {
           body: JSON.stringify({ prompt: q, model: modelSel?.value || 'auto', session_id: pltSid, history: pltHistory.slice(-12) }),
         });
         const d = await res.json();
+        clearInterval(phaseTimer);
+        document.getElementById(liveId)?.remove();
         const text = d.response || d.detail || 'No response';
+        const stepsLog = renderPltSteps(d.pipeline_steps);
         const srcs = Array.isArray(d.sources) && d.sources.length
           ? `<details style="margin-top:6px;font-size:11px;opacity:.92"><summary style="cursor:pointer">Sumber (${d.sources.length})</summary>${d.sources.map(x => `<div style="padding:5px 7px;margin-top:4px;border:1px solid rgba(56,189,248,0.25);border-radius:6px">${/^https?:\/\//i.test(x.url || '') ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.title || x.url)}</a>` : esc(x.title || x.url || '')}${x.domain ? `<div style="font-size:10px;opacity:.75">${esc(x.domain)}${x.source_type ? ` · ${esc(x.source_type)}` : ''}${x.publication_date ? ` · Pub: ${esc(x.publication_date)}` : ''}${x.retrieved_at ? ` · Diambil: ${esc(String(x.retrieved_at).slice(0, 19))}` : ''}</div>` : ''}</div>`).join('')}</details>`
           : '';
         const warn = d.model_warning ? `<div style="font-size:10.5px;color:#fbbf24;margin-top:4px">⚠ ${esc(d.model_warning)}</div>` : '';
         const arbBadge = (d.arbitration && d.arbitration.outcome) ? ` · U-UAAE: ${esc(d.arbitration.outcome)}` : '';
         const meta = (d.answer_origin || d.selected_model || d.intelligence_mode || arbBadge) ? `<div style="font-size:10px;opacity:.65;margin-top:4px">${esc(d.intent || '')}${d.intelligence_mode ? ` · ${esc(d.intelligence_mode)}` : ''}${d.selected_model ? ` · MODEL: ${esc(d.selected_model)}` : ''}${arbBadge}${d.answer_origin ? ` · ${esc(d.answer_origin)}` : ''}</div>` : '';
-        box.innerHTML += `<div class="chat-msg ai">${esc(text)}${warn}${srcs}${meta}</div>`;
+        box.innerHTML += `<div class="chat-msg ai">${stepsLog}${esc(text)}${warn}${srcs}${meta}</div>`;
         pltHistory.push({ role: 'user', content: q }, { role: 'assistant', content: String(text).slice(0, 1500) });
         if (pltHistory.length > 24) pltHistory.splice(0, pltHistory.length - 24);
       } catch (err) {
+        clearInterval(phaseTimer);
+        document.getElementById(liveId)?.remove();
         box.innerHTML += `<div class="chat-msg ai">Error: ${esc(err.message)}</div>`;
       }
       box.scrollTop = box.scrollHeight;
