@@ -54,6 +54,10 @@ class DeveloperPlatformService:
             runtime_ctx_getter=runtime_ctx_getter,
         )
         self.bumblecore_adapter_12m = BumbleCoreInferenceAdapter(
+            model_id="gnnm-bumblecore-12m",
+            canonical_name="GNNM-01-12M",
+            default_context_length=512,
+            default_vocab_size=1619,
             remote_url=(
                 os.environ.get("GAJAHMADA_INFERENCE_URL_12M", "").strip()
                 or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
@@ -70,10 +74,37 @@ class DeveloperPlatformService:
             auto_load_local=False,
             runtime_ctx_getter=runtime_ctx_getter,
         )
+        _url_20m = os.environ.get("GAJAHMADA_INFERENCE_URL_20M", "").strip()
+        self.bumblecore_adapter_20m = BumbleCoreInferenceAdapter(
+            model_id="gnnm-bumblecore-20m",
+            canonical_name="GNNM-Tiny-01-GK-v1.0-20M",
+            default_context_length=256,
+            default_vocab_size=1024,
+            checkpoint_dir=(
+                os.environ.get("GAJAHMADA_BUMBLECORE_20M_CHECKPOINT_DIR", "").strip()
+                or "./models/gnnm-tiny-01-gk-v1.0"
+            ),
+            remote_url=_url_20m or None,
+            remote_api_key=(
+                (
+                    os.environ.get("GAJAHMADA_INFERENCE_KEY_20M", "").strip()
+                    or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
+                )
+                if _url_20m
+                else None
+            ),
+            remote_model_id=os.environ.get("GAJAHMADA_INFERENCE_MODEL_20M", "").strip() or None,
+            auto_load_local=(os.environ.get("GAJAHMADA_BUMBLECORE_20M_AUTOLOAD", "0").strip() == "1"),
+            allow_default_env_remote=False,
+            allow_shared_native_runtime=False,
+            runtime_ctx_getter=runtime_ctx_getter,
+        )
         self.catalog = ModelCatalogService(
             self.storage,
             runtime_ctx_getter=runtime_ctx_getter,
             bumblecore_adapter=self.bumblecore_adapter,
+            bumblecore_adapter_12m=self.bumblecore_adapter_12m,
+            bumblecore_adapter_20m=self.bumblecore_adapter_20m,
         )
         self.billing = DeveloperBillingService(self.storage)
         self.payments = PaymentWebhookProcessor(self.storage, self.billing)
@@ -85,6 +116,7 @@ class DeveloperPlatformService:
             runtime_ctx_getter=runtime_ctx_getter,
             bumblecore_adapter=self.bumblecore_adapter,
             bumblecore_adapter_12m=self.bumblecore_adapter_12m,
+            bumblecore_adapter_20m=self.bumblecore_adapter_20m,
         )
 
     def get_user_overview(self, user_id: str) -> Dict[str, Any]:

@@ -17,16 +17,35 @@ from gajahmada_ai.enrollment.storage import utc_now_iso
 class ModelCatalogService:
     """Manages API-accessible GNNM models and checks live inference runtime readiness."""
 
+    _MODEL_ALIASES: Dict[str, str] = {
+        "gnnm-bumblecore-300m": "gnnm-bumblecore-300m",
+        "bumblecore-300m": "gnnm-bumblecore-300m",
+        "gnnm-bumblecore-12m": "gnnm-bumblecore-12m",
+        "bumblecore-12m": "gnnm-bumblecore-12m",
+        "bumblecore-12m-gk-v1.1": "gnnm-bumblecore-12m",
+        "gnnm-01-12m": "gnnm-bumblecore-12m",
+        "gnnm-bumblecore-20m": "gnnm-bumblecore-20m",
+        "gnnm-tiny-01-gk-v1.0-20m": "gnnm-bumblecore-20m",
+        "gnnm-tiny-01-gk-v1.0": "gnnm-bumblecore-20m",
+        "gnnm-01-tiny": "gnnm-bumblecore-20m",
+        "gnnm-tiny-01": "gnnm-bumblecore-20m",
+        "bumblecore-20m": "gnnm-bumblecore-20m",
+    }
+
     def __init__(
         self,
         storage: DeveloperStorage,
         *,
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
         bumblecore_adapter: Optional[Any] = None,
+        bumblecore_adapter_12m: Optional[Any] = None,
+        bumblecore_adapter_20m: Optional[Any] = None,
     ):
         self.storage = storage
         self._runtime_ctx_getter = runtime_ctx_getter
         self._bumblecore_adapter = bumblecore_adapter
+        self._bumblecore_adapter_12m = bumblecore_adapter_12m
+        self._bumblecore_adapter_20m = bumblecore_adapter_20m
 
     def probe_inference_runtime(self) -> Dict[str, Any]:
         """Inspect actual BumbleCore inference backends without exposing secrets or internal URLs."""
@@ -40,18 +59,29 @@ class ModelCatalogService:
         streaming_supported = False
         tokenizer_available = False
         adapter_health: Optional[Dict[str, Any]] = None
+        adapters_health: Dict[str, Optional[Dict[str, Any]]] = {}
 
-        if self._bumblecore_adapter is not None:
+        def _probe_adapter(label: str, adapter_obj: Optional[Any]) -> Optional[Dict[str, Any]]:
+            nonlocal primary_ready, streaming_supported, tokenizer_available
+            if adapter_obj is None:
+                return None
             try:
-                adapter_health = self._bumblecore_adapter.health_report()
-                if adapter_health.get("ready"):
+                h = adapter_obj.health_report()
+                adapters_health[label] = h
+                if h.get("ready"):
                     primary_ready = True
-                    if adapter_health.get("runtime_mode") == "local_native":
+                    if h.get("runtime_mode") == "local_native":
                         tokenizer_available = True
                         streaming_supported = True
+                return h
             except Exception:
-                adapter_health = None
+                return None
 
+        adapter_health = _probe_adapter("gnnm-bumblecore-300m", self._bumblecore_adapter)
+        _probe_adapter("gnnm-bumblecore-12m", self._bumblecore_adapter_12m)
+        _probe_adapter("gnnm-bumblecore-20m", self._bumblecore_adapter_20m)
+
+        backend_avail_map: Dict[str, bool] = {}
         router = getattr(engine, "router", None) if engine is not None else None
         if router is not None:
             for name, backend in getattr(router, "backends", {}).items():
@@ -61,6 +91,7 @@ class ModelCatalogService:
                     available = bool(backend.is_available())
                 except Exception:
                     available = False
+                backend_avail_map[name] = available
                 if available:
                     primary_ready = True
                     if hasattr(backend, "generate_stream"):
@@ -72,6 +103,25 @@ class ModelCatalogService:
                     "kind": "remote_gateway" if "gateway" in name else "local_native",
                     "available": available,
                 })
+
+        ready_300m = bool(
+            (adapter_health and adapter_health.get("ready"))
+            or backend_avail_map.get("bumblecore-300m-gateway")
+            or backend_avail_map.get("gajahmada-native")
+        )
+        h12 = adapters_health.get("gnnm-bumblecore-12m")
+        ready_12m = bool(
+            (h12 and h12.get("ready"))
+            or backend_avail_map.get("bumblecore-gateway")
+            or (self._bumblecore_adapter_12m is None and backend_avail_map.get("gajahmada-native"))
+        )
+        h20 = adapters_health.get("gnnm-bumblecore-20m")
+        ready_20m = bool(h20 and h20.get("ready"))
+        per_model_ready = {
+            "gnnm-bumblecore-300m": ready_300m,
+            "gnnm-bumblecore-12m": ready_12m,
+            "gnnm-bumblecore-20m": ready_20m,
+        }
 
         # Check authorized GUNE nodes with verified inference capability
         authorized_inference_nodes = 0
@@ -93,10 +143,13 @@ class ModelCatalogService:
             "backends": active_backends,
             "authorized_inference_nodes": authorized_inference_nodes,
             "bumblecore_adapter": adapter_health,
+            "adapters": adapters_health,
+            "per_model_ready": per_model_ready,
         }
 
     def list_models(self, *, include_disabled: bool = False) -> List[Dict[str, Any]]:
         probe = self.probe_inference_runtime()
+        per_model = probe.get("per_model_ready") or {}
         with self.storage.read_conn() as conn:
             if include_disabled:
                 rows = conn.execute(
@@ -110,7 +163,9 @@ class ModelCatalogService:
         models: List[Dict[str, Any]] = []
         for r in rows:
             rd = dict(r)
-            runtime_available = bool(probe["inference_ready"] and rd["status"] in ("ACTIVE", "BETA"))
+            mid = str(rd["model_id"]).lower()
+            model_ready = per_model[mid] if mid in per_model else bool(probe["inference_ready"])
+            runtime_available = bool(model_ready and rd["status"] in ("ACTIVE", "BETA"))
             models.append({
                 "id": rd["model_id"],
                 "model_id": rd["model_id"],
@@ -143,8 +198,11 @@ class ModelCatalogService:
 
     def get_model(self, model_id: str) -> Optional[Dict[str, Any]]:
         clean = (model_id or "").strip().lower()
+        alias_target = self._MODEL_ALIASES.get(clean, clean)
         for m in self.list_models(include_disabled=True):
-            if m["model_id"].lower() == clean or m["canonical_name"].lower() == clean:
+            mid = m["model_id"].lower()
+            cname = m["canonical_name"].lower()
+            if mid in (clean, alias_target) or cname in (clean, alias_target):
                 return m
         return None
 

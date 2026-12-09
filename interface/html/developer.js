@@ -338,6 +338,7 @@
               </div>
               <div class="dev-sub" style="margin:8px 0">Model ID: <code>${esc(m.model_id)}</code> · Family: ${esc(m.family)}</div>
               <div class="dev-sub">Context Length: <b>${esc(m.context_length)}</b> · Max Output: <b>${esc(m.max_output_tokens)}</b></div>
+              ${m.hf_repo ? `<div class="dev-sub">HF Repo: <code>${esc(m.hf_repo)}</code>${m.metadata?.parameters ? ` · Params: ${Number(m.metadata.parameters).toLocaleString('id-ID')}` : ''}${m.metadata?.training_tokens ? ` · Tokens: ${Math.round(Number(m.metadata.training_tokens) / 1000000)}M` : ''}</div>` : ''}
               <div class="dev-sub">Input/Output: ${esc((m.input_modalities || []).join(', '))} → ${esc((m.output_modalities || []).join(', '))} · Streaming: ${m.supports_streaming ? 'Ya' : 'Tidak'}</div>
               <div class="dev-sub" style="margin-top:6px">Tarif PAYG: Input ${esc(fmtMoney(m.pricing?.input_per_1k_tokens_minor, m.pricing?.currency))}/1K · Output ${esc(fmtMoney(m.pricing?.output_per_1k_tokens_minor, m.pricing?.currency))}/1K</div>
               <div class="dev-sub" style="margin-top:6px"><a href="${esc(m.documentation_url || '/documentation')}" style="color:var(--cyan)">Lihat Dokumentasi Model →</a></div>
@@ -358,18 +359,34 @@
         <h3>BumbleCore API Playground (Session-Authenticated)</h3>
         <div class="dev-sub" style="margin-bottom:10px">Mengirim permintaan melalui sesi akun Anda tanpa mengekspos API Key di URL atau browser logs.</div>
         <div class="dev-row" style="margin-bottom:10px">
-          <select class="dev-select" id="pg-model" style="max-width:260px">
+          <select class="dev-select" id="pg-model" style="max-width:300px">
             ${models.map((m) => `<option value="${esc(m.model_id)}">${esc(m.display_name)} (${esc(m.availability_status)})</option>`).join('')}
           </select>
           <input class="dev-input" id="pg-max-tokens" type="number" value="256" min="16" max="2048" style="max-width:130px" title="max_tokens" />
           <input class="dev-input" id="pg-temp" type="number" value="0.7" min="0" max="2" step="0.1" style="max-width:110px" title="temperature" />
           <button class="dev-btn" id="btn-pg-send" type="button">▶ Kirim Prompt</button>
         </div>
+        <div id="pg-model-hint" class="dev-sub" style="margin-bottom:8px"></div>
         <textarea class="dev-textarea" id="pg-prompt" placeholder="Jelaskan apa itu kecerdasan buatan."></textarea>
         <div id="pg-meta" class="dev-sub" style="margin-top:10px"></div>
         <pre class="dev-code" id="pg-output" style="margin-top:8px;min-height:110px">Respons model akan tampil di sini.</pre>
       </div>
     `;
+    const pgModelSel = document.getElementById('pg-model');
+    const pgMaxTok = document.getElementById('pg-max-tokens');
+    const pgHint = document.getElementById('pg-model-hint');
+    const syncPgBounds = () => {
+      const sel = models.find((m) => m.model_id === pgModelSel.value);
+      if (!sel) return;
+      const cap = Number(sel.max_output_tokens || 256);
+      pgMaxTok.max = String(cap);
+      if (Number(pgMaxTok.value || 0) > cap) pgMaxTok.value = String(cap);
+      pgHint.textContent = sel.api_available
+        ? `Model ${sel.model_id} siap · Context ${sel.context_length} · Maks output ${cap} token.`
+        : `Model ${sel.model_id} berstatus ${sel.availability_status} (node inference belum aktif/dikonfigurasi).`;
+    };
+    pgModelSel.onchange = syncPgBounds;
+    syncPgBounds();
     document.getElementById('btn-pg-send').onclick = async () => {
       const prompt = document.getElementById('pg-prompt').value.trim();
       if (!prompt) return;
@@ -465,7 +482,7 @@
     panel.innerHTML = `
       <div class="dev-card" style="margin-bottom:14px">
         <h3>GajahMada BumbleCore Hosted API Quickstart</h3>
-        <div class="dev-sub">Endpoint OpenAI-compatible menggunakan Developer API Key (<code>Authorization: Bearer gm_live_...</code>).</div>
+        <div class="dev-sub">Endpoint OpenAI-compatible menggunakan Developer API Key (<code>Authorization: Bearer gm_live_...</code>). Model ID tersedia: <code>gnnm-bumblecore-300m</code>, <code>gnnm-bumblecore-12m</code>, <code>gnnm-bumblecore-20m</code>.</div>
         <h3 style="margin-top:14px">cURL</h3>
         <pre class="dev-code">${esc(`curl -X POST ${origin}/v1/chat/completions \\
   -H "Authorization: Bearer gm_live_YOUR_API_KEY" \\

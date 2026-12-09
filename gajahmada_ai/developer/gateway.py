@@ -85,6 +85,7 @@ class DeveloperAPIGateway:
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
         bumblecore_adapter: Optional[BumbleCoreInferenceAdapter] = None,
         bumblecore_adapter_12m: Optional[BumbleCoreInferenceAdapter] = None,
+        bumblecore_adapter_20m: Optional[BumbleCoreInferenceAdapter] = None,
     ):
         self.keys = keys
         self.catalog = catalog
@@ -92,6 +93,7 @@ class DeveloperAPIGateway:
         self._runtime_ctx_getter = runtime_ctx_getter
         self.bumblecore_adapter = bumblecore_adapter
         self.bumblecore_adapter_12m = bumblecore_adapter_12m
+        self.bumblecore_adapter_20m = bumblecore_adapter_20m
         self._rl_lock = threading.Lock()
         self._rpm_buckets: Dict[str, Deque[float]] = {}
         self._breaker = _CircuitBreaker()
@@ -136,9 +138,14 @@ class DeveloperAPIGateway:
         if router is None:
             return None, None, None
 
-        # Model-aware routing: 12M -> primary node (GAJAHMADA_INFERENCE_URL),
-        # 300M -> dedicated 300M node (GAJAHMADA_INFERENCE_URL_300M).
-        if "12m" in (model_id or ""):
+        # Model-aware routing:
+        # - 20M (GNNM-Tiny-01-GK-v1.0-20M) is served strictly by its dedicated adapter, never proxied to 12M/300M.
+        # - 12M -> primary node (GAJAHMADA_INFERENCE_URL),
+        # - 300M -> dedicated 300M node (GAJAHMADA_INFERENCE_URL_300M).
+        clean_mid = (model_id or "").strip().lower()
+        if "20m" in clean_mid or "tiny" in clean_mid:
+            return None, None, None
+        if "12m" in clean_mid:
             preferred_order = ("bumblecore-gateway", "bumblecore-300m-gateway", "gajahmada-native")
         else:
             preferred_order = ("bumblecore-300m-gateway", "bumblecore-gateway", "gajahmada-native")
@@ -304,7 +311,8 @@ class DeveloperAPIGateway:
 
         # 4. Direct Native BumbleCore Adapter path (priority when ready):
         #    - gnnm-bumblecore-300m -> primary adapter (300M node)
-        #    - gnnm-bumblecore-12m  -> dedicated 12M adapter (GAJAHMADA_INFERENCE_URL node)
+        #    - gnnm-bumblecore-12m  -> dedicated 12M adapter (GAJAHMADA_INFERENCE_URL_12M / primary node)
+        #    - gnnm-bumblecore-20m  -> dedicated 20M adapter (GAJAHMADA_INFERENCE_URL_20M / local Tiny-01-GK-v1.0)
         _adapter = None
         if (
             canonical_model_id == "gnnm-bumblecore-300m"
@@ -318,6 +326,12 @@ class DeveloperAPIGateway:
             and self.bumblecore_adapter_12m.is_ready()
         ):
             _adapter = self.bumblecore_adapter_12m
+        elif (
+            canonical_model_id == "gnnm-bumblecore-20m"
+            and self.bumblecore_adapter_20m is not None
+            and self.bumblecore_adapter_20m.is_ready()
+        ):
+            _adapter = self.bumblecore_adapter_20m
         if _adapter is not None:
             try:
                 bc_res = _adapter.generate_chat(

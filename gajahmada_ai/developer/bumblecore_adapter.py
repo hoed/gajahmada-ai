@@ -82,10 +82,16 @@ class BumbleCoreInferenceAdapter:
     def __init__(
         self,
         *,
+        model_id: str = "gnnm-bumblecore-300m",
+        canonical_name: str = "GNNM-BumbleCore-300M",
+        default_context_length: int = 2048,
+        default_vocab_size: int = 32000,
         checkpoint_dir: Optional[str] = None,
         remote_url: Optional[str] = None,
         remote_api_key: Optional[str] = None,
         remote_model_id: Optional[str] = None,
+        allow_default_env_remote: bool = True,
+        allow_shared_native_runtime: bool = True,
         device: Optional[str] = None,
         precision: str = "auto",
         max_concurrent: int = 2,
@@ -97,21 +103,34 @@ class BumbleCoreInferenceAdapter:
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
     ):
         self.is_vercel = os.environ.get("VERCEL", "").strip() == "1"
+        self._model_id = (model_id or "gnnm-bumblecore-300m").strip()
+        self._canonical_name = (canonical_name or "GNNM-BumbleCore-300M").strip()
+        self._default_context_length = max(1, int(default_context_length))
+        self._default_vocab_size = max(1, int(default_vocab_size))
+        self._allow_shared_native_runtime = bool(allow_shared_native_runtime)
         self._checkpoint_dir = (
             checkpoint_dir
-            or os.environ.get("GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR", "").strip()
+            or (
+                os.environ.get("GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR", "").strip()
+                if allow_default_env_remote
+                else ""
+            )
             or None
         )
-        self._remote_url = (
-            remote_url
-            or os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
-            or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
-        ).rstrip("/")
-        self._remote_api_key = (
-            remote_api_key
-            or os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip()
-            or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
-        )
+        if allow_default_env_remote:
+            self._remote_url = (
+                remote_url
+                or os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
+            ).rstrip("/")
+            self._remote_api_key = (
+                remote_api_key
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
+            )
+        else:
+            self._remote_url = (remote_url or "").strip().rstrip("/")
+            self._remote_api_key = (remote_api_key or "").strip()
         self._remote_model_id = (remote_model_id or "").strip() or None
         self._device = device or os.environ.get("GAJAHMADA_INFERENCE_DEVICE", "auto")
         self._precision = precision or os.environ.get("GAJAHMADA_INFERENCE_PRECISION", "auto")
@@ -214,16 +233,18 @@ class BumbleCoreInferenceAdapter:
         try:
             from gajahmada_ai.gnnm.inference import BumbleCoreInferenceRuntime, discover_bumblecore_checkpoint
 
-            target_dir = checkpoint_dir or self._checkpoint_dir or discover_bumblecore_checkpoint()
-            if not target_dir:
-                # Also check synced 300M card directory if present locally
-                for candidate in ("./models/bumblecore-300m-card-sync", "./models/bumblecore-300m-export"):
-                    if os.path.isdir(candidate) and os.path.isfile(os.path.join(candidate, "config.json")):
-                        target_dir = os.path.abspath(candidate)
-                        break
-            if not target_dir:
+            target_dir = checkpoint_dir or self._checkpoint_dir
+            if not target_dir and self._model_id == "gnnm-bumblecore-300m":
+                target_dir = discover_bumblecore_checkpoint()
+                if not target_dir:
+                    # Also check synced 300M card directory if present locally
+                    for candidate in ("./models/bumblecore-300m-card-sync", "./models/bumblecore-300m-export"):
+                        if os.path.isdir(candidate) and os.path.isfile(os.path.join(candidate, "config.json")):
+                            target_dir = os.path.abspath(candidate)
+                            break
+            if not target_dir or not os.path.isdir(target_dir):
                 raise BumbleCoreAdapterError(
-                    "Checkpoint BumbleCore 300M tidak ditemukan di disk lokal.",
+                    f"Checkpoint {self._canonical_name} tidak ditemukan di disk lokal.",
                     code="CHECKPOINT_NOT_FOUND",
                     status_code=503,
                 )
@@ -276,8 +297,8 @@ class BumbleCoreInferenceAdapter:
     def _get_existing_local_runtime(self) -> Optional[Any]:
         if self._runtime is not None and self._warmup_verified and self._readiness_state == "READY":
             return self._runtime
-        # Reuse already-loaded PyTorchNativeBackend from ModelRouter if present (never double-load!)
-        if self._runtime_ctx_getter:
+        # Reuse already-loaded PyTorchNativeBackend from ModelRouter if allowed (never double-load!)
+        if self._allow_shared_native_runtime and self._runtime_ctx_getter:
             try:
                 ctx = self._runtime_ctx_getter()
                 engine = ctx.get("engine")
@@ -349,14 +370,14 @@ class BumbleCoreInferenceAdapter:
             avg_lat = round(self._total_latency_ms / self._total_requests, 2) if self._total_requests > 0 else 0.0
             tps = round(self._total_output_tokens / (self._total_latency_ms / 1000.0), 2) if self._total_latency_ms > 0 else 0.0
             return {
-                "model_id": "gnnm-bumblecore-300m",
-                "canonical_name": "GNNM-BumbleCore-300M",
+                "model_id": self._model_id,
+                "canonical_name": self._canonical_name,
                 "ready": ready,
                 "readiness_state": "READY" if ready else self._readiness_state,
                 "warmup_verified": bool(self._warmup_verified or remote_ready),
                 "runtime_mode": mode,
-                "context_length": int(getattr(getattr(local_rt, "cfg", None), "max_seq_len", 2048)),
-                "vocab_size": int(getattr(getattr(local_rt, "cfg", None), "vocab_size", 32000)),
+                "context_length": int(getattr(getattr(local_rt, "cfg", None), "max_seq_len", self._default_context_length)),
+                "vocab_size": int(getattr(getattr(local_rt, "cfg", None), "vocab_size", self._default_vocab_size)),
                 "supported_parameters": list(SUPPORTED_GENERATION_PARAMS),
                 "startup_time_ms": self._startup_time_ms,
                 "active_requests": self._active_requests,
@@ -523,7 +544,7 @@ class BumbleCoreInferenceAdapter:
 
             return BumbleCoreGenerationResponse(
                 text=text,
-                model_id="gnnm-bumblecore-300m",
+                model_id=self._model_id,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 total_tokens=prompt_tokens + completion_tokens,
@@ -632,7 +653,7 @@ class BumbleCoreInferenceAdapter:
 
         return BumbleCoreGenerationResponse(
             text=text,
-            model_id=str(data.get("model") or self._remote_model_id or "gnnm-bumblecore-300m"),
+            model_id=str(data.get("model") or self._remote_model_id or self._model_id),
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             total_tokens=p_tok + c_tok,

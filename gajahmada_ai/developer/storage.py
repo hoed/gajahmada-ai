@@ -43,7 +43,7 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "monthly_request_quota": int(os.environ.get("GAJAHMADA_PLAN_FREE_REQUESTS", "200")),
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_FREE_RPM", "10")),
             "max_api_keys": 2,
-            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
             "payg_enabled": False,
             "payg_input_per_1k_minor": 0,
             "payg_output_per_1k_minor": 0,
@@ -61,7 +61,7 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "monthly_request_quota": int(os.environ.get("GAJAHMADA_PLAN_DEV_REQUESTS", "5000")),
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_DEV_RPM", "30")),
             "max_api_keys": 5,
-            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
             "payg_enabled": True,
             "payg_input_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "15")),
             "payg_output_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "30")),
@@ -79,7 +79,7 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "monthly_request_quota": int(os.environ.get("GAJAHMADA_PLAN_PRO_REQUESTS", "25000")),
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_PRO_RPM", "60")),
             "max_api_keys": 15,
-            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
             "payg_enabled": True,
             "payg_input_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "12")),
             "payg_output_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "24")),
@@ -97,7 +97,7 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "monthly_request_quota": int(os.environ.get("GAJAHMADA_PLAN_BIZ_REQUESTS", "100000")),
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_BIZ_RPM", "120")),
             "max_api_keys": 50,
-            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
             "payg_enabled": True,
             "payg_input_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "10")),
             "payg_output_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "20")),
@@ -115,7 +115,7 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "monthly_request_quota": int(os.environ.get("GAJAHMADA_PLAN_ENT_REQUESTS", "500000")),
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_ENT_RPM", "300")),
             "max_api_keys": 200,
-            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+            "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
             "payg_enabled": True,
             "payg_input_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "8")),
             "payg_output_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "16")),
@@ -257,10 +257,54 @@ class DeveloperStorage:
                     ),
                 )
 
+            existing_model_20m = conn.execute(
+                "SELECT model_id FROM developer_catalog_models WHERE model_id = ?",
+                ("gnnm-bumblecore-20m",),
+            ).fetchone()
+            if not existing_model_20m:
+                conn.execute(
+                    """
+                    INSERT INTO developer_catalog_models (
+                        model_id, display_name, family, canonical_name, hf_repo,
+                        context_length, max_output_tokens, supports_streaming,
+                        input_modalities_json, output_modalities_json, status,
+                        input_price_per_1k_minor, output_price_per_1k_minor, currency,
+                        min_plan_tier, documentation_url, metadata_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "gnnm-bumblecore-20m",
+                        "GNNM BumbleCore 20M (Tiny-01-GK-v1.0)",
+                        "BUMBLECORE",
+                        "GNNM-Tiny-01-GK-v1.0-20M",
+                        os.environ.get("GAJAHMADA_HF_MODEL_REPO_20M", "Hoedhud/GNNM_tiny_01"),
+                        256,
+                        256,
+                        1,
+                        json.dumps(["text"]),
+                        json.dumps(["text"]),
+                        "ACTIVE",
+                        int(os.environ.get("GAJAHMADA_MODEL_BC20M_INPUT_1K", "2")),
+                        int(os.environ.get("GAJAHMADA_MODEL_BC20M_OUTPUT_1K", "5")),
+                        currency,
+                        "FREE",
+                        "/documentation",
+                        json.dumps({
+                            "architecture": "Custom GNNM Decoder-Only Transformer (MHA, SwiGLU, RoPE, RMSNorm)",
+                            "parameters": 984192,
+                            "training_tokens": 20138391,
+                            "tokenizer": "GNNMBPETokenizer (1024 BPE)",
+                            "release_version": "GNNM-Tiny-01-GK-v1.0-20M",
+                        }),
+                        now,
+                        now,
+                    ),
+                )
+
             for plan in _load_default_plans_config():
                 code = str(plan["plan_code"]).strip().upper()
                 exists = conn.execute(
-                    "SELECT plan_code FROM developer_pricing_plans WHERE plan_code = ?",
+                    "SELECT plan_code, allowed_models_json FROM developer_pricing_plans WHERE plan_code = ?",
                     (code,),
                 ).fetchone()
                 if not exists:
@@ -296,6 +340,21 @@ class DeveloperStorage:
                             now,
                         ),
                     )
+                else:
+                    # Only upgrade unmodified prior default allowed_models lists to include gnnm-bumblecore-20m
+                    try:
+                        cur_allowed = json.loads(dict(exists).get("allowed_models_json") or "[]")
+                    except Exception:
+                        cur_allowed = []
+                    if cur_allowed in (
+                        ["gnnm-bumblecore-300m"],
+                        ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m"],
+                    ):
+                        upgraded = list(cur_allowed) + ["gnnm-bumblecore-20m"]
+                        conn.execute(
+                            "UPDATE developer_pricing_plans SET allowed_models_json = ?, updated_at = ? WHERE plan_code = ?",
+                            (json.dumps(upgraded), now, code),
+                        )
 
     def storage_info(self) -> Dict[str, Any]:
         return {
