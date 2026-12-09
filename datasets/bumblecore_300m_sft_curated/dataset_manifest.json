@@ -1,0 +1,57 @@
+{
+  "dataset_id": "bumblecore_300m_sft_curated_v1",
+  "target_model": "GNNM-BumbleCore-300M",
+  "max_seq_len": 2048,
+  "tokenizer_path": "./models/bumblecore-300m-card-sync/tokenizer.json",
+  "total_samples": 2776,
+  "train_samples": 2497,
+  "validation_samples": 279,
+  "truncated_samples": 0,
+  "token_stats": {
+    "min": 44,
+    "median": 160,
+    "p90": 524,
+    "max": 1966
+  },
+  "abstention_samples": 268,
+  "abstention_ratio": 0.0965,
+  "languages": {
+    "en": 2083,
+    "id": 693
+  },
+  "categories": {
+    "sft_bilingual": 1176,
+    "world_facts": 132,
+    "cybersecurity": 81,
+    "tourism": 156,
+    "bitcoin_bips": 300,
+    "abstention": 198,
+    "knowledge_qa": 412,
+    "explanation": 105,
+    "factual_recall": 97,
+    "uncertainty_handling": 12,
+    "grounded_qa": 20,
+    "definition": 6,
+    "summarization": 1,
+    "reasoning": 3,
+    "classification": 1,
+    "comparison": 5,
+    "unanswerable_question": 1,
+    "everyday_general_knowledge": 18,
+    "geography": 1,
+    "science": 36,
+    "indonesian_instructions": 5,
+    "indonesian_knowledge": 10
+  },
+  "benchmark_overlap_count": 0,
+  "files": {
+    "train": {
+      "path": "./datasets/bumblecore_300m_sft_curated/train.jsonl",
+      "sha256": "5cd64aa9ee232a476fc46b46c82c85b22c7f43b67e7aa81a1eb212242d0349d0"
+    },
+    "validation": {
+      "path": "./datasets/bumblecore_300m_sft_curated/validation.jsonl",
+      "sha256": "285bd35a2ae495e34bca8573bc8518a55d0503773b9acd4467e022c65aa49e70"
+    }
+  }
+}

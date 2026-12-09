@@ -44,18 +44,47 @@ def _load_jsonl(path: str) -> List[Dict[str, Any]]:
     return rows
 
 
-def format_sample_for_curriculum(sample: Dict[str, Any], *, model_profile: str, stage: str) -> str:
-    """Apply model-specific curriculum formatting (Tiny-01 compact vs 12M contextual)."""
+def _extract_qa_from_sample(sample: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    """Extract (system_prompt, context, question, answer) supporting both QA and chat `messages` rows."""
+    ctx = str(sample.get("context") or "").strip()
     q = str(sample.get("question") or "").strip()
     a = str(sample.get("answer") or "").strip()
-    ctx = str(sample.get("context") or "").strip()
+    sys_p = str(sample.get("system") or "").strip()
+    msgs = sample.get("messages")
+    if (not q or not a) and isinstance(msgs, list) and msgs:
+        sys_parts: List[str] = []
+        last_usr = ""
+        last_ast = ""
+        for m in msgs:
+            role = str(m.get("role") or "").strip().lower()
+            content = str(m.get("content") or "").strip()
+            if not content:
+                continue
+            if role == "system":
+                sys_parts.append(content)
+            elif role == "user":
+                last_usr = content
+            elif role == "assistant":
+                last_ast = content
+        if not sys_p and sys_parts:
+            sys_p = " ".join(sys_parts)
+        if not q:
+            q = last_usr
+        if not a:
+            a = last_ast
+    return sys_p, ctx, q, a
+
+
+def format_sample_for_curriculum(sample: Dict[str, Any], *, model_profile: str, stage: str) -> str:
+    """Apply model-specific curriculum formatting (Tiny-01 & 12M contextual/QA)."""
+    _, ctx, q, a = _extract_qa_from_sample(sample)
     dom = str(sample.get("domain") or "general")
     if stage == "cpt":
-        if model_profile == "gnnm-01-12m" and ctx:
+        if ctx:
             return f"[{dom}] {ctx}\nPertanyaan: {q}\nJawaban: {a}"
         return f"[{dom}] {q} {a}"
     # SFT stage
-    if model_profile == "gnnm-01-12m" and ctx:
+    if ctx:
         return f"Konteks: {ctx}\nPertanyaan: {q}\nJawaban: {a}"
     return f"Pertanyaan: {q}\nJawaban: {a}"
 
@@ -72,29 +101,40 @@ def _get_default_system_prompt() -> str:
         )
 
 
-def _encode_sft_chat_sample(sample: Dict[str, Any], tokenizer: Any, seq_len: int) -> List[int]:
+def _encode_sft_chat_sample(
+    sample: Dict[str, Any],
+    tokenizer: Any,
+    seq_len: int,
+    *,
+    allow_truncate: bool = False,
+) -> List[int]:
     """Encode an SFT sample EXACTLY like BumbleCoreInferenceRuntime.encode_chat_messages.
 
-    Training sequence:  <bos> <|sys|> system <|user|> question <|assistant|> answer <eos>
+    Training sequence:  <bos> <|sys|> system <|user|> [Konteks + ]question <|assistant|> answer <eos>
     Inference at generation time injects: ... <|assistant|>  (model must continue with the answer, then <eos>).
     Special tokens are injected as explicit IDs (tokenizer.encode() does NOT parse special tokens from text).
+    Drops samples longer than `seq_len` unless `allow_truncate=True` so answers & `<eos>` are never chopped off.
     """
     sp = tokenizer.special_to_id
     s_sys, s_usr, s_ast = sp["<|sys|>"], sp["<|user|>"], sp["<|assistant|>"]
-    q = str(sample.get("question") or "").strip()
-    a = str(sample.get("answer") or "").strip()
+    sys_p, ctx, q, a = _extract_qa_from_sample(sample)
     if not q or not a:
         return []
+    user_text = f"Konteks: {ctx}\nPertanyaan: {q}" if ctx else q
     ids: List[int] = [tokenizer.bos_id, s_sys]
-    ids.extend(tokenizer.encode(_get_default_system_prompt(), add_bos=False, add_eos=False))
+    ids.extend(tokenizer.encode(sys_p or _get_default_system_prompt(), add_bos=False, add_eos=False))
     ids.append(s_usr)
-    ids.extend(tokenizer.encode(q, add_bos=False, add_eos=False))
+    ids.extend(tokenizer.encode(user_text, add_bos=False, add_eos=False))
     ids.append(s_ast)
     ids.extend(tokenizer.encode(a, add_bos=False, add_eos=False))
     ids.append(tokenizer.eos_id)
     if len(ids) < 8:
         return []
-    return ids[:seq_len]
+    if len(ids) > seq_len:
+        if not allow_truncate:
+            return []
+        return ids[: max(1, seq_len - 1)] + [tokenizer.eos_id]
+    return ids
 
 
 def _answer_target_mask(ids: List[int], assistant_id: int) -> List[float]:
@@ -121,8 +161,14 @@ def _encode_corpus_batches(
 ) -> Tuple[List[List[int]], List[List[float]]]:
     seqs: List[List[int]] = []
     masks: List[List[float]] = []
-    assistant_id = tokenizer.special_to_id.get("<|assistant|>", -1)
-    use_chat_template = stage == "sft" and model_profile == "gnnm-01-12m"
+    sp = getattr(tokenizer, "special_to_id", {}) or {}
+    has_chat_tokens = all(k in sp for k in ("<|sys|>", "<|user|>", "<|assistant|>"))
+    assistant_id = sp.get("<|assistant|>", -1)
+    use_chat_template = (
+        stage == "sft"
+        and has_chat_tokens
+        and model_profile in ("gnnm-01-tiny", "gnnm-01-12m")
+    )
     # Anti-dominasi template: batasi sampel yang bertanya dengan template berulang
     # (mis. "Explain key factual information about X (part N).") maksimal 10% dari corpus,
     # deterministik per-sha256 pertanyaan agar reproducible.
@@ -136,14 +182,15 @@ def _encode_corpus_batches(
     template_quota: int = max(1, int(len(samples) * max_template_ratio))
     template_taken = 0
     for s in samples:
-        q = str(s.get("question") or "").strip().lower()
+        _, _, q_raw, _ = _extract_qa_from_sample(s)
+        q = q_raw.strip().lower()
         is_template = any(q.startswith(p) for p in template_prefixes)
         if is_template:
             if template_taken >= template_quota:
                 continue
             template_taken += 1
         if use_chat_template:
-            ids = _encode_sft_chat_sample(s, tokenizer, seq_len)
+            ids = _encode_sft_chat_sample(s, tokenizer, seq_len, allow_truncate=False)
             if ids:
                 seqs.append(ids)
                 masks.append(_answer_target_mask(ids, assistant_id))
@@ -153,6 +200,13 @@ def _encode_corpus_batches(
         if len(ids) >= 4:
             seqs.append(ids[:seq_len])
             masks.append([1.0] * (len(seqs[-1]) - 1))
+    # Fallback only if strict length filter dropped every single sample
+    if use_chat_template and not seqs:
+        for s in samples:
+            ids = _encode_sft_chat_sample(s, tokenizer, seq_len, allow_truncate=True)
+            if ids:
+                seqs.append(ids)
+                masks.append(_answer_target_mask(ids, assistant_id))
     return seqs, masks
 
 

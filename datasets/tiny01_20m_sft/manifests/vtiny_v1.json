@@ -1,0 +1,56 @@
+{
+  "manifest_version": "tiny_v1",
+  "target_model": "GNNM-Tiny-01-GK-v1.0-20M",
+  "max_seq_len": 256,
+  "tokenizer_path": "./models/gnnm-tiny-01-gk-v1.0/tokenizer.json",
+  "total_samples": 1198,
+  "train_samples": 1078,
+  "validation_samples": 120,
+  "truncated_samples": 0,
+  "token_stats": {
+    "min": 78,
+    "median": 200,
+    "max": 256
+  },
+  "abstention_samples": 210,
+  "abstention_ratio": 0.1753,
+  "grounded_context_samples": 657,
+  "languages": {
+    "id": 504,
+    "en": 694
+  },
+  "task_types": {
+    "abstention": 198,
+    "uncertainty_handling": 12,
+    "grounded_qa": 20,
+    "instruction": 5,
+    "casual_conversation": 4,
+    "factual_qa": 6,
+    "explanation": 109,
+    "follow_up": 4,
+    "reasoning": 6,
+    "translation": 2,
+    "creative_writing": 2,
+    "technical_assistance": 2,
+    "knowledge_search": 2,
+    "summarization": 2,
+    "factual_recall": 97,
+    "comparison": 5,
+    "definition": 6,
+    "knowledge_qa": 413,
+    "classification": 1,
+    "unanswerable_question": 1,
+    "technical_qa": 301
+  },
+  "benchmark_overlap_count": 0,
+  "files": {
+    "train": {
+      "path": "./datasets/tiny01_20m_sft/train/train_vtiny_v1.jsonl",
+      "sha256": "f134ff9ddc23071d77108e5e01f47f328580179ea939db5e5468c80a74510a18"
+    },
+    "validation": {
+      "path": "./datasets/tiny01_20m_sft/validation/validation_vtiny_v1.jsonl",
+      "sha256": "d7c8187b1c1e88029732140ebdb65dc00c551dbff03d4f30a6aa69fb8e86721c"
+    }
+  }
+}

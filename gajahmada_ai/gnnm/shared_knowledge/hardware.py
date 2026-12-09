@@ -74,7 +74,7 @@ def recommend_adaptive_hyperparams(model_profile: str, hw: Dict[str, Any]) -> Di
         return {
             "batch_size": 16 if is_cuda and vram >= 8 else 4,
             "grad_accum_steps": 1 if is_cuda and vram >= 8 else 2,
-            "seq_len": 256 if is_cuda else 128,
+            "seq_len": 256,
             "cpt_lr": 8e-4,
             "sft_lr": 3e-4,
             "warmup_ratio": 0.1,
