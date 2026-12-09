@@ -134,8 +134,12 @@ class DeveloperAPIGateway:
         if router is None:
             return None, None, None
 
-        # Prefer dedicated 300m gateway -> general remote gateway -> local native (non-Vercel)
-        preferred_order = ("bumblecore-300m-gateway", "bumblecore-gateway", "gajahmada-native")
+        # Model-aware routing: 12M -> primary node (GAJAHMADA_INFERENCE_URL),
+        # 300M -> dedicated 300M node (GAJAHMADA_INFERENCE_URL_300M).
+        if "12m" in (model_id or ""):
+            preferred_order = ("bumblecore-gateway", "bumblecore-300m-gateway", "gajahmada-native")
+        else:
+            preferred_order = ("bumblecore-300m-gateway", "bumblecore-gateway", "gajahmada-native")
         backends = getattr(router, "backends", {}) or {}
         for bid in preferred_order:
             b = backends.get(bid)
