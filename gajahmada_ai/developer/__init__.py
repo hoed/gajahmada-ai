@@ -53,8 +53,16 @@ class DeveloperPlatformService:
             runtime_ctx_getter=runtime_ctx_getter,
         )
         self.bumblecore_adapter_12m = BumbleCoreInferenceAdapter(
-            remote_url=os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip() or None,
-            remote_api_key=os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip() or None,
+            remote_url=(
+                os.environ.get("GAJAHMADA_INFERENCE_URL_12M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
+                or None
+            ),
+            remote_api_key=(
+                os.environ.get("GAJAHMADA_INFERENCE_KEY_12M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
+                or None
+            ),
             auto_load_local=False,
             runtime_ctx_getter=runtime_ctx_getter,
         )
