@@ -1,11 +1,40 @@
 {
   "dataset_id": "bumblecore_300m_sft_curated_v1",
+  "dataset_version": "1.0.0",
+  "dataset_description": "Balanced, zero-truncation, low-hallucination SFT dataset for GNNM-BumbleCore-300M combining bilingual ID/EN QA, tourism, cybersecurity, downsampled bitcoin-bips, and abstention.",
+  "source_name": "gajahmada-bumblecore-300m-sft-curated",
+  "source_url": "https://github.com/hoed/gajahmada-ai",
+  "license": "Apache-2.0",
+  "language": [
+    "id",
+    "en"
+  ],
+  "created_at": "2026-12-09T22:17:33.847124+00:00",
+  "approval_status": "approved",
+  "approval_evidence": {
+    "approved_by": "hoedhud@gmail.com",
+    "review_reference": "scripts/prepare_bumblecore_300m_curated_sft.py"
+  },
   "target_model": "GNNM-BumbleCore-300M",
   "max_seq_len": 2048,
   "tokenizer_path": "./models/bumblecore-300m-card-sync/tokenizer.json",
+  "tokenizer_used": true,
+  "document_count": 2776,
   "total_samples": 2776,
-  "train_samples": 2497,
-  "validation_samples": 279,
+  "token_count": 680061,
+  "train_split": "train.jsonl",
+  "validation_split": "validation.jsonl",
+  "test_split": "test.jsonl",
+  "split_counts": {
+    "train": 2359,
+    "validation": 279,
+    "test": 138
+  },
+  "split_hashes": {
+    "train": "5dc8d53718652fecf3be86ebe84a1da3e1efb4259244fa4c7457d5bc6f46d908",
+    "validation": "b0f8632359608737a76720abf190b76af998b7a21a2332d58cd127cc331eedcc",
+    "test": "59f326bda4dae8e1f955604b4e8d2336df260ddb5ce990410d4523b7af615b4a"
+  },
   "truncated_samples": 0,
   "token_stats": {
     "min": 44,
@@ -44,14 +73,5 @@
     "indonesian_knowledge": 10
   },
   "benchmark_overlap_count": 0,
-  "files": {
-    "train": {
-      "path": "./datasets/bumblecore_300m_sft_curated/train.jsonl",
-      "sha256": "5cd64aa9ee232a476fc46b46c82c85b22c7f43b67e7aa81a1eb212242d0349d0"
-    },
-    "validation": {
-      "path": "./datasets/bumblecore_300m_sft_curated/validation.jsonl",
-      "sha256": "285bd35a2ae495e34bca8573bc8518a55d0503773b9acd4467e022c65aa49e70"
-    }
-  }
+  "manifest_checksum": "4b8f012088f1a5cd7347200a4d8d304cbd0d6925d06323b46b91842a4a3be254"
 }

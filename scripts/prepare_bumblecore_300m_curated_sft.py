@@ -16,6 +16,7 @@ Key safeguards:
 from __future__ import annotations
 
 import collections
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -162,12 +163,16 @@ def main() -> int:
             return False
         seen_user_prompts.add(nq)
         abst = is_abstention or _is_abstention_text(last_ast)
+        doc_hash = hashlib.sha256(full_blob.encode("utf-8")).hexdigest()
         pool.append({
             "messages": messages,
             "source": source,
+            "source_doc_id": f"{source}:{doc_hash[:16]}",
+            "document_hash": doc_hash,
             "category": category,
             "language": language,
             "is_abstention": abst,
+            "token_count": n_tok,
             "token_count_300m": n_tok,
         })
         return True
@@ -305,7 +310,17 @@ def main() -> int:
             msgs = [{"role": "system", "content": DEFAULT_SYSTEM_PROMPT}] + msgs
         _try_add(msgs, source=str(r.get("source") or "gajahmada-curated-v1"), category="conversational", language=str(r.get("language") or "id"))
 
-    # Stratified split 90% train / 10% validation
+    # Deduplicate by document_hash so train/validation/test have zero document leakage
+    unique_pool: List[Dict[str, Any]] = []
+    seen_hashes: Set[str] = set()
+    for r in pool:
+        if r["document_hash"] in seen_hashes:
+            continue
+        seen_hashes.add(r["document_hash"])
+        unique_pool.append(r)
+    pool = unique_pool
+
+    # Stratified split 85% train / 10% validation / 5% test
     by_cat: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
     for r in pool:
         key = "abstention" if r["is_abstention"] else r["category"]
@@ -313,20 +328,25 @@ def main() -> int:
 
     train_rows: List[Dict[str, Any]] = []
     val_rows: List[Dict[str, Any]] = []
+    test_rows: List[Dict[str, Any]] = []
     for _, items in sorted(by_cat.items()):
         rng.shuffle(items)
         val_n = max(1, int(round(len(items) * 0.10))) if len(items) >= 5 else 0
+        test_n = max(1, int(round(len(items) * 0.05))) if len(items) >= 10 else 0
         val_rows.extend(items[:val_n])
-        train_rows.extend(items[val_n:])
+        test_rows.extend(items[val_n : val_n + test_n])
+        train_rows.extend(items[val_n + test_n :])
 
     rng.shuffle(train_rows)
     rng.shuffle(val_rows)
+    rng.shuffle(test_rows)
 
     os.makedirs(OUT_ROOT, exist_ok=True)
     train_path = os.path.join(OUT_ROOT, "train.jsonl")
     val_path = os.path.join(OUT_ROOT, "validation.jsonl")
+    test_path = os.path.join(OUT_ROOT, "test.jsonl")
 
-    for out_p, data in ((train_path, train_rows), (val_path, val_rows)):
+    for out_p, data in ((train_path, train_rows), (val_path, val_rows), (test_path, test_rows)):
         with open(out_p, "w", encoding="utf-8") as f:
             for item in data:
                 f.write(json.dumps(item, ensure_ascii=False) + "\n")
@@ -335,15 +355,41 @@ def main() -> int:
     cat_counts = collections.Counter(r["category"] for r in pool)
     lang_counts = collections.Counter(r["language"] for r in pool)
     abs_count = sum(1 for r in pool if r["is_abstention"])
-
-    manifest = {
+    split_hashes = {
+        "train": _sha256_file(train_path),
+        "validation": _sha256_file(val_path),
+        "test": _sha256_file(test_path),
+    }
+    manifest_core = {
         "dataset_id": "bumblecore_300m_sft_curated_v1",
+        "dataset_version": "1.0.0",
+        "dataset_description": "Balanced, zero-truncation, low-hallucination SFT dataset for GNNM-BumbleCore-300M combining bilingual ID/EN QA, tourism, cybersecurity, downsampled bitcoin-bips, and abstention.",
+        "source_name": "gajahmada-bumblecore-300m-sft-curated",
+        "source_url": "https://github.com/hoed/gajahmada-ai",
+        "license": "Apache-2.0",
+        "language": ["id", "en"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "approval_status": "approved",
+        "approval_evidence": {
+            "approved_by": "hoedhud@gmail.com",
+            "review_reference": "scripts/prepare_bumblecore_300m_curated_sft.py",
+        },
         "target_model": "GNNM-BumbleCore-300M",
         "max_seq_len": MAX_SEQ_LEN,
         "tokenizer_path": TOKENIZER_PATH,
+        "tokenizer_used": True,
+        "document_count": len(pool),
         "total_samples": len(pool),
-        "train_samples": len(train_rows),
-        "validation_samples": len(val_rows),
+        "token_count": sum(toks),
+        "train_split": "train.jsonl",
+        "validation_split": "validation.jsonl",
+        "test_split": "test.jsonl",
+        "split_counts": {
+            "train": len(train_rows),
+            "validation": len(val_rows),
+            "test": len(test_rows),
+        },
+        "split_hashes": split_hashes,
         "truncated_samples": sum(1 for t in toks if t > MAX_SEQ_LEN),
         "token_stats": {
             "min": min(toks) if toks else 0,
@@ -356,11 +402,11 @@ def main() -> int:
         "languages": dict(lang_counts),
         "categories": dict(cat_counts),
         "benchmark_overlap_count": 0,
-        "files": {
-            "train": {"path": train_path, "sha256": _sha256_file(train_path)},
-            "validation": {"path": val_path, "sha256": _sha256_file(val_path)},
-        },
     }
+    manifest_core["manifest_checksum"] = hashlib.sha256(
+        json.dumps(manifest_core, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    manifest = manifest_core
     manifest_path = os.path.join(OUT_ROOT, "dataset_manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)

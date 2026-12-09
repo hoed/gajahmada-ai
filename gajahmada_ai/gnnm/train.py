@@ -136,6 +136,8 @@ def execute_training_run(
     save_every: Optional[int] = None,
     init_from: Optional[str] = None,
     registry_db_path: Optional[str] = None,
+    hf_repo: Optional[str] = None,
+    hf_upload_every: int = 0,
 ) -> Dict[str, Any]:
     raw_cfg = load_yaml_config(config_path)
     cfg = build_config_from_yaml(raw_cfg, smoke=smoke)
@@ -483,6 +485,41 @@ def execute_training_run(
         atomic_write_json(os.path.join(out_dir, "run_metadata.json"), meta)
         return meta
 
+    def _upload_checkpoint_to_hf(step_label: Any) -> Optional[str]:
+        if not hf_repo or smoke:
+            return None
+        try:
+            from huggingface_hub import HfApi, get_token
+
+            token = os.environ.get("HF_TOKEN", "").strip() or get_token()
+            if not token:
+                print("[BumbleCore][HF-UPLOAD] Dilewati: HF_TOKEN / login hf belum tersedia.", flush=True)
+                return None
+            api = HfApi(token=token)
+            api.create_repo(repo_id=hf_repo, repo_type="model", exist_ok=True)
+            allow = [
+                "config.json",
+                "tokenizer.json",
+                "model.pt",
+                "model.safetensors",
+                "trainer_state.pt",
+                "run_metadata.json",
+                "dataset_manifest.json",
+            ]
+            res_up = api.upload_folder(
+                folder_path=out_dir,
+                repo_id=hf_repo,
+                repo_type="model",
+                allow_patterns=allow,
+                commit_message=f"SFT checkpoint step {step_label}",
+            )
+            url = str(getattr(res_up, "commit_url", "") or f"https://huggingface.co/{hf_repo}")
+            print(f"[BumbleCore][HF-UPLOAD] Step {step_label} -> {url}", flush=True)
+            return url
+        except Exception as exc:
+            print(f"[BumbleCore][HF-UPLOAD] Peringatan gagal upload step {step_label}: {exc}", flush=True)
+            return None
+
     def _periodic_on_step(entry: Dict[str, Any]) -> None:
         if ckpt_every <= 0:
             return
@@ -497,6 +534,8 @@ def execute_training_run(
             }
             _flush_checkpoint_and_metadata(snap, quick_val=True)
             print(f"[BumbleCore] Auto-saved verified checkpoint @ step {g_step} -> {out_dir}", flush=True)
+            if hf_repo and hf_upload_every > 0 and (g_step % hf_upload_every == 0):
+                _upload_checkpoint_to_hf(g_step)
 
     if stage == "sft":
         train_metrics = trainer.train_sft(
@@ -525,6 +564,10 @@ def execute_training_run(
         )
 
     final_meta = _flush_checkpoint_and_metadata(train_metrics, quick_val=False)
+    if hf_repo and not smoke:
+        hf_url = _upload_checkpoint_to_hf(final_meta.get("global_step", "final"))
+        if hf_url:
+            final_meta["hf_upload_url"] = hf_url
     if not smoke and registry_db_path and manifest.get("dataset_id"):
         from gajahmada_ai.gnnm.data.huggingface.dataset_registry import HuggingFaceDatasetRegistry
 
@@ -551,6 +594,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--save-every", type=int, default=None, help="Periodic checkpoint interval in steps (default: 10 for full runs)")
     parser.add_argument("--init-from", default=None, help="Pretrained checkpoint directory to initialize SFT weights & tokenizer from")
     parser.add_argument("--registry-db", default=None, help="Optional HuggingFaceDatasetRegistry SQLite path for READY_FOR_TRAINING enforcement & token consumption tracking")
+    parser.add_argument("--hf-repo", default=None, help="Optional Hugging Face model repo ID for periodic & final auto-upload (e.g. Hoedhud/GNNM_bumblecore_300m)")
+    parser.add_argument("--hf-upload-every", type=int, default=0, help="Auto-upload checkpoint to --hf-repo every N steps (requires --save-every aligned)")
     args = parser.parse_args(argv)
 
     result = execute_training_run(
@@ -568,6 +613,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         save_every=args.save_every,
         init_from=args.init_from,
         registry_db_path=args.registry_db,
+        hf_repo=args.hf_repo,
+        hf_upload_every=args.hf_upload_every,
     )
     print(json.dumps(result, indent=2, default=str))
     if result.get("status") in ("PREFLIGHT_BLOCKED", "DATASET_GOVERNANCE_FAILED"):
