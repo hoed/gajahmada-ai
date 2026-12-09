@@ -80,6 +80,7 @@ class DeveloperPlatformService:
             metering=self.metering,
             runtime_ctx_getter=runtime_ctx_getter,
             bumblecore_adapter=self.bumblecore_adapter,
+            bumblecore_adapter_12m=self.bumblecore_adapter_12m,
         )
 
     def get_user_overview(self, user_id: str) -> Dict[str, Any]:
