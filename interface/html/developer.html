@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="/ui/brain.css?v=2.0" />
   <style>
     .dev-shell { display:flex; flex-direction:column; min-height:100vh; }
+    /* brain.css sets html,body{overflow:hidden} for the canvas app — the developer
+       portal is a document-flow page and MUST scroll vertically. */
+    html, body { overflow-y: auto !important; height: auto !important; }
+    .dev-main { overflow: visible; }
     .dev-nav { display:flex; flex-wrap:wrap; gap:6px; padding:8px 18px; background:rgba(8,13,24,0.92); border-bottom:1px solid var(--border-subtle); }
     .dev-tab { background:transparent; border:1px solid transparent; color:var(--txt-dim); font-family:var(--font-mono); font-size:11px; padding:6px 12px; border-radius:6px; cursor:pointer; }
     .dev-tab:hover, .dev-tab.active { color:var(--cyan); border-color:var(--border-active); background:rgba(0,229,255,0.08); }
