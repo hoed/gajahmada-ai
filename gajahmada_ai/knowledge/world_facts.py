@@ -214,6 +214,19 @@ _TECH = [
 ]
 
 
+# Unsur kimia umum (lambang, nama Indonesia, nomor atom) — fakta stabil kurasi.
+_ELEMENTS = [
+    ("H", "Hidrogen", 1), ("He", "Helium", 2), ("Li", "Litium", 3), ("Be", "Berilium", 4),
+    ("B", "Boron", 5), ("C", "Karbon", 6), ("N", "Nitrogen", 7), ("O", "Oksigen", 8),
+    ("F", "Fluor", 9), ("Ne", "Neon", 10), ("Na", "Natrium", 11), ("Mg", "Magnesium", 12),
+    ("Al", "Aluminium", 13), ("Si", "Silikon", 14), ("P", "Fosforus", 15), ("S", "Sulfur", 16),
+    ("Cl", "Klorin", 17), ("Ar", "Argon", 18), ("K", "Kalium", 19), ("Ca", "Kalsium", 20),
+    ("Fe", "Besi", 26), ("Cu", "Tembaga", 29), ("Zn", "Seng", 30), ("Ag", "Perak", 47),
+    ("Sn", "Timah", 50), ("I", "Iod", 53), ("Au", "Emas", 79), ("Hg", "Raksa", 80),
+    ("Pb", "Timbal", 82), ("U", "Uranium", 92),
+]
+
+
 def get_world_knowledge_corpus() -> List[str]:
     """Return curated world & space facts as self-contained sentences."""
     docs: List[str] = []
@@ -221,6 +234,9 @@ def get_world_knowledge_corpus() -> List[str]:
         docs.append(f"Ibu kota {country} adalah {capital}.")
     for country, cur in _CURRENCIES:
         docs.append(f"Mata uang {country} adalah {cur}.")
+    for symbol, name, number in _ELEMENTS:
+        docs.append(f"Unsur kimia dengan lambang {symbol} adalah {name} (nomor atom {number}).")
+        docs.append(f"Nomor atom unsur kimia {name} ({symbol}) pada tabel periodik adalah {number}.")
     for block in (_INDONESIA, _WORLD_GEOGRAPHY, _SCIENCE, _HUMAN_BODY, _SPACE, _HISTORY, _TECH):
         docs.extend(block)
     seen = set()

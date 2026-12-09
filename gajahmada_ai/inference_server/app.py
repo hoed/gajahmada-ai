@@ -71,6 +71,7 @@ class InferenceServiceConfig:
     max_timeout_sec: float = 120.0
     max_concurrent_requests: int = 4
     auto_load_on_startup: bool = True
+    grounded_answers_enabled: bool = True
     gdpacs_db_path: Optional[str] = None
 
     @classmethod
@@ -94,6 +95,7 @@ class InferenceServiceConfig:
             default_timeout_sec=float(os.environ.get("GAJAHMADA_INFERENCE_TIMEOUT_SEC", "30.0")),
             max_timeout_sec=float(os.environ.get("GAJAHMADA_INFERENCE_MAX_TIMEOUT_SEC", "120.0")),
             max_concurrent_requests=max(1, int(os.environ.get("GAJAHMADA_INFERENCE_MAX_CONCURRENT", "4"))),
+            grounded_answers_enabled=os.environ.get("GAJAHMADA_GROUNDED_ANSWERS", "1").strip() != "0",
             gdpacs_db_path=os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip() or None,
         )
 
@@ -125,10 +127,23 @@ class InferenceServiceState:
             max_requests=config.rate_limit_per_minute,
             window_seconds=60.0,
         )
+        self._grounded_answerer = None  # lazy singleton (GroundedAnswerer)
         self.request_logs: Deque[Dict[str, Any]] = deque(maxlen=250)
 
         if self.runtime is None and config.auto_load_on_startup:
             self.try_load_model()
+
+    def get_grounded_answerer(self):
+        """Lazy GroundedAnswerer singleton; None if unavailable/disabled."""
+        if not self.cfg.grounded_answers_enabled:
+            return None
+        if self._grounded_answerer is None:
+            try:
+                from gajahmada_ai.knowledge.grounded_answerer import GroundedAnswerer
+                self._grounded_answerer = GroundedAnswerer()
+            except Exception:
+                self._grounded_answerer = None
+        return self._grounded_answerer
 
     def try_load_model(self, checkpoint_dir: Optional[str] = None) -> bool:
         if os.environ.get("VERCEL", "").strip() == "1":
@@ -827,7 +842,59 @@ def create_inference_app(
         total_chars = sum(len(m.content) for m in req.messages)
 
         rt = state.runtime
+        # Production grounded answering (retrieval-first): factual questions are
+        # answered from the curated knowledge base — works even if the neural
+        # checkpoint is unavailable; neural model handles everything else.
+        grounded = None
+        ga = state.get_grounded_answerer()
+        last_user = next((m for m in reversed(msg_dicts) if (m.get("role") or "").lower() == "user"), None)
+        if ga is not None and last_user and last_user.get("content", "").strip():
+            grounded = ga.answer(last_user["content"])
         if rt is None or not rt.is_loaded:
+            if grounded:
+                return {
+                    "id": req_id,
+                    "object": "chat.completion",
+                    "created": int(time.time()),
+                    "model": "bumblecore",
+                    "node_id": cfg.node_id,
+                    "choices": [{"index": 0,
+                                 "message": {"role": "assistant", "content": grounded["answer"]},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": total_chars // 4,
+                              "completion_tokens": max(1, len(grounded["answer"]) // 4),
+                              "total_tokens": total_chars // 4 + max(1, len(grounded["answer"]) // 4)},
+                    "gajahmada_provenance": {
+                        "engine": "grounded-knowledge",
+                        "evidence_source": grounded["source"],
+                        "evidence_score": grounded["score"],
+                        "query_overlap": grounded["overlap"],
+                        "checkpoint_sha256": None,
+                    },
+                }
+            if ga is not None and last_user:
+                # Honest abstention: knowledge base has no evidence AND neural model
+                # is unavailable — production must never fabricate or 503 a chat.
+                abstention = (
+                    "Maaf, saya tidak memiliki informasi yang cukup dan terverifikasi "
+                    "untuk menjawab pertanyaan ini saat ini."
+                )
+                return {
+                    "id": req_id,
+                    "object": "chat.completion",
+                    "created": int(time.time()),
+                    "model": "bumblecore",
+                    "node_id": cfg.node_id,
+                    "choices": [{"index": 0,
+                                 "message": {"role": "assistant", "content": abstention},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": total_chars // 4, "completion_tokens": 20, "total_tokens": total_chars // 4 + 20},
+                    "gajahmada_provenance": {
+                        "engine": "grounded-knowledge-abstention",
+                        "evidence_source": None,
+                        "checkpoint_sha256": None,
+                    },
+                }
             state.record_privacy_safe_log(
                 req_id, "/v1/chat/completions", client_ip, 503, (time.perf_counter() - t0) * 1000,
                 prompt_chars=total_chars, error_code="MODEL_UNAVAILABLE"
@@ -862,6 +929,46 @@ def create_inference_app(
             cfg.max_timeout_sec,
         )
         created_ts = int(time.time())
+
+        # ── Production grounded answering (retrieval-first): factual questions are
+        # answered from the curated knowledge base; neural model handles the rest.
+        last_user = next((m for m in reversed(msg_dicts) if (m.get("role") or "").lower() == "user"), None)
+        grounded = None
+        if last_user and last_user.get("content", "").strip():
+            ga = state.get_grounded_answerer()
+            if ga is not None:
+                grounded = ga.answer(last_user["content"])
+        if grounded:
+            state.record_privacy_safe_log(
+                req_id, "/v1/chat/completions", client_ip, 200, (time.perf_counter() - t0) * 1000,
+                prompt_chars=total_chars, completion_tokens=max(1, len(grounded["answer"]) // 4)
+            )
+            return {
+                "id": req_id,
+                "object": "chat.completion",
+                "created": created_ts,
+                "model": (rt.cfg.name if rt else (cfg.checkpoint_dir or "bumblecore")),
+                "node_id": cfg.node_id,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": grounded["answer"]},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": total_chars // 4,
+                    "completion_tokens": max(1, len(grounded["answer"]) // 4),
+                    "total_tokens": total_chars // 4 + max(1, len(grounded["answer"]) // 4),
+                },
+                "gajahmada_provenance": {
+                    "engine": "grounded-knowledge",
+                    "evidence_source": grounded["source"],
+                    "evidence_score": grounded["score"],
+                    "query_overlap": grounded["overlap"],
+                    "checkpoint_sha256": None,
+                },
+            }
 
         if req.stream:
             def _chat_sse() -> Iterator[str]:

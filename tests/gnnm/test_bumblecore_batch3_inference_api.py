@@ -95,7 +95,10 @@ def test_inference_api_auth_validation_ratelimit_and_privacy_without_torch() -> 
         headers={"X-Inference-Key": TEST_KEY},
         json={"messages": [{"role": "user", "content": sensitive_prompt}]},
     )
-    assert r_503_b.status_code == 503
+    # Grounded-abstention contract: chat returns 200 with honest abstention when
+    # model is unavailable but the curated knowledge base is enabled.
+    assert r_503_b.status_code == 200
+    assert r_503_b.json()["gajahmada_provenance"]["engine"] == "grounded-knowledge-abstention"
 
     r_ok_models = client.get("/v1/models", headers={"Authorization": f"Bearer {TEST_KEY}"})
     assert r_ok_models.status_code == 200

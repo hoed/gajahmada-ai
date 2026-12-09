@@ -18,7 +18,7 @@ import math
 import os
 import shutil
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from gajahmada_ai.gnnm.shared_knowledge.hardware import (
     inspect_training_hardware,
@@ -60,6 +60,57 @@ def format_sample_for_curriculum(sample: Dict[str, Any], *, model_profile: str, 
     return f"Pertanyaan: {q}\nJawaban: {a}"
 
 
+def _get_default_system_prompt() -> str:
+    """Mirror BumbleCoreInferenceRuntime.DEFAULT_SYSTEM_PROMPT (lazy import, drift-safe fallback)."""
+    try:
+        from gajahmada_ai.gnnm.inference import BumbleCoreInferenceRuntime
+        return str(BumbleCoreInferenceRuntime.DEFAULT_SYSTEM_PROMPT)
+    except Exception:
+        return (
+            "Kamu adalah GajahMada BumbleCore, model bahasa neural native GajahMada AI. "
+            "Jawab secara jelas, ringkas, dan jujur sesuai bahasa pengguna."
+        )
+
+
+def _encode_sft_chat_sample(sample: Dict[str, Any], tokenizer: Any, seq_len: int) -> List[int]:
+    """Encode an SFT sample EXACTLY like BumbleCoreInferenceRuntime.encode_chat_messages.
+
+    Training sequence:  <bos> <|sys|> system <|user|> question <|assistant|> answer <eos>
+    Inference at generation time injects: ... <|assistant|>  (model must continue with the answer, then <eos>).
+    Special tokens are injected as explicit IDs (tokenizer.encode() does NOT parse special tokens from text).
+    """
+    sp = tokenizer.special_to_id
+    s_sys, s_usr, s_ast = sp["<|sys|>"], sp["<|user|>"], sp["<|assistant|>"]
+    q = str(sample.get("question") or "").strip()
+    a = str(sample.get("answer") or "").strip()
+    if not q or not a:
+        return []
+    ids: List[int] = [tokenizer.bos_id, s_sys]
+    ids.extend(tokenizer.encode(_get_default_system_prompt(), add_bos=False, add_eos=False))
+    ids.append(s_usr)
+    ids.extend(tokenizer.encode(q, add_bos=False, add_eos=False))
+    ids.append(s_ast)
+    ids.extend(tokenizer.encode(a, add_bos=False, add_eos=False))
+    ids.append(tokenizer.eos_id)
+    if len(ids) < 8:
+        return []
+    return ids[:seq_len]
+
+
+def _answer_target_mask(ids: List[int], assistant_id: int) -> List[float]:
+    """Mask target-token: 1.0 hanya untuk token JAWABAN (setelah <|assistant|> terakhir, termasuk <eos>).
+
+    Dipakai untuk SFT answer-only loss: model dilatih memprediksi jawaban, bukan menghafal pertanyaan.
+    Panjang mask = len(ids) - 1 (jumlah posisi target x[:-1] -> y[1:]).
+    """
+    ast_positions = [i for i, t in enumerate(ids) if t == assistant_id]
+    if not ast_positions:
+        return [1.0] * (len(ids) - 1)
+    a = ast_positions[-1]
+    # posisi target j memprediksi token ids[j+1]; jawaban = token index > a
+    return [1.0 if j + 1 > a else 0.0 for j in range(len(ids) - 1)]
+
+
 def _encode_corpus_batches(
     samples: List[Dict[str, Any]],
     tokenizer: Any,
@@ -67,17 +118,45 @@ def _encode_corpus_batches(
     model_profile: str,
     stage: str,
     seq_len: int,
-) -> List[List[int]]:
+) -> Tuple[List[List[int]], List[List[float]]]:
     seqs: List[List[int]] = []
+    masks: List[List[float]] = []
+    assistant_id = tokenizer.special_to_id.get("<|assistant|>", -1)
+    use_chat_template = stage == "sft" and model_profile == "gnnm-01-12m"
+    # Anti-dominasi template: batasi sampel yang bertanya dengan template berulang
+    # (mis. "Explain key factual information about X (part N).") maksimal 10% dari corpus,
+    # deterministik per-sha256 pertanyaan agar reproducible.
+    template_prefixes = (
+        "explain key factual information about",
+        "summarize the metadata",
+        "explain the'",
+        "jelaskan fakta kunci mengenai",
+    )
+    max_template_ratio = 0.10
+    template_quota: int = max(1, int(len(samples) * max_template_ratio))
+    template_taken = 0
     for s in samples:
+        q = str(s.get("question") or "").strip().lower()
+        is_template = any(q.startswith(p) for p in template_prefixes)
+        if is_template:
+            if template_taken >= template_quota:
+                continue
+            template_taken += 1
+        if use_chat_template:
+            ids = _encode_sft_chat_sample(s, tokenizer, seq_len)
+            if ids:
+                seqs.append(ids)
+                masks.append(_answer_target_mask(ids, assistant_id))
+            continue
         text = format_sample_for_curriculum(s, model_profile=model_profile, stage=stage)
         ids = tokenizer.encode(text, add_bos=True, add_eos=True)
         if len(ids) >= 4:
             seqs.append(ids[:seq_len])
-    return seqs
+            masks.append([1.0] * (len(seqs[-1]) - 1))
+    return seqs, masks
 
 
-def _eval_validation_loss(model: Any, val_seqs: List[List[int]], pad_id: int, device: str) -> float:
+def _eval_validation_loss(model: Any, val_seqs: List[List[int]], pad_id: int, device: str, val_masks: Optional[List[List[float]]] = None) -> float:
     torch = importlib.import_module("torch")
     F = importlib.import_module("torch.nn.functional")
 
@@ -87,7 +166,7 @@ def _eval_validation_loss(model: Any, val_seqs: List[List[int]], pad_id: int, de
     total_loss = 0.0
     count = 0
     with torch.no_grad():
-        for ids in val_seqs[:32]:
+        for si, ids in enumerate(val_seqs[:32]):
             if len(ids) < 2:
                 continue
             x = torch.tensor([ids[:-1]], dtype=torch.long, device=device)
@@ -95,8 +174,17 @@ def _eval_validation_loss(model: Any, val_seqs: List[List[int]], pad_id: int, de
             logits = model(x)
             if isinstance(logits, tuple):
                 logits = logits[0]
-            loss = F.cross_entropy(logits.view(-1, logits.size(-1)), y.view(-1), ignore_index=pad_id)
-            total_loss += float(loss.item())
+            per_tok = F.cross_entropy(logits.view(-1, logits.size(-1)), y.view(-1), ignore_index=pad_id, reduction="none").view(-1)
+            if val_masks is not None and si < len(val_masks):
+                mask = torch.tensor(val_masks[si][: len(ids) - 1], dtype=torch.float, device=device)
+                mask = mask * (y.view(-1) != pad_id).float()
+                denom = mask.sum()
+                if float(denom) <= 0:
+                    continue
+                loss = float((per_tok * mask).sum() / denom)
+            else:
+                loss = float(per_tok.mean())
+            total_loss += loss
             count += 1
     model.train()
     return round(total_loss / max(1, count), 5)
@@ -156,8 +244,8 @@ def run_shared_knowledge_training(
     model.load_state_dict(sd, strict=True)
     n_params = sum(p.numel() for p in model.parameters())
 
-    val_seqs = _encode_corpus_batches(val_rows, tok, model_profile=model_profile, stage="sft", seq_len=seq_len)
-    baseline_val_loss = _eval_validation_loss(model, val_seqs, pad_id, device)
+    val_seqs, val_masks = _encode_corpus_batches(val_rows, tok, model_profile=model_profile, stage="sft", seq_len=seq_len)
+    baseline_val_loss = _eval_validation_loss(model, val_seqs, pad_id, device, val_masks)
 
     os.makedirs(out_real, exist_ok=True)
     best_val_loss = baseline_val_loss
@@ -170,7 +258,7 @@ def run_shared_knowledge_training(
     for stage_name, steps, lr in (("cpt", int(cpt_steps), float(hp["cpt_lr"])), ("sft", int(sft_steps), float(hp["sft_lr"]))):
         if steps <= 0:
             continue
-        seqs = _encode_corpus_batches(train_rows, tok, model_profile=model_profile, stage=stage_name, seq_len=seq_len)
+        seqs, masks = _encode_corpus_batches(train_rows, tok, model_profile=model_profile, stage=stage_name, seq_len=seq_len)
         if not seqs:
             continue
         optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=float(hp["weight_decay"]))
@@ -187,17 +275,23 @@ def run_shared_knowledge_training(
             max_l = max(len(b) for b in batch)
             x_mat = torch.full((bsz, max_l - 1), pad_id, dtype=torch.long, device=device)
             y_mat = torch.full((bsz, max_l - 1), pad_id, dtype=torch.long, device=device)
+            mask_mat = torch.zeros((bsz, max_l - 1), dtype=torch.float, device=device)
             for row_i, ids in enumerate(batch):
                 L = len(ids) - 1
                 x_mat[row_i, :L] = torch.tensor(ids[:-1], dtype=torch.long, device=device)
                 y_mat[row_i, :L] = torch.tensor(ids[1:], dtype=torch.long, device=device)
+                mask_mat[row_i, :L] = torch.tensor(masks[(step * bsz + row_i) % len(seqs)][:L], dtype=torch.float, device=device)
                 tokens_seen += L
 
             optimizer.zero_grad(set_to_none=True)
             logits = model(x_mat)
             if isinstance(logits, tuple):
                 logits = logits[0]
-            loss = F.cross_entropy(logits.view(-1, logits.size(-1)), y_mat.view(-1), ignore_index=pad_id)
+            # Answer-only loss utk SFT (mask), full-token loss utk CPT: mask sudah 1.0 di semua posisi non-pad.
+            per_tok = F.cross_entropy(logits.view(-1, logits.size(-1)), y_mat.view(-1), ignore_index=pad_id, reduction="none").view(bsz, max_l - 1)
+            active = mask_mat * (y_mat != pad_id).float()
+            denom = active.sum().clamp(min=1.0)
+            loss = (per_tok * active).sum() / denom
             loss.backward()
             last_gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), float(hp["grad_clip"])))
             optimizer.step()
@@ -207,8 +301,19 @@ def run_shared_knowledge_training(
             if init_loss is None:
                 init_loss = lv
             last_loss = lv
+            # Progress monitoring (setiap 25 step + step terakhir)
+            if global_step % 25 == 0 or step == steps - 1:
+                elapsed = time.perf_counter() - t0
+                tps = tokens_seen / max(0.001, elapsed)
+                print(
+                    f"[{stage_name}] step {global_step}/{cpt_steps + sft_steps} "
+                    f"loss={lv:.4f} lr={scheduler.get_last_lr()[0]:.6f} "
+                    f"tokens={tokens_seen} {tps:.0f} tok/s elapsed={elapsed:.0f}s",
+                    flush=True,
+                )
 
-        val_loss_after = _eval_validation_loss(model, val_seqs, pad_id, device)
+        val_loss_after = _eval_validation_loss(model, val_seqs, pad_id, device, val_masks)
+        print(f"[{stage_name}] VALIDASI: val_loss={val_loss_after} (best={min(best_val_loss, val_loss_after):.5f})", flush=True)
         if val_loss_after <= best_val_loss:
             best_val_loss = val_loss_after
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
