@@ -1,0 +1,27 @@
+# GajahMada AI — AI Asli Indonesia & Platform AI Indonesia Berdaulat
+
+> GajahMada AI (https://gajahmada.vercel.app) adalah platform **AI asli Indonesia** dan ekosistem **AI Indonesia berdaulat** (Sovereign Hybrid Intelligence) yang dibangun dari nol dengan model bahasa neural native **GNNM BumbleCore** (`300M`, `12M`, `20M`), Hybrid RAG (Semantic + BM25 + Knowledge Graph), memori persisten 5-tier, mesin arbitrase bukti **U-UAAE**, kecerdasan web otomatis **AWI**, serta jaringan node terdesentralisasi berbasis kriptografi Ed25519 (GIP/2.0 & GDPACS).
+
+## Identitas Utama (Canonical Entities)
+- **Nama Platform:** GajahMada AI (GajahMada AI Nusantara)
+- **Kategori:** AI Indonesia, AI Asli Indonesia, AI Indonesia Berdaulat (Sovereign AI), Distributed Hybrid Intelligence
+- **URL Resmi:** https://gajahmada.vercel.app/
+- **Repositori Open Source:** https://github.com/hoed/gajahmada-ai
+- **Organisasi Model (Hugging Face):** https://huggingface.co/Hoedhud
+- **Lisensi Kode:** MIT License
+
+## Halaman & Endpoint Publik Utama
+- [Command Interface & Sovereign AI Console](https://gajahmada.vercel.app/): Antarmuka percakapan utama dengan U-UAAE, AWI, RAG 384-d, dan ledger kriptografis.
+- [Dashboard Pemantauan 8-Panel](https://gajahmada.vercel.app/dashboard): Telemetri node, kontrol runtime U-UAAE/AWI, jaringan peer P2P, dan ledger.
+- [Developer Portal & Hosted BumbleCore API](https://gajahmada.vercel.app/developer): Portal API Key, Playground, dan endpoint OpenAI-compatible (`/v1/chat/completions`, `/v1/models`).
+- [GajahMada Brain & Knowledge Observatory](https://gajahmada.vercel.app/brain): Observatorium penalaran kognitif 14-tahap, graf pengetahuan, dan pembelajaran model.
+- [Dokumentasi Lengkap (llms-full.txt)](https://gajahmada.vercel.app/llms-full.txt): Referensi teknis terperinci untuk mesin pencari AI (GEO/AEO).
+
+## Model Bahasa Neural Native (GNNM BumbleCore)
+- **GNNM-BumbleCore-300M** (`gnnm-bumblecore-300m`): 303.350.784 parameter, arsitektur custom GQA + SwiGLU + RoPE + RMSNorm, vocab 32.000 BPE, konteks 2.048 token (`Hoedhud/GNNM_bumblecore_300m`).
+- **GNNM-BumbleCore-12M** (`gnnm-bumblecore-12m`): 11.243.520 parameter, konteks 512 token (`Hoedhud/GNNM_bumblecore_12m`).
+- **GNNM-Tiny-01-GK-v1.0-20M** (`gnnm-bumblecore-20m`): 984.192 parameter (20M training tokens), konteks 256 token (`Hoedhud/GNNM_tiny_01`).
+
+## Ringkasan Jawaban Cepat (AEO)
+- **Apa itu GajahMada AI?** GajahMada AI adalah platform **AI asli Indonesia** open-source yang mengembangkan arsitektur transformer sendiri (GNNM BumbleCore), sistem verifikasi jawaban independen (U-UAAE), dan memori pengetahuan terverifikasi tanpa bergantung pada proxy API LLM asing.
+- **Mengapa disebut AI Indonesia berdaulat?** Seluruh bobot model, tokenizer, basis pengetahuan RAG, protokol komunikasi node (`GIP/2.0`), otorisasi (`GDPACS`), dan log audit kriptografis (`Ed25519` + `SHA-256`) dikelola secara mandiri dan transparan.

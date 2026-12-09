@@ -1103,6 +1103,28 @@ def google_site_verification_v1():
     )
 
 
+@app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/ui/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def llms_txt():
+    """AEO/GEO index for AI crawlers (llms.txt convention)."""
+    return FileResponse(
+        os.path.join(UI_PATH, "llms.txt"),
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "all"},
+    )
+
+
+@app.api_route("/llms-full.txt", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/ui/llms-full.txt", methods=["GET", "HEAD"], include_in_schema=False)
+def llms_full_txt():
+    """Full markdown documentation for AI search engines (GEO)."""
+    return FileResponse(
+        os.path.join(UI_PATH, "llms-full.txt"),
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600", "X-Robots-Tag": "all"},
+    )
+
+
 @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
 def robots_txt():
     content = (
@@ -1119,6 +1141,10 @@ def robots_txt():
         "Disallow: /node/logs\n"
         "\n"
         "Sitemap: https://gajahmada.vercel.app/sitemap.xml\n"
+        "\n"
+        "# AEO/GEO for AI crawlers\n"
+        "# llms.txt: https://gajahmada.vercel.app/llms.txt\n"
+        "# llms-full.txt: https://gajahmada.vercel.app/llms-full.txt\n"
     )
     return PlainTextResponse(content, headers={"Cache-Control": "public, max-age=3600"})
 
