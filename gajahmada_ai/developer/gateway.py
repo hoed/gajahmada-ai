@@ -84,12 +84,14 @@ class DeveloperAPIGateway:
         metering: UsageMeteringService,
         runtime_ctx_getter: Optional[Callable[[], Dict[str, Any]]] = None,
         bumblecore_adapter: Optional[BumbleCoreInferenceAdapter] = None,
+        bumblecore_adapter_12m: Optional[BumbleCoreInferenceAdapter] = None,
     ):
         self.keys = keys
         self.catalog = catalog
         self.metering = metering
         self._runtime_ctx_getter = runtime_ctx_getter
         self.bumblecore_adapter = bumblecore_adapter
+        self.bumblecore_adapter_12m = bumblecore_adapter_12m
         self._rl_lock = threading.Lock()
         self._rpm_buckets: Dict[str, Deque[float]] = {}
         self._breaker = _CircuitBreaker()
@@ -300,14 +302,25 @@ class DeveloperAPIGateway:
             )
             raise GatewayError(str(ge), code=ge.code, status_code=429, request_id=req_id) from ge
 
-        # 4. Direct Native BumbleCore 300M Adapter path (priority for gnnm-bumblecore-300m when ready)
+        # 4. Direct Native BumbleCore Adapter path (priority when ready):
+        #    - gnnm-bumblecore-300m -> primary adapter (300M node)
+        #    - gnnm-bumblecore-12m  -> dedicated 12M adapter (GAJAHMADA_INFERENCE_URL node)
+        _adapter = None
         if (
             canonical_model_id == "gnnm-bumblecore-300m"
             and self.bumblecore_adapter is not None
             and self.bumblecore_adapter.is_ready()
         ):
+            _adapter = self.bumblecore_adapter
+        elif (
+            canonical_model_id == "gnnm-bumblecore-12m"
+            and self.bumblecore_adapter_12m is not None
+            and self.bumblecore_adapter_12m.is_ready()
+        ):
+            _adapter = self.bumblecore_adapter_12m
+        if _adapter is not None:
             try:
-                bc_res = self.bumblecore_adapter.generate_chat(
+                bc_res = _adapter.generate_chat(
                     messages=messages,
                     max_tokens=max_out,
                     temperature=temperature,

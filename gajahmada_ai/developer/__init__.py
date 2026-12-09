@@ -52,6 +52,12 @@ class DeveloperPlatformService:
             auto_load_local=(os.environ.get("GAJAHMADA_BUMBLECORE_AUTOLOAD", "0").strip() == "1"),
             runtime_ctx_getter=runtime_ctx_getter,
         )
+        self.bumblecore_adapter_12m = BumbleCoreInferenceAdapter(
+            remote_url=os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip() or None,
+            remote_api_key=os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip() or None,
+            auto_load_local=False,
+            runtime_ctx_getter=runtime_ctx_getter,
+        )
         self.catalog = ModelCatalogService(
             self.storage,
             runtime_ctx_getter=runtime_ctx_getter,
