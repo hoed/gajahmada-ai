@@ -145,3 +145,73 @@ def test_chat_completions_12m_does_not_fall_through_when_adapter_not_ready(tmp_p
     )
     assert r.status_code == 503, r.text
     assert r.json()["detail"]["error"]["code"] == "MODEL_RUNTIME_UNAVAILABLE"
+
+
+class _FakeResp:
+    status_code = 200
+
+    def __init__(self, model_name: str):
+        self._model = model_name
+
+    def json(self):
+        return {
+            "model": self._model,
+            "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+            "gajahmada_provenance": {"checkpoint_sha256": "abc"},
+        }
+
+
+class _FakeClient:
+    captured: dict = {}
+
+    def __init__(self, *a, **k):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def post(self, url, headers=None, json=None):
+        _FakeClient.captured = {"url": url, "headers": headers, "json": json}
+        return _FakeResp("GNNM-01-12M")
+
+
+def _adapter(monkeypatch, **kwargs):
+    import gajahmada_ai.developer.bumblecore_adapter as mod
+
+    monkeypatch.setattr(mod.httpx, "Client", _FakeClient)
+    return BumbleCoreInferenceAdapter(
+        remote_url="https://bc12m.example.test",
+        remote_api_key="k",
+        auto_load_local=False,
+        **kwargs,
+    )
+
+
+def test_remote_payload_omits_model_when_not_pinned(monkeypatch):
+    a = _adapter(monkeypatch)
+    res = a.generate_chat(messages=[{"role": "user", "content": "siapa kamu"}], max_tokens=8)
+    assert "model" not in _FakeClient.captured["json"]
+    assert _FakeClient.captured["url"] == "https://bc12m.example.test/v1/chat/completions"
+    # Response reports the model the node actually served.
+    assert res.model_id == "GNNM-01-12M"
+
+
+def test_remote_payload_includes_explicit_model_id(monkeypatch):
+    a = _adapter(monkeypatch, remote_model_id="GNNM-01-12M")
+    a.generate_chat(messages=[{"role": "user", "content": "halo"}], max_tokens=8)
+    assert _FakeClient.captured["json"]["model"] == "GNNM-01-12M"
+
+
+def test_service_12m_adapter_does_not_pin_300m_model_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_URL_12M", "https://bc12m.example.test")
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_KEY_12M", "test-12m-key")
+    monkeypatch.delenv("GAJAHMADA_INFERENCE_MODEL_12M", raising=False)
+
+    _, svc, _ = _make_client(tmp_path, monkeypatch)
+    assert svc.bumblecore_adapter_12m._remote_model_id is None
+    # 300M adapter keeps its pinned name for backward compatibility.
+    assert svc.bumblecore_adapter._remote_model_id == "GNNM-BumbleCore-300M"

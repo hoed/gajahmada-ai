@@ -50,6 +50,7 @@ class DeveloperPlatformService:
         self.keys = DeveloperAPIKeyService(self.storage)
         self.bumblecore_adapter = BumbleCoreInferenceAdapter(
             auto_load_local=(os.environ.get("GAJAHMADA_BUMBLECORE_AUTOLOAD", "0").strip() == "1"),
+            remote_model_id=os.environ.get("GAJAHMADA_INFERENCE_MODEL_300M", "GNNM-BumbleCore-300M").strip(),
             runtime_ctx_getter=runtime_ctx_getter,
         )
         self.bumblecore_adapter_12m = BumbleCoreInferenceAdapter(
@@ -63,6 +64,9 @@ class DeveloperPlatformService:
                 or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
                 or None
             ),
+            # Unset by default: the 12M node resolves its own primary runtime
+            # (advertises `GNNM-01-12M`), so we must not pin the 300M model name.
+            remote_model_id=os.environ.get("GAJAHMADA_INFERENCE_MODEL_12M", "").strip() or None,
             auto_load_local=False,
             runtime_ctx_getter=runtime_ctx_getter,
         )

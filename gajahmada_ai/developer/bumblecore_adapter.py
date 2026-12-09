@@ -85,6 +85,7 @@ class BumbleCoreInferenceAdapter:
         checkpoint_dir: Optional[str] = None,
         remote_url: Optional[str] = None,
         remote_api_key: Optional[str] = None,
+        remote_model_id: Optional[str] = None,
         device: Optional[str] = None,
         precision: str = "auto",
         max_concurrent: int = 2,
@@ -111,6 +112,7 @@ class BumbleCoreInferenceAdapter:
             or os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip()
             or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
         )
+        self._remote_model_id = (remote_model_id or "").strip() or None
         self._device = device or os.environ.get("GAJAHMADA_INFERENCE_DEVICE", "auto")
         self._precision = precision or os.environ.get("GAJAHMADA_INFERENCE_PRECISION", "auto")
         self._max_concurrent = max(1, int(max_concurrent))
@@ -571,13 +573,17 @@ class BumbleCoreInferenceAdapter:
             headers["Authorization"] = f"Bearer {self._remote_api_key}"
 
         payload: Dict[str, Any] = {
-            "model": "GNNM-BumbleCore-300M",
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
             "max_tokens": max_tokens,
             "temperature": temperature,
             "top_p": top_p,
             "stream": False,
         }
+        # Only pin a model name when explicitly configured. Leaving it unset lets the
+        # node resolve its own primary runtime (12M node advertises `GNNM-01-12M`,
+        # 300M node `GNNM-BumbleCore-300M`); a mismatched name yields 404 on the node.
+        if self._remote_model_id:
+            payload["model"] = self._remote_model_id
         if top_k is not None:
             payload["top_k"] = top_k
         if repetition_penalty is not None:
@@ -626,7 +632,7 @@ class BumbleCoreInferenceAdapter:
 
         return BumbleCoreGenerationResponse(
             text=text,
-            model_id="gnnm-bumblecore-300m",
+            model_id=str(data.get("model") or self._remote_model_id or "gnnm-bumblecore-300m"),
             prompt_tokens=p_tok,
             completion_tokens=c_tok,
             total_tokens=p_tok + c_tok,
