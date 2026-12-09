@@ -84,6 +84,8 @@ class AutonomousTaskScheduler:
         from gajahmada_ai.awi.orchestrator import AWIOrchestrator
 
         awi = getattr(self, "awi_orchestrator", None) or AWIOrchestrator()
+        if not awi.is_enabled():
+            return []
         out = awi.answer_query(
             str(args.get("query", "")),
             force_web=bool(args.get("force_web", True)),

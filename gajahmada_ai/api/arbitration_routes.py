@@ -17,11 +17,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from gajahmada_ai.arbitration.final_authority import (
+    bypass_arbitration,
     enforce_final_answer,
     stream_authorized_answer,
     verify_response_consistency,
 )
 from gajahmada_ai.arbitration.universal_engine import UniversalArbitrationEngine
+from gajahmada_ai.runtime_controls.store import UUAAE_KEY, bump_counter
 
 
 class ArbitrateRequest(BaseModel):
@@ -57,15 +59,24 @@ def create_arbitration_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
             raise HTTPException(status_code=403, detail="Admin role required.")
         return "admin"
 
+    def _uuaae_runtime_enabled() -> bool:
+        store = get_runtime().get("runtime_control_store")
+        if store is None:
+            return True
+        return store.is_enabled(UUAAE_KEY)
+
     @router.get("/status")
     def arbitration_status():
-        return _engine().status()
+        st = _engine().status()
+        st["runtime_enabled"] = _uuaae_runtime_enabled()
+        return st
 
     @router.get("/models")
     def arbitration_models():
         eng = _engine()
         return {
             "engine": "U-UAAE/1.0",
+            "runtime_enabled": _uuaae_runtime_enabled(),
             "deployment_scenario": eng.registry.deployment_scenario(),
             "models": [s.to_dict() for s in eng.registry.list_specs()],
             "supported_future_families": eng.registry.supported_future_families(),
@@ -74,6 +85,24 @@ def create_arbitration_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIR
     @router.post("/arbitrate")
     def arbitrate_answers(req: ArbitrateRequest):
         eng = _engine()
+        if not _uuaae_runtime_enabled():
+            bump_counter("uuaae_bypassed")
+            fb = str((req.candidates[0].get("answer_text") if req.candidates else "") or "").strip() or None
+            fin = bypass_arbitration(
+                query=req.query,
+                fallback_text=fb,
+                endpoint="/api/v2/arbitration/arbitrate",
+            )
+            verify_response_consistency(
+                fin,
+                delivered_text=fin.final_answer,
+                expected_request_id=fin.request_id,
+            )
+            resp = fin.to_contract_dict()
+            resp["final_answer"] = fin.final_answer
+            return resp
+
+        bump_counter("uuaae_arbitrated")
         fin = enforce_final_answer(
             query=req.query,
             candidates=req.candidates,

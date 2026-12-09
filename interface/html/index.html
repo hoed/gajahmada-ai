@@ -1472,6 +1472,7 @@
           <button class="top-action-btn" id="btn-gip-wallet" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.12)" title="GIP-ID 1.0: Autentikasi Crypto Wallet (MetaMask SIWE) &amp; Kelola Node">🦊 WALLET</button>
           <button class="top-action-btn" id="btn-btc-hybrid" style="border-color:#f59e0b;color:#fde68a;background:rgba(245,158,11,0.12)" title="Hybrid Bitcoin Intelligence Network: Node, Identity, Anchoring &amp; Settlement">₿ BITCOIN</button>
           <button class="top-action-btn" id="btn-gdpacs-pairing" style="border-color:#10b981;color:#a7f3d0;background:rgba(16,185,129,0.12)" title="GDPACS: Dynamic Pairing, Node/Model Registry, API Credentials &amp; Audit">🔐 PAIRING &amp; KEYS</button>
+          <button class="top-action-btn" id="btn-open-ai-control" style="border-color:#2dd4bf;color:#99f6e4;background:rgba(45,212,191,0.12)" title="AI PROCESSING CONTROL: Kontrol ON/OFF Runtime U-UAAE &amp; AWI">⚙ AI CONTROL</button>
         </div>
       </div>
 
@@ -1667,6 +1668,95 @@
           <div class="pipe-counter-num" id="pipe-counter-num">6/6</div>
           <div class="pipe-counter-lbl">TEST ALL</div>
         </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         AI PROCESSING CONTROL — ADMIN RUNTIME ON/OFF PANEL (U-UAAE & AWI)
+         ═══════════════════════════════════════════════════════════════════ -->
+    <section class="panel panel-ai-controls" id="panel-ai-processing-control">
+      <div class="panel-header">
+        <div class="ph-left">
+          <span class="p-num teal">CTRL</span>
+          <span class="p-title">AI PROCESSING CONTROL</span>
+          <span class="p-sep">//</span>
+          <span class="p-sub">Runtime ON/OFF Engine (Berlaku instan tanpa redeployment · Persisten lintas instance)</span>
+        </div>
+        <div class="ph-right">
+          <span class="rc-pill" id="rc-overall-health">HEALTH: CHECKING...</span>
+          <span class="rc-pill" id="rc-config-version">CONFIG v-</span>
+          <span class="rc-pill rc-sync-warn" id="rc-sync-indicator" style="display:none">UNSYNCED</span>
+          <button type="button" class="tiny-btn" id="btn-rc-auth-helper" style="display:none;border-color:#f59e0b;color:#fde68a">🔑 ENTER ADMIN KEY</button>
+          <button type="button" class="tiny-btn teal-btn" id="btn-rc-refresh" title="Refresh status &amp; health aktual dari backend">↻ SYNC STATUS</button>
+        </div>
+      </div>
+
+      <div id="rc-feedback-bar" class="rc-feedback-bar" role="status" aria-live="polite">
+        Memuat status runtime control U-UAAE dan AWI...
+      </div>
+
+      <div class="rc-grid">
+        <!-- U-UAAE CONTROL CARD -->
+        <div class="rc-card" id="rc-card-uuaae">
+          <div class="rc-card-top">
+            <div>
+              <div class="rc-badge-row">
+                <span class="rc-tag">[U-UAAE]</span>
+                <span class="rc-name">Unified Answer Arbitration Engine</span>
+              </div>
+              <p class="rc-desc">Controls the final answer arbitration and decision-making process.</p>
+            </div>
+            <div class="rc-actions">
+              <span class="rc-status-badge" id="rc-uuaae-status">INITIALIZING</span>
+              <div class="rc-btn-group">
+                <button type="button" class="tiny-btn rc-toggle-btn" id="btn-rc-uuaae-on" data-component="uuaae" data-target="true">ON</button>
+                <button type="button" class="tiny-btn rc-toggle-btn" id="btn-rc-uuaae-off" data-component="uuaae" data-target="false">OFF</button>
+              </div>
+            </div>
+          </div>
+          <div class="rc-meta-grid">
+            <div class="rc-kv"><span>Status</span><b id="rc-uuaae-status-txt">INITIALIZING</b></div>
+            <div class="rc-kv"><span>Current Health</span><b id="rc-uuaae-health">-</b></div>
+            <div class="rc-kv"><span>Active Arbitration Mode</span><b id="rc-uuaae-mode">-</b></div>
+            <div class="rc-kv"><span>Execution Count</span><b id="rc-uuaae-exec-count">0</b></div>
+            <div class="rc-kv"><span>Last Execution</span><b id="rc-uuaae-last-exec">-</b></div>
+            <div class="rc-kv"><span>Last Status Change</span><b id="rc-uuaae-last-change">-</b></div>
+          </div>
+        </div>
+
+        <!-- AWI CONTROL CARD -->
+        <div class="rc-card" id="rc-card-awi">
+          <div class="rc-card-top">
+            <div>
+              <div class="rc-badge-row">
+                <span class="rc-tag awi">[AWI]</span>
+                <span class="rc-name">Automatic Web Intelligence</span>
+              </div>
+              <p class="rc-desc">Controls internet intelligence, web search, crawling, information extraction, and evidence acquisition.</p>
+            </div>
+            <div class="rc-actions">
+              <span class="rc-status-badge" id="rc-awi-status">INITIALIZING</span>
+              <div class="rc-btn-group">
+                <button type="button" class="tiny-btn rc-toggle-btn" id="btn-rc-awi-on" data-component="awi" data-target="true">ON</button>
+                <button type="button" class="tiny-btn rc-toggle-btn" id="btn-rc-awi-off" data-component="awi" data-target="false">OFF</button>
+              </div>
+            </div>
+          </div>
+          <div class="rc-meta-grid">
+            <div class="rc-kv"><span>Status</span><b id="rc-awi-status-txt">INITIALIZING</b></div>
+            <div class="rc-kv"><span>Current Health</span><b id="rc-awi-health">-</b></div>
+            <div class="rc-kv"><span>Search Execution Count</span><b id="rc-awi-search-count">0</b></div>
+            <div class="rc-kv"><span>Crawling Execution Count</span><b id="rc-awi-crawl-count">0</b></div>
+            <div class="rc-kv"><span>Last Execution</span><b id="rc-awi-last-exec">-</b></div>
+            <div class="rc-kv"><span>Last Successful Execution</span><b id="rc-awi-last-success">-</b></div>
+            <div class="rc-kv"><span>Last Status Change</span><b id="rc-awi-last-change">-</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rc-footer-note">
+        <span>ℹ Perubahan diterapkan langsung pada request berikutnya tanpa redeployment atau restart, tersimpan persisten di database, dan diaudit per aktor.</span>
+        <span id="rc-audit-summary"></span>
       </div>
     </section>
 
@@ -2630,6 +2720,29 @@
         <pre id="gune-detail-inspector" style="display:none;margin:0;padding:10px;max-height:190px;overflow:auto;font-size:10.5px;background:#020617;border:1px solid rgba(56,189,248,0.35);border-radius:6px;color:#cbd5e1;white-space:pre-wrap"></pre>
         <div style="font-weight:700;color:#67e8f9">GUNE Enrollment History</div>
         <div id="gune-history-list" style="display:flex;flex-direction:column;gap:4px;max-height:150px;overflow-y:auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RUNTIME CONTROL CONFIRMATION DIALOG -->
+  <div class="modal-backdrop" id="modal-rc-confirm" style="display:none;">
+    <div class="modal-card" style="max-width:480px">
+      <div class="modal-hdr">
+        <span id="rc-confirm-title">⚙ KONFIRMASI PERUBAHAN RUNTIME CONTROL</span>
+        <button class="tiny-btn" id="btn-close-rc-confirm">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
+        <div id="rc-confirm-desc" style="font-size:12px;color:#e2e8f0;line-height:1.5"></div>
+        <div style="font-size:11px;color:#94a3b8">
+          Perubahan ini berlaku langsung secara runtime untuk semua request baru tanpa redeployment atau restart.
+        </div>
+        <label style="font-size:11px;color:#7dd3fc">Alasan perubahan (opsional, tercatat di audit log):
+          <input type="text" id="rc-confirm-reason" class="modal-input" maxlength="200" placeholder="mis. maintenance window atau uji isolasi internal" style="margin-top:4px;width:100%" />
+        </label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+          <button type="button" class="tiny-btn" id="btn-rc-confirm-cancel">BATALKAN</button>
+          <button type="button" class="tiny-btn teal-btn" id="btn-rc-confirm-apply">KONFIRMASI &amp; TERAPKAN</button>
+        </div>
       </div>
     </div>
   </div>

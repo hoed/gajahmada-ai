@@ -65,10 +65,13 @@ from gajahmada_ai.api.arbitration_routes import create_arbitration_router
 from gajahmada_ai.api.developer_routes import create_developer_router
 from gajahmada_ai.api.developer_admin_routes import create_developer_admin_router
 from gajahmada_ai.api.v1_gateway_routes import create_v1_gateway_router
+from gajahmada_ai.api.runtime_control_routes import create_runtime_control_router
+from gajahmada_ai.runtime_controls.store import AWI_KEY, UUAAE_KEY, RuntimeControlStore, bump_counter
 from gajahmada_ai.developer import DeveloperPlatformService
 from gajahmada_ai.monitoring import HealthCheckService
 from gajahmada_ai.arbitration.feedback import ArbitrationFeedbackStore
 from gajahmada_ai.arbitration.final_authority import (
+    bypass_arbitration,
     enforce_final_answer,
     verify_response_consistency,
 )
@@ -257,6 +260,23 @@ arbitration_engine: Optional[UniversalArbitrationEngine] = None
 gdpacs_service: Optional[GDPACSService] = None
 gune_service: Optional[GUNEService] = None
 developer_service: Optional[DeveloperPlatformService] = None
+runtime_control_store: Optional[RuntimeControlStore] = None
+
+
+def _runtime_awi_enabled() -> bool:
+    """Per-request AWI decision. Reads persistent state; fail-safe OFF when the store is unavailable."""
+    store = runtime_control_store
+    if store is None:
+        return False
+    return store.is_enabled(AWI_KEY)
+
+
+def _runtime_uuaae_enabled() -> bool:
+    """Per-request U-UAAE decision. Fail-safe ON (arbitration stays enforced) when the store is unavailable."""
+    store = runtime_control_store
+    if store is None:
+        return True
+    return store.is_enabled(UUAAE_KEY)
 developer_init_error: Optional[str] = None
 gune_registry_store: Optional[GUNEPersistentStore] = None
 gdpacs_init_error: Optional[str] = None
@@ -310,7 +330,7 @@ def ensure_initialized():
     global memory_manager, cognitive_pipeline, agent_scheduler
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
-    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine
+    global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine, runtime_control_store
     global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, developer_service, developer_init_error
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
@@ -420,6 +440,7 @@ def ensure_initialized():
         engine = AIModelEngine(
             model_path=ai_cfg.get("model_path", "./models/llama-2-7b-chat.Q4_K_M.gguf"),
             embedding_model_name=ai_cfg.get("embedding_model", "all-MiniLM-L6-v2"),
+            awi_enabled_gate=_runtime_awi_enabled,
         )
         if not IS_VERCEL:
             engine.load_models()
@@ -627,9 +648,32 @@ def ensure_initialized():
         gip_id_registry = GajahMadaIdentityRegistry(
             db_path=os.path.join(storage_dir, "gip_id_registry.db"),
         )
+    # Runtime ON/OFF controls (U-UAAE / AWI): persisted in the shared developer/GUNE store
+    # (PostgreSQL/Supabase on Vercel), re-read on every request, never in-memory only.
+    _ctrl_storage = getattr(developer_service, "storage", None) or gune_registry_store
+    if runtime_control_store is None and _ctrl_storage is not None:
+        try:
+            runtime_control_store = RuntimeControlStore(_ctrl_storage)
+            record_log(
+                "runtime.controls",
+                "OK",
+                f"Runtime controls active (backend={_ctrl_storage.backend_type})",
+                event="runtime_controls.initialized",
+            )
+        except Exception as exc:
+            runtime_control_store = None
+            record_log(
+                "runtime.controls",
+                "WARN",
+                f"Runtime control store unavailable; fail-safe policy in effect: {sanitize_exception(exc)}",
+                event="runtime_controls.init_failed",
+            )
+
     if awi_orchestrator is None:
         awi_orchestrator = AWIOrchestrator(
             model_router=engine.router if engine else None,
+            # Gate read per call; a store that cannot be read fails safe to AWI OFF.
+            enabled_gate=_runtime_awi_enabled,
         )
         # Auto-advertise verified local experimental checkpoint if present
         tiny_dir = os.path.join(_ROOT, "models", "gnnm-01-tiny")
@@ -912,6 +956,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "bitcoin_bridge": bitcoin_bridge,
         "unified_training_survival_core": unified_training_survival_core,
         "arbitration_engine": arbitration_engine,
+        "runtime_control_store": runtime_control_store,
         "gdpacs_service": gdpacs_service,
         "gune_service": gune_service,
         "gune_registry_store": gune_registry_store,
@@ -931,6 +976,7 @@ app.include_router(create_gip_id_router(get_runtime_context))
 app.include_router(create_awi_router(get_runtime_context))
 app.include_router(create_bitcoin_router(get_runtime_context))
 app.include_router(create_arbitration_router(get_runtime_context))
+app.include_router(create_runtime_control_router(get_runtime_context))
 app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v2/gdpacs"))
 app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v1"))
 app.include_router(create_developer_router(get_runtime_context))
@@ -1200,6 +1246,8 @@ def _redact_log_message(message: str) -> str:
 @app.get("/ai/models")
 def ai_models():
     ensure_initialized()
+    awi_on = _runtime_awi_enabled()
+    uuaae_on = _runtime_uuaae_enabled()
     if engine is None:
         return {
             "default_model": "auto",
@@ -1207,6 +1255,8 @@ def ai_models():
             "active_neural_backend": None,
             "neural_inference_active": False,
             "runtime": "VERCEL_FREE" if os.environ.get("VERCEL", "").strip() == "1" else "LOCAL",
+            "awi_enabled": awi_on,
+            "uuaae_enabled": uuaae_on,
             "models": [
                 {
                     "id": "auto",
@@ -1215,19 +1265,23 @@ def ai_models():
                     "backend": "auto",
                     "available": True,
                     "status": "ACTIVE",
-                    "awi_enabled": True,
+                    "awi_enabled": awi_on,
+                    "uuaae_enabled": uuaae_on,
                     "description": "Auto-router: 384-d RAG + Symbolic + Web Lookup",
                 }
             ],
         }
     payload = engine.router.list_selectable_models(models_dir=os.path.join(_ROOT, "models"))
+    payload["awi_enabled"] = awi_on
+    for m in payload.get("models", []):
+        m["awi_enabled"] = awi_on
     if arbitration_engine is not None:
         uuaae_specs = {s.model_id: s for s in arbitration_engine.registry.list_specs()}
-        payload["uuaae_enabled"] = True
+        payload["uuaae_enabled"] = uuaae_on
         payload["uuaae_engine"] = "U-UAAE/1.0"
         payload["uuaae_deployment_scenario"] = arbitration_engine.registry.deployment_scenario()
         for m in payload.get("models", []):
-            m["uuaae_enabled"] = True
+            m["uuaae_enabled"] = uuaae_on
             mid = str(m.get("id") or "")
             spec = uuaae_specs.get(mid) or (
                 uuaae_specs.get("bumblecore-300m") if "bumblecore-300m" in mid else None
@@ -1424,7 +1478,12 @@ async def ai_chat(req: ChatRequest, request: Request):
     # AWI Integration: engage when internal knowledge is insufficient or query router requires web/hybrid
     awi_payload: Optional[Dict[str, Any]] = None
     _q_entities: List[str] = []
-    if awi_orchestrator is not None and not legacy_style and dialogue_act is None and use_knowledge:
+    _awi_on_request = _runtime_awi_enabled()
+    _awi_would_run = awi_orchestrator is not None and not legacy_style and dialogue_act is None and use_knowledge
+    if _awi_would_run and not _awi_on_request:
+        bump_counter("awi_skipped_disabled")
+    if _awi_would_run and _awi_on_request:
+        bump_counter("awi_invocations", timestamp=datetime.now(timezone.utc).isoformat())
         is_exact_math = bool((reasoning_res.capabilities_used or {}).get("symbolic_used_in_this_call"))
         if not is_exact_math:
             internal_passages = [m["content"] for m in memory_records if m.get("content")]
@@ -1725,18 +1784,33 @@ async def ai_chat(req: ChatRequest, request: Request):
         and not _is_pure_math_prompt
         and os.environ.get("GAJAHMADA_INFERENCE_MODE", "").strip().upper() != "NATIVE_ONLY"
     )
-    fin_res = enforce_final_answer(
-        query=query_text,
-        candidates=arb_candidates,
-        evidence=arb_evidence,
-        engine=arbitration_engine,
-        endpoint="/ai/chat",
-        model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
-        retrieval_context={"allow_adaptive_retrieval": _allow_adaptive_ret, "max_attempts": 2},
-        deterministic_policy=det_policy,
-        legacy_path_invoked=legacy_style,
-        audit_callback=_audit_uuaae,
-    )
+    _uuaae_on_request = _runtime_uuaae_enabled()
+    if _uuaae_on_request:
+        bump_counter("uuaae_arbitrated", timestamp=datetime.now(timezone.utc).isoformat())
+        fin_res = enforce_final_answer(
+            query=query_text,
+            candidates=arb_candidates,
+            evidence=arb_evidence,
+            engine=arbitration_engine,
+            endpoint="/ai/chat",
+            model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
+            retrieval_context={"allow_adaptive_retrieval": _allow_adaptive_ret, "max_attempts": 2},
+            deterministic_policy=det_policy,
+            legacy_path_invoked=legacy_style,
+            audit_callback=_audit_uuaae,
+        )
+    else:
+        # U-UAAE OFF (runtime control): arbitration engine is NOT called. The existing primary
+        # candidate is finalized as NOT_ARBITRATED; empty output still abstains, never fabricates.
+        bump_counter("uuaae_bypassed", timestamp=datetime.now(timezone.utc).isoformat())
+        fin_res = bypass_arbitration(
+            query=query_text,
+            fallback_text=(arb_candidates[0]["answer_text"] if arb_candidates else None),
+            endpoint="/ai/chat",
+            model_context={"requested_model": req.model or "auto", "legacy_style": legacy_style},
+            audit_callback=_audit_uuaae,
+        )
+
     if not fin_res.shadow_mode:
         if legacy_style:
             # Presentation formatting ONLY for legacy_style; canonical U-UAAE decision & text are strictly preserved!
@@ -2006,6 +2080,13 @@ async def ai_chat(req: ChatRequest, request: Request):
                 "detail": f"{_awi_src_cnt} web source(s) · {_awi_mode_lbl}" if _awi_src_cnt else f"No external sources ({_awi_mode_lbl})",
                 "status": "done" if _awi_src_cnt else "skipped",
             })
+        elif _awi_would_run and not _awi_on_request:
+            pipeline_steps.append({
+                "step": "awi_crawl",
+                "label": "AWI Disabled",
+                "detail": "Blocked by runtime control (awi_enabled=false)",
+                "status": "skipped",
+            })
     _ret_attempts = int((arbitration_payload or {}).get("retrieval_attempts", 0))
     if _ret_attempts > 0:
         pipeline_steps.append({
@@ -2015,11 +2096,12 @@ async def ai_chat(req: ChatRequest, request: Request):
             "status": "done",
         })
     if arbitration_payload:
+        _is_uuaae_bypassed = not _uuaae_on_request or str(arbitration_payload.get("decision") or "") == "ARBITRATION_BYPASSED"
         pipeline_steps.append({
             "step": "uuaae_validation",
-            "label": "Validating with U-UAAE",
+            "label": "U-UAAE Bypassed" if _is_uuaae_bypassed else "Validating with U-UAAE",
             "detail": f"{arbitration_payload.get('decision', 'ACCEPT')} · {arbitration_payload.get('verification_status', 'VERIFIED')}",
-            "status": "abstain" if _abstained_final else "done",
+            "status": "abstain" if _abstained_final else ("skipped" if _is_uuaae_bypassed else "done"),
         })
     pipeline_steps.append({
         "step": "response_composer",
@@ -2027,6 +2109,28 @@ async def ai_chat(req: ChatRequest, request: Request):
         "detail": f"{elapsed:.2f}s",
         "status": "done",
     })
+
+    _uuaae_bypassed_flag = bool(
+        not _uuaae_on_request
+        or (arbitration_payload and (arbitration_payload.get("decision") == "ARBITRATION_BYPASSED" or (arbitration_payload.get("provenance") or {}).get("arbitration_bypassed")))
+    )
+    _public_ver_status = (
+        str(arbitration_payload.get("verification_status") or "NOT_ARBITRATED")
+        if _uuaae_bypassed_flag and arbitration_payload
+        else reasoning_res.verification_status
+    )
+    _public_ev_status = (
+        str(arbitration_payload.get("verification_status") or "NOT_ARBITRATED")
+        if _uuaae_bypassed_flag and arbitration_payload
+        else (
+            arbitration_payload["verification_status"]
+            if (arbitration_payload and arbitration_payload.get("abstained"))
+            else (awi_payload["evidence_status"] if awi_payload else reasoning_res.verification_status)
+        )
+    )
+    _external_search_used = bool(
+        _awi_on_request and ((awi_payload and awi_payload.get("search_performed")) or _awi_has_sources or crawled_refs)
+    )
 
     return {
         "response": response,
@@ -2039,8 +2143,8 @@ async def ai_chat(req: ChatRequest, request: Request):
         "brain_record_id": brain_record_id,
         "knowledge_docs": len(rag.doc_store) if rag else 0,
         "reasoning_id": reasoning_res.reasoning_id,
-        "verification_status": reasoning_res.verification_status,
-        "confidence": reasoning_res.confidence,
+        "verification_status": _public_ver_status,
+        "confidence": 0.0 if _uuaae_bypassed_flag else reasoning_res.confidence,
         "uncertainty": reasoning_res.uncertainty,
         "capabilities_used": reasoning_res.capabilities_used,
         "strategy_version": learning_outcome.get("strategy_version", 1),
@@ -2062,14 +2166,21 @@ async def ai_chat(req: ChatRequest, request: Request):
                 )
             )
         ),
-        "search_performed": bool(awi_payload.get("search_performed")) if awi_payload else bool(extra_sources),
-        "evidence_status": (
-            arbitration_payload["verification_status"]
-            if (arbitration_payload and arbitration_payload.get("abstained"))
-            else (awi_payload["evidence_status"] if awi_payload else reasoning_res.verification_status)
+        "search_performed": bool(awi_payload.get("search_performed")) if awi_payload else bool(_awi_on_request and extra_sources),
+        "external_search_used": _external_search_used,
+        "evidence_status": _public_ver_status if _uuaae_bypassed_flag else _public_ev_status,
+        "awi_stages": awi_payload.get("stages") if awi_payload else (
+            [{"stage": "AWI Control", "status": "DISABLED"}] if not _awi_on_request else [{"stage": "Internal Knowledge Search", "status": "COMPLETED"}]
         ),
-        "awi_stages": awi_payload.get("stages") if awi_payload else [{"stage": "Internal Knowledge Search", "status": "COMPLETED"}],
-        "awi_diagnostics": awi_payload.get("retrieval_metadata") if awi_payload else None,
+        "awi_diagnostics": awi_payload.get("retrieval_metadata") if awi_payload else (
+            {"awi_enabled": False, "final_answer_status": "AWI_DISABLED"} if not _awi_on_request else None
+        ),
+        "runtime_controls": {
+            "uuaae_enabled": _uuaae_on_request,
+            "uuuae_enabled": _uuaae_on_request,
+            "awi_enabled": _awi_on_request,
+            "arbitration_bypassed": _uuaae_bypassed_flag,
+        },
         "conversation": {
             "session_active": bool(session),
             "history_used": bool(conversation_context),
@@ -2273,9 +2384,19 @@ class CrawlKnowledgeRequest(BaseModel):
 def knowledge_crawl(req: CrawlKnowledgeRequest, request: Request):
     ensure_initialized()
     auth_manager.authenticate_request(request, required_capability="memory:write")
+    if not _runtime_awi_enabled():
+        bump_counter("awi_skipped_disabled")
+        raise HTTPException(
+            status_code=503,
+            detail="AWI is disabled by runtime control (awi_enabled=false); external crawling is blocked.",
+        )
+    now_ts = datetime.now(timezone.utc).isoformat()
+    bump_counter("awi_invocations", timestamp=now_ts)
+    bump_counter("awi_crawl_count", timestamp=now_ts)
     crawled = crawl_internet_knowledge(req.query)
     if not crawled:
         raise HTTPException(status_code=404, detail=f"No internet knowledge found for query: {req.query}")
+    bump_counter("awi_success", timestamp=now_ts)
 
     refs = crawled.get("references") or [{"title": crawled["title"], "url": crawled.get("source_url", "")}]
     formatted_answer = (

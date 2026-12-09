@@ -40,6 +40,9 @@ document.addEventListener('DOMContentLoaded', () => {
       else window.sessionStorage.removeItem('gm_admin_api_key');
     } catch { /* ignore */ }
     updateAuthBtnState();
+    if (typeof window.__gmRefreshRuntimeControls === 'function') {
+      window.__gmRefreshRuntimeControls(true);
+    }
   });
 
   // GIP-ID 1.0 Crypto Wallet Auth & Multi-Node Manager (MetaMask SIWE EIP-4361)
@@ -3798,9 +3801,258 @@ document.addEventListener('DOMContentLoaded', () => {
     fetchBumbleCoreHfStatus(true);
   });
 
+  // ── AI PROCESSING CONTROL (U-UAAE & AWI Runtime ON/OFF Admin Panel) ───────
+  let runtimeControlState = { uuaae: null, awi: null, synced: false };
+  let pendingToggleAction = null;
+
+  function formatRcTime(ts) {
+    if (!ts) return 'Belum pernah';
+    const s = String(ts);
+    return s.length > 19 ? s.slice(0, 19).replace('T', ' ') + ' UTC' : s;
+  }
+
+  function applyStatusBadgeClass(el, statusText) {
+    if (!el) return;
+    const st = String(statusText || '').toUpperCase();
+    el.textContent = st || 'UNKNOWN';
+    el.className = 'rc-status-badge';
+    if (st === 'ENABLED') el.classList.add('enabled');
+    else if (st === 'DISABLED') el.classList.add('disabled');
+    else if (st === 'DEGRADED' || st === 'INITIALIZING') el.classList.add('degraded');
+    else if (st === 'ERROR') el.classList.add('error');
+  }
+
+  function setRcFeedback(msg, level = 'info') {
+    const bar = document.getElementById('rc-feedback-bar');
+    if (!bar) return;
+    bar.textContent = msg;
+    bar.className = `rc-feedback-bar${level === 'ok' ? ' ok' : level === 'err' ? ' err' : level === 'warn' ? ' warn' : ''}`;
+  }
+
+  function renderRuntimeControlSnapshot(data, isSynced = true) {
+    const u = data && data.uuaae ? data.uuaae : null;
+    const a = data && data.awi ? data.awi : null;
+    runtimeControlState = { uuaae: u, awi: a, synced: isSynced };
+
+    const elOverall = document.getElementById('rc-overall-health');
+    const elVer = document.getElementById('rc-config-version');
+    const elSync = document.getElementById('rc-sync-indicator');
+    const elAuthHelper = document.getElementById('btn-rc-auth-helper');
+    const elTopBtn = document.getElementById('btn-open-ai-control');
+    const elAuditSum = document.getElementById('rc-audit-summary');
+
+    if (elOverall) {
+      const h = String((data && data.health) || 'UNKNOWN').toUpperCase();
+      elOverall.textContent = `HEALTH: ${h}`;
+      elOverall.className = `rc-pill${h === 'HEALTHY' ? ' ok' : h === 'DEGRADED' ? ' warn' : h === 'ERROR' ? ' err' : ''}`;
+    }
+    if (elVer) {
+      elVer.textContent = data && data.configuration_version != null ? `CONFIG v${data.configuration_version}` : 'CONFIG v-';
+    }
+    if (elSync) elSync.style.display = isSynced ? 'none' : 'inline-flex';
+    if (elAuthHelper) elAuthHelper.style.display = (!isSynced && !getAdminApiKey()) ? 'inline-block' : 'none';
+
+    if (u) {
+      applyStatusBadgeClass(document.getElementById('rc-uuaae-status'), u.status);
+      const setTxt = (id, val) => { const n = document.getElementById(id); if (n) n.textContent = val; };
+      setTxt('rc-uuaae-status-txt', String(u.status || 'UNKNOWN'));
+      setTxt('rc-uuaae-health', String(u.health || 'UNKNOWN'));
+      setTxt('rc-uuaae-mode', String(u.arbitration_mode || (u.enabled ? 'ARBITRATED' : 'BYPASSED')));
+      setTxt('rc-uuaae-exec-count', `${u.execution_count ?? 0} (Arb: ${u.arbitrated_count ?? 0} · Byp: ${u.bypassed_count ?? 0})`);
+      setTxt('rc-uuaae-last-exec', formatRcTime(u.last_execution));
+      const chgBy = u.last_changed_by ? ` (${u.last_changed_by})` : '';
+      setTxt('rc-uuaae-last-change', u.last_status_change ? `${formatRcTime(u.last_status_change)}${chgBy}` : 'Default');
+
+      const btnOn = document.getElementById('btn-rc-uuaae-on');
+      const btnOff = document.getElementById('btn-rc-uuaae-off');
+      if (btnOn) btnOn.classList.toggle('active-on', Boolean(u.enabled));
+      if (btnOff) btnOff.classList.toggle('active-off', !u.enabled);
+    }
+
+    if (a) {
+      applyStatusBadgeClass(document.getElementById('rc-awi-status'), a.status);
+      const setTxt = (id, val) => { const n = document.getElementById(id); if (n) n.textContent = val; };
+      setTxt('rc-awi-status-txt', String(a.status || 'UNKNOWN'));
+      setTxt('rc-awi-health', String(a.health || 'UNKNOWN'));
+      setTxt('rc-awi-search-count', `${a.search_execution_count ?? 0} (Skipped: ${a.skipped_while_disabled ?? 0})`);
+      setTxt('rc-awi-crawl-count', `${a.crawling_execution_count ?? 0}`);
+      setTxt('rc-awi-last-exec', formatRcTime(a.last_execution));
+      setTxt('rc-awi-last-success', formatRcTime(a.last_successful_execution));
+      const chgByA = a.last_changed_by ? ` (${a.last_changed_by})` : '';
+      setTxt('rc-awi-last-change', a.last_status_change ? `${formatRcTime(a.last_status_change)}${chgByA}` : 'Default');
+
+      const btnOn = document.getElementById('btn-rc-awi-on');
+      const btnOff = document.getElementById('btn-rc-awi-off');
+      if (btnOn) btnOn.classList.toggle('active-on', Boolean(a.enabled));
+      if (btnOff) btnOff.classList.toggle('active-off', !a.enabled);
+    }
+
+    if (elTopBtn && u && a) {
+      elTopBtn.textContent = `⚙ U-UAAE:${u.enabled ? 'ON' : 'OFF'} · AWI:${a.enabled ? 'ON' : 'OFF'}`;
+    }
+    if (elAuditSum && data && Array.isArray(data.recent_audit) && data.recent_audit.length > 0) {
+      const latest = data.recent_audit[0];
+      elAuditSum.textContent = `Audit terakhir: ${latest.control_key}=${latest.new_enabled ? 'ON' : 'OFF'} oleh ${latest.actor_id} (${formatRcTime(latest.created_at)})`;
+    }
+  }
+
+  async function fetchRuntimeControls(showToastFeedback = false) {
+    try {
+      const res = await fetch(`${API_URL}/api/admin/runtime-controls`, { headers: getAuthHeaders() });
+      if (res.status === 401 || res.status === 403) {
+        // Admin key not yet configured in session: fallback to public read-only flags & flag UNSYNCED
+        try {
+          const pubRes = await fetch(`${API_URL}/ai/models`);
+          if (pubRes.ok) {
+            const pm = await pubRes.json();
+            const uOn = pm.uuaae_enabled !== false;
+            const aOn = pm.awi_enabled !== false;
+            renderRuntimeControlSnapshot({
+              health: 'AUTH_REQUIRED',
+              configuration_version: null,
+              uuaae: { enabled: uOn, status: uOn ? 'ENABLED' : 'DISABLED', health: 'UNSYNCED', arbitration_mode: uOn ? 'ARBITRATED' : 'BYPASSED' },
+              awi: { enabled: aOn, status: aOn ? 'ENABLED' : 'DISABLED', health: 'UNSYNCED' },
+            }, false);
+          }
+        } catch { /* ignore */ }
+        setRcFeedback('Status belum tersinkron penuh (Admin Auth diperlukan). Klik 🔑 ENTER ADMIN KEY untuk mengelola kontrol ON/OFF.', 'warn');
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      renderRuntimeControlSnapshot(data, true);
+      if (showToastFeedback) {
+        setRcFeedback(`Tersinkron dengan backend (Config v${data.configuration_version} · Overall Health: ${data.health}).`, 'ok');
+      } else {
+        setRcFeedback(`Aktif & tersinkron (Config v${data.configuration_version} · U-UAAE ${data.uuaae?.status} · AWI ${data.awi?.status}).`, 'ok');
+      }
+    } catch (err) {
+      const elSync = document.getElementById('rc-sync-indicator');
+      if (elSync) elSync.style.display = 'inline-flex';
+      setRcFeedback(`Gagal menyinkronkan kontrol runtime: ${err.message}`, 'err');
+    }
+  }
+  window.__gmRefreshRuntimeControls = fetchRuntimeControls;
+
+  function openRcConfirmModal(component, targetEnabled) {
+    const modal = document.getElementById('modal-rc-confirm');
+    const titleEl = document.getElementById('rc-confirm-title');
+    const descEl = document.getElementById('rc-confirm-desc');
+    const reasonEl = document.getElementById('rc-confirm-reason');
+    if (!modal || !titleEl || !descEl) return;
+
+    if (!getAdminApiKey()) {
+      setRcFeedback('Masukkan Admin API Key terlebih dahulu melalui tombol 🔑 AUTH sebelum mengubah kontrol.', 'warn');
+      document.getElementById('btn-set-api-key')?.click();
+      if (!getAdminApiKey()) return;
+    }
+
+    const compObj = component === 'uuaae' ? runtimeControlState.uuaae : runtimeControlState.awi;
+    const expectedVersion = compObj && compObj.version != null ? Number(compObj.version) : null;
+    pendingToggleAction = { component, targetEnabled, expectedVersion };
+
+    const compLabel = component === 'uuaae' ? 'U-UAAE (Unified Answer Arbitration Engine)' : 'AWI (Automatic Web Intelligence)';
+    const nextStateLbl = targetEnabled ? 'ENABLED (ON)' : 'DISABLED (OFF)';
+    const impactText = component === 'uuaae'
+      ? (targetEnabled
+          ? 'U-UAAE akan aktif sebagai pengambil keputusan akhir & verifier untuk setiap jawaban.'
+          : 'U-UAAE akan dilewati; sistem memakai fallback pipeline dengan metadata NOT_ARBITRATED (tidak diklaim terverifikasi U-UAAE).')
+      : (targetEnabled
+          ? 'AWI diizinkan melakukan web search, crawling, dan verifikasi sumber eksternal.'
+          : 'Seluruh web search, crawling, dan external evidence acquisition AWI akan dihentikan; hanya memakai pengetahuan internal.');
+
+    titleEl.textContent = `⚙ KONFIRMASI: ${component.toUpperCase()} → ${nextStateLbl}`;
+    descEl.innerHTML = `Anda akan mengubah <b>${escapeHTML(compLabel)}</b> menjadi <b>${escapeHTML(nextStateLbl)}</b>.<br/><span style="color:#7dd3fc">${escapeHTML(impactText)}</span>`;
+    if (reasonEl) reasonEl.value = '';
+    modal.style.display = 'flex';
+  }
+
+  function closeRcConfirmModal() {
+    const modal = document.getElementById('modal-rc-confirm');
+    if (modal) modal.style.display = 'none';
+    pendingToggleAction = null;
+  }
+
+  async function executeRuntimeToggle() {
+    if (!pendingToggleAction) return;
+    const { component, targetEnabled, expectedVersion } = pendingToggleAction;
+    const reasonEl = document.getElementById('rc-confirm-reason');
+    const reason = reasonEl ? reasonEl.value.trim() : '';
+    const applyBtn = document.getElementById('btn-rc-confirm-apply');
+    const toggleBtns = document.querySelectorAll(`.rc-toggle-btn[data-component="${component}"]`);
+
+    if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = 'UPDATING...'; }
+    toggleBtns.forEach((b) => { b.disabled = true; });
+    setRcFeedback(`Mengubah ${component.toUpperCase()} ke ${targetEnabled ? 'ON' : 'OFF'}...`, 'warn');
+
+    try {
+      const payload = { enabled: Boolean(targetEnabled) };
+      if (reason) payload.reason = reason;
+      if (expectedVersion !== null && expectedVersion >= 0) payload.expected_version = expectedVersion;
+
+      const res = await fetch(`${API_URL}/api/admin/runtime-controls/${component}`, {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (body.detail && (body.detail.message || body.detail)) || `HTTP ${res.status}`;
+        throw new Error(String(msg));
+      }
+      closeRcConfirmModal();
+      await fetchRuntimeControls(true);
+      await fetchSelectableModels();
+      syncServerLogs();
+      const actualStatus = body.control ? body.control.status : (targetEnabled ? 'ENABLED' : 'DISABLED');
+      setRcFeedback(
+        `${component.toUpperCase()} berhasil diubah ke ${actualStatus} (berlaku runtime seketika).`,
+        'ok'
+      );
+      if (typeof showHudToast === 'function') {
+        showHudToast(`⚙ ${component.toUpperCase()} → ${actualStatus} (Runtime Updated)`);
+      }
+    } catch (err) {
+      closeRcConfirmModal();
+      setRcFeedback(`Gagal mengubah ${component.toUpperCase()}: ${err.message}`, 'err');
+      await fetchRuntimeControls(false);
+    } finally {
+      if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'KONFIRMASI & TERAPKAN'; }
+      toggleBtns.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  document.querySelectorAll('.rc-toggle-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const comp = btn.getAttribute('data-component');
+      const tgt = btn.getAttribute('data-target') === 'true';
+      openRcConfirmModal(comp, tgt);
+    });
+  });
+  document.getElementById('btn-rc-refresh')?.addEventListener('click', () => fetchRuntimeControls(true));
+  document.getElementById('btn-rc-auth-helper')?.addEventListener('click', () => document.getElementById('btn-set-api-key')?.click());
+  document.getElementById('btn-close-rc-confirm')?.addEventListener('click', closeRcConfirmModal);
+  document.getElementById('btn-rc-confirm-cancel')?.addEventListener('click', closeRcConfirmModal);
+  document.getElementById('btn-rc-confirm-apply')?.addEventListener('click', executeRuntimeToggle);
+  document.getElementById('btn-open-ai-control')?.addEventListener('click', () => {
+    if (document.body.classList.contains('view-home')) {
+      applyViewMode('dashboard', true);
+    }
+    const panel = document.getElementById('panel-ai-processing-control');
+    if (panel) {
+      panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      panel.classList.add('panel-flash-highlight');
+      setTimeout(() => panel.classList.remove('panel-flash-highlight'), 1400);
+    }
+    fetchRuntimeControls(true);
+  });
+
   // Initial Boot Sequence
   fetchNodeInfo();
   fetchSelectableModels();
+  fetchRuntimeControls(false);
   fetchBumbleCoreHfStatus(false);
   fetchMetrics();
   fetchChain();
@@ -3809,6 +4061,7 @@ document.addEventListener('DOMContentLoaded', () => {
   syncServerLogs();
 
   setInterval(fetchNodeInfo, 5000);
+  setInterval(() => fetchRuntimeControls(false), 12000);
   setInterval(fetchMetrics, 2500);
   setInterval(fetchChain, 8000);
   setInterval(syncServerLogs, 4000);

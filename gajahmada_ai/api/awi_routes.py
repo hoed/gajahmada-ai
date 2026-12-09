@@ -19,6 +19,16 @@ def create_awi_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
             raise HTTPException(status_code=503, detail="AWI orchestrator not initialized")
         return awi
 
+    def _awi_acquisition():
+        """Return AWI only when runtime control allows external acquisition (search/crawl)."""
+        awi = _awi()
+        if not awi.is_enabled():
+            raise HTTPException(
+                status_code=503,
+                detail="AWI is disabled by runtime control (awi_enabled=false); no external acquisition performed.",
+            )
+        return awi
+
     @router.get("/status")
     def awi_status():
         return _awi().status()
@@ -30,23 +40,43 @@ def create_awi_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
 
     @router.post("/search")
     def awi_search(payload: Dict[str, Any]):
+        from datetime import datetime, timezone
+        from gajahmada_ai.runtime_controls.store import bump_counter
+
         query = str(payload.get("query", "")).strip()
         if not query:
             raise HTTPException(status_code=400, detail="query is required")
-        return _awi().search_engine.search(
+        awi = _awi_acquisition()
+        now_ts = datetime.now(timezone.utc).isoformat()
+        bump_counter("awi_invocations", timestamp=now_ts)
+        bump_counter("awi_search_count", timestamp=now_ts)
+        res = awi.search_engine.search(
             query,
             max_results=int(payload.get("max_results", 5)),
             requires_official_source=bool(payload.get("requires_official_source", False)),
         )
+        if res.get("search_succeeded"):
+            bump_counter("awi_success", timestamp=now_ts)
+        return res
 
     @router.post("/crawl")
     def awi_crawl(payload: Dict[str, Any]):
+        from datetime import datetime, timezone
+        from gajahmada_ai.runtime_controls.store import bump_counter
+
         url = str(payload.get("url", "")).strip()
         if not url:
             raise HTTPException(status_code=400, detail="url is required")
         try:
-            page = _awi().crawler.fetch_page(url)
+            awi = _awi_acquisition()
+            now_ts = datetime.now(timezone.utc).isoformat()
+            bump_counter("awi_invocations", timestamp=now_ts)
+            bump_counter("awi_crawl_count", timestamp=now_ts)
+            page = awi.crawler.fetch_page(url)
+            bump_counter("awi_success", timestamp=now_ts)
             return page.to_dict()
+        except HTTPException:
+            raise
         except AWISecurityError as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except Exception as exc:

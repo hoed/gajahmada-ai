@@ -74,6 +74,7 @@ class AIModelEngine:
         self,
         model_path: str = "./models/llama-2-7b-chat.Q4_K_M.gguf",
         embedding_model_name: str = "all-MiniLM-L6-v2",
+        awi_enabled_gate: Optional[Any] = None,
     ):
         self.model_path = model_path
         self.embedding_model_name = embedding_model_name
@@ -82,6 +83,15 @@ class AIModelEngine:
         self._llm = None
         self._embedder = None
         self.last_crawled_knowledge: Optional[Dict[str, Any]] = None
+        self._awi_enabled_gate = awi_enabled_gate
+
+    def _can_crawl_external(self) -> bool:
+        if self._awi_enabled_gate is None:
+            return True
+        try:
+            return bool(self._awi_enabled_gate())
+        except Exception:
+            return False
 
     def load_models(self) -> Dict[str, bool]:
         load_res = self.router.load_available_models()
@@ -248,8 +258,8 @@ class AIModelEngine:
                 max_refs=1,
             )
 
-        # Last resort before declining: targeted live lookup for this exact question.
-        if crawled_by_rules is None:
+        # Last resort before declining: targeted live lookup for this exact question (ONLY when AWI is enabled).
+        if crawled_by_rules is None and self._can_crawl_external():
             crawled = crawl_internet_knowledge(q)
             if crawled and relevance_score(q, crawled.get("extract", "")) >= self._RELEVANCE_THRESHOLD:
                 self.last_crawled_knowledge = crawled
@@ -471,8 +481,8 @@ class AIModelEngine:
                 max_refs=1,
             )
 
-        # 8. Autonomous Multi-Source Internet Knowledge Crawler (Wikipedia ID/EN + DuckDuckGo + Weather + Direct URL)
-        crawled = crawl_internet_knowledge(q)
+        # 8. Autonomous Multi-Source Internet Knowledge Crawler (blocked when AWI runtime control is OFF)
+        crawled = crawl_internet_knowledge(q) if self._can_crawl_external() else None
         if crawled:
             self.last_crawled_knowledge = crawled
             refs = crawled.get("references") or [{"title": crawled["title"], "url": crawled.get("source_url", "")}]

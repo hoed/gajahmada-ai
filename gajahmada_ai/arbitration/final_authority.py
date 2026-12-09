@@ -473,3 +473,91 @@ def stream_authorized_answer(
     for i in range(0, len(text), step):
         yield f"event: token\ndata: {json.dumps({'text': text[i:i+step], 'request_id': fin.request_id}, ensure_ascii=False)}\n\n"
     yield f"event: done\ndata: {json.dumps({'request_id': fin.request_id, 'decision': fin.decision, 'authorized': fin.authorized}, ensure_ascii=False)}\n\n"
+
+
+_BYPASS_DECISION = "ARBITRATION_BYPASSED"
+_NATIVE_UNAVAILABLE_SENTINEL = "NATIVE_MODEL_UNAVAILABLE"
+
+
+def bypass_arbitration(
+    query: str,
+    fallback_text: Optional[str],
+    *,
+    endpoint: str = "/ai/chat",
+    model_context: Optional[Dict[str, Any]] = None,
+    audit_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> FinalizationResult:
+    """Finalize a response WITHOUT U-UAAE arbitration (runtime control: U-UAAE OFF).
+
+    Used only when the runtime control disables U-UAAE. It never calls the arbitration
+    engine and never claims verification:
+    - empty or unavailable fallback text -> abstain (same as the safe-fail path)
+    - otherwise -> decision ARBITRATION_BYPASSED, authorized=False,
+      verification_status NOT_ARBITRATED, so downstream labels show it was not verified.
+    Downstream consistency checks (verify_response_consistency) still apply to the result.
+    """
+    t0 = time.perf_counter()
+    mctx = dict(model_context or {})
+    request_id = str(mctx.get("request_id") or f"uaae-{uuid.uuid4().hex[:12]}")
+    text = str(fallback_text or "").strip()
+    query_hash = sha256_text(str(query or ""))
+
+    if not text or _NATIVE_UNAVAILABLE_SENTINEL in text:
+        safe_msg = _SAFE_UNAVAILABLE_MSG
+        decision = "ABSTAIN"
+        reason = "Arbitration disabled by runtime control and no safe fallback text was produced."
+        abstained = True
+        final_text = safe_msg
+        error_code = "BYPASS_NO_SAFE_FALLBACK"
+    else:
+        final_text = text
+        decision = _BYPASS_DECISION
+        reason = "U-UAAE disabled by runtime control; fallback response pipeline used and NOT verified by U-UAAE."
+        abstained = False
+        error_code = None
+
+    c_hash = sha256_text(final_text)
+    dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    audit = {
+        "event": "uuaae.finalization",
+        "request_id": request_id,
+        "endpoint": endpoint,
+        "query_sha256": query_hash,
+        "decision": decision,
+        "authorized": False,
+        "arbitration_bypassed": True,
+        "final_answer_hash": c_hash,
+        "verification_status": "NOT_ARBITRATED" if not abstained else decision,
+        "retrieval_attempts": 0,
+        "duration_ms": dur_ms,
+        "error_code": error_code,
+    }
+    _emit_audit(audit, audit_callback)
+    return FinalizationResult(
+        request_id=request_id,
+        final_answer=final_text,
+        canonical_answer=final_text,
+        canonical_answer_sha256=c_hash,
+        decision=decision,
+        authorized=False,
+        selected_candidate_id=None,
+        selected_model_id=None,
+        verification_status="NOT_ARBITRATED" if not abstained else decision,
+        evidence_references=[],
+        provenance={
+            "request_id": request_id,
+            "authority": "U-UAAE/1.0",
+            "arbitration_bypassed": True,
+            "error_code": error_code,
+        },
+        retrieval_attempts=0,
+        reason=reason,
+        abstained=abstained,
+        disagreement_detected=False,
+        confidence={"composite": 0.0},
+        candidate_ids=[],
+        shadow_mode=False,
+        error_code=error_code,
+        duration_ms=dur_ms,
+        audit_record=audit,
+    )

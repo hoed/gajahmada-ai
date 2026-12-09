@@ -78,13 +78,13 @@
           "suite": "static_knowledge",
           "question": "Berapakah nomor atom dari unsur kimia Hidrogen?",
           "expected": "1",
-          "predicted": "AG mengammi persistance se besear-out,"
+          "predicted": "ingiuans, dan di bangkan pengetahuan | | |"
         },
         {
           "suite": "static_knowledge",
           "question": "Unsur kimia apakah yang memiliki lambang He?",
           "expected": "Helium",
-          "predicted": "ingediiiiii pengetahuan Badan ekst"
+          "predicted": "ediiiiiii pengetahuan Badan ekst"
         },
         {
           "suite": "static_knowledge",
@@ -102,16 +102,16 @@
           "suite": "temporal_knowledge",
           "question": "Siapa Presiden Republik Indonesia pada tahun 2026?",
           "expected": "Prabowo Subianto",
-          "predicted": "AGerup and dan Inocimpan eksteorolo"
+          "predicted": "edmiencyuan informasi sedangkan pengetahuan"
         },
         {
           "suite": "temporal_knowledge",
           "question": "Siapa Wakil Presiden Republik Indonesia pada tahun 2026?",
           "expected": "Gibran Rakabuming Raka",
-          "predicted": "AGnplitasikasi Nasional yangN mengambat"
+          "predicted": "AGerup and dan Inocimpan ekstatolog"
         }
       ],
-      "eval_duration_sec": 2.86
+      "eval_duration_sec": 2.83
     },
     "Tiny-01-GK-v1.0-20M": {
       "model_label": "Tiny-01-GK-v1.0-20M",
@@ -177,7 +177,7 @@
           "suite": "static_knowledge",
           "question": "Berapakah nomor atom dari unsur kimia Hidrogen?",
           "expected": "1",
-          "predicted": "Ibu kota Korea Selatan adalah Daruss"
+          "predicted": "Ibu kota Swiss adalah Konstantinopel"
         },
         {
           "suite": "static_knowledge",
@@ -189,7 +189,7 @@
           "suite": "static_knowledge",
           "question": "Berapakah nomor atom dari unsur kimia Helium?",
           "expected": "2",
-          "predicted": "Ibu kota Swiss adalah Venezuel"
+          "predicted": "Ibu kota Korea Selatan adalah Daruss"
         },
         {
           "suite": "static_knowledge",
@@ -201,7 +201,7 @@
           "suite": "temporal_knowledge",
           "question": "Siapa Presiden Republik Indonesia pada tahun 2026?",
           "expected": "Prabowo Subianto",
-          "predicted": "Ibu kota Korea Selatan adalah Bumi."
+          "predicted": "Ibu kota Korea Utara adalah Bumi."
         },
         {
           "suite": "temporal_knowledge",
@@ -210,7 +210,7 @@
           "predicted": "Ibu kota Korea Selatan adalah Bumi."
         }
       ],
-      "eval_duration_sec": 4.76
+      "eval_duration_sec": 3.08
     },
     "Baseline-BumbleCore-12M": {
       "model_label": "Baseline-BumbleCore-12M",
@@ -309,7 +309,7 @@
           "predicted": "a a a a a a a a a a a a a a a a a a a a"
         }
       ],
-      "eval_duration_sec": 13.52
+      "eval_duration_sec": 12.01
     }
   }
 }

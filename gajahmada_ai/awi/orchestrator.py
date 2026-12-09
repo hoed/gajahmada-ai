@@ -6,7 +6,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import re
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from gajahmada_ai.runtime_controls.store import bump_counter
 
 from gajahmada_ai.awi.crawler import AWIWebCrawler
 from gajahmada_ai.awi.fusion import (
@@ -35,7 +37,11 @@ class AWIOrchestrator:
         temp_store: Optional[TemporaryWebEvidenceStore] = None,
         gkds_bridge: Optional[VerifiedGKDSIngestionBridge] = None,
         model_router: Optional[Any] = None,
+        enabled_gate: Optional[Callable[[], bool]] = None,
     ):
+        # Runtime ON/OFF gate (AWI control), read on every call. None keeps legacy behavior (enabled).
+        # A gate that raises is treated as OFF: no external acquisition without a confirmed setting.
+        self._enabled_gate = enabled_gate
         self.router = router or AWIQueryRouter()
         self.search_engine = search_engine or AWISearchEngine()
         self.crawler = crawler or AWIWebCrawler()
@@ -47,11 +53,50 @@ class AWIOrchestrator:
         self.model_router = model_router
         self._recent_sources: List[Dict[str, Any]] = []
 
+    def is_enabled(self) -> bool:
+        if self._enabled_gate is None:
+            return True
+        try:
+            return bool(self._enabled_gate())
+        except Exception:
+            return False
+
+    def disabled_result(self) -> Dict[str, Any]:
+        """Result shape while AWI is OFF: no search, crawl, temp cache, or external evidence."""
+        ts_now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        return {
+            "answer": "",
+            "intelligence_mode": "AWI_DISABLED",
+            "search_performed": False,
+            "sources": [],
+            "evidence_status": "NOT_ACQUIRED",
+            "stages": [{"stage": "AWI Control", "status": "DISABLED"}],
+            "retrieval_metadata": {
+                "routing_decision": None,
+                "search_provider": [],
+                "search_latency_ms": 0.0,
+                "search_results_count": 0,
+                "crawled_pages_count": 0,
+                "accepted_sources_count": 0,
+                "retrieval_latency_ms": 0.0,
+                "generation_latency_ms": 0.0,
+                "used_gnnm": False,
+                "used_model_id": None,
+                "selected_model": "auto",
+                "preferred_backend": None,
+                "awi_enabled": False,
+                "final_answer_status": "AWI_DISABLED",
+            },
+            "timestamps": {"retrieved_at": ts_now, "total_latency_ms": 0.0},
+            "errors": ["awi_disabled"],
+        }
+
     def status(self) -> Dict[str, Any]:
         configured = self.search_engine.configured_providers()
         return {
             "module": "GajahMada Automatic Web Intelligence (AWI)",
             "active": True,
+            "runtime_enabled": self.is_enabled(),
             "configured_search_providers": configured,
             "optional_api_providers": {
                 "brave_search": "brave_search" in configured,
@@ -83,6 +128,9 @@ class AWIOrchestrator:
         selected_model: Optional[str] = None,
         use_neural: bool = True,
     ) -> Dict[str, Any]:
+        if not self.is_enabled():
+            # AWI OFF: no search, crawl, temp-cache lookup, or background work.
+            return self.disabled_result()
         t_start = time.time()
         stages: List[Dict[str, str]] = [{"stage": "Internal Knowledge Search", "status": "COMPLETED"}]
         errors: List[str] = []
@@ -143,12 +191,14 @@ class AWIOrchestrator:
             else:
                 if explicit_urls:
                     stages.append({"stage": "Web Search", "status": "SKIPPED_EXPLICIT_URL"})
+                    bump_counter("awi_crawl_count", timestamp=datetime.now(timezone.utc).isoformat())
                     crawl_res = self.crawler.crawl_urls(explicit_urls)
                     raw_items = crawl_res.get("pages") or []
                     errors.extend(f"{e['url']}: {e['error']}" for e in (crawl_res.get("errors") or []))
                     stages.append({"stage": "Crawling Sources", "status": "COMPLETED" if raw_items else "FAILED"})
                 else:
                     search_performed = True
+                    bump_counter("awi_search_count", timestamp=datetime.now(timezone.utc).isoformat())
                     search_res = self.search_engine.search(
                         query,
                         max_results=5,
@@ -172,6 +222,8 @@ class AWIOrchestrator:
                         ]
                         rich_urls = {h["url"] for h in rich_hits}
                         urls_to_crawl = [h["url"] for h in hits if h.get("url") and h["url"] not in rich_urls][:3]
+                        if urls_to_crawl:
+                            bump_counter("awi_crawl_count", timestamp=datetime.now(timezone.utc).isoformat())
                         crawl_res = self.crawler.crawl_urls(urls_to_crawl) if urls_to_crawl else {"crawled_count": 0, "pages": [], "errors": []}
                         crawled_pages = crawl_res.get("pages") or []
                         crawled_urls = {p["source_url"] for p in crawled_pages}
@@ -193,6 +245,7 @@ class AWIOrchestrator:
                 web_assessment = self.validator.assess_evidence_set(query, raw_items)
                 stages.append({"stage": "Validating Evidence", "status": web_assessment["evidence_status"]})
                 if web_assessment.get("accepted_sources"):
+                    bump_counter("awi_success", timestamp=datetime.now(timezone.utc).isoformat())
                     self.temp_store.put(query, web_assessment)
                     for src in web_assessment["accepted_sources"]:
                         self._recent_sources.append(src)
