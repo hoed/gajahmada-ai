@@ -25,7 +25,7 @@ param(
     [int]$TargetTokens = 50000000,
     [string]$TrainerArgs = "",
     [string]$RepoId = "Hoedhud/GNNM_bumblecore_300m",
-    [string]$Pin = "fff84b1ac8e58e0d69a63b8b77ff4991f11e220a",  # resolved after commit; see note at bottom
+    [string]$Pin = "204dc82d2e38f5a9bd53bb20dcc8b321e24882b4",  # commit containing the 25-step/10%-milestone upload policy
     [string]$RepoUrl = "https://raw.githubusercontent.com/hoed/gajahmada-ai"
 )
 
