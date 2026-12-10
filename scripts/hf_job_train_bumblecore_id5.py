@@ -42,6 +42,9 @@ import time
 import unicodedata
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+# Pinned commit so training jobs always run against a known code version.
+PINNED_COMMIT = "fa99a366dcf394fed71971af762805a44b4e601d"
+
 
 def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
     """Ensure gajahmada_ai package is importable (local workspace, git clone, or GitHub tarball)."""
@@ -54,7 +57,11 @@ def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
         try:
             print(f"[SETUP] Cloning gajahmada-ai into {repo_dir} ...", flush=True)
             subprocess.run(
-                ["git", "clone", "--depth", "1", "https://github.com/hoed/gajahmada-ai.git", repo_dir],
+                ["git", "clone", "https://github.com/hoed/gajahmada-ai.git", repo_dir],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", repo_dir, "checkout", "--detach", PINNED_COMMIT],
                 check=True,
             )
         except Exception as git_exc:
@@ -64,7 +71,7 @@ def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
             import httpx
 
             resp = httpx.get(
-                "https://github.com/hoed/gajahmada-ai/archive/refs/heads/main.tar.gz",
+                f"https://github.com/hoed/gajahmada-ai/archive/{PINNED_COMMIT}.tar.gz",
                 timeout=60.0,
                 follow_redirects=True,
             )
@@ -72,7 +79,7 @@ def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
             os.makedirs(repo_dir, exist_ok=True)
             with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:gz") as tf:
                 tf.extractall("/tmp")
-            extracted = "/tmp/gajahmada-ai-main"
+            extracted = f"/tmp/gajahmada-ai-{PINNED_COMMIT[:12]}"
             if os.path.isdir(os.path.join(extracted, "gajahmada_ai")):
                 repo_dir = extracted
     if repo_dir not in sys.path:

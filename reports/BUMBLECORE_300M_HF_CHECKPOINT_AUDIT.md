@@ -59,6 +59,11 @@ README pada kedua sumber menyatakan nilainya disinkronkan otomatis dari artifact
 - Validasi val_loss terhadap split dataset.
 - run_metadata.json tidak ditemukan di HF maupun lokal.
 
+## Status keputusan (update 2026-12-11)
+
+- URL clone notebook/script HF Job sudah diganti ke `https://github.com/hoed/gajahmada-ai` dengan commit terkunci (PINNED_COMMIT di scripts/hf_job_train_bumblecore_id5.py), termasuk fallback tarball.
+- Sumber checkpoint otoritatif: BELUM DIPUTUSKAN. Menunggu pilihan eksplisit pemilik (HF step 7.496 atau lokal step 7.421). Tidak ada salinan yang ditimpa.
+
 ## Keputusan yang belum diambil
 
 Sumber otoritatif belum ditentukan. Kandidatnya:
