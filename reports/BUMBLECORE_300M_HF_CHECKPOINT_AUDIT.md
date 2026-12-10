@@ -62,7 +62,8 @@ README pada kedua sumber menyatakan nilainya disinkronkan otomatis dari artifact
 ## Status keputusan (update 2026-12-11)
 
 - URL clone notebook/script HF Job sudah diganti ke `https://github.com/hoed/gajahmada-ai` dengan commit terkunci (PINNED_COMMIT di scripts/hf_job_train_bumblecore_id5.py), termasuk fallback tarball.
-- Sumber checkpoint otoritatif: BELUM DIPUTUSKAN. Menunggu pilihan eksplisit pemilik (HF step 7.496 atau lokal step 7.421). Tidak ada salinan yang ditimpa.
+- Sumber checkpoint otoritatif: DIPUTUSKAN 2026-12-11 oleh pemilik — versi Hugging Face (step 7.496, release bumblecore-2.8.3) menjadi acuan. Metadata salinan lokal models/bumblecore-300m-card-sync telah disinkronkan dari HF commit 615857d, dan bobot lokal step 7.421 ditandai deprecated via WEIGHTS_DEPRECATED_NOTICE.md. Tidak ada bobot yang ditimpa.
+- Catatan terbuka: artefak otoritatif HF masih menyimpan lm_head terpisah (F32) padahal config tie_embeddings=true, dan total parameter header 336.118.784 tidak cocok dengan manifest 303.350.784 (bf16). Ketidakkonsistenan ini harus diselesaikan di sisi HF (re-export atau perbaikan manifest) sebelum publikasi; gate `assert_publication_ready` di gajahmada_ai/gnnm/readiness.py akan menolaknya.
 
 ## Keputusan yang belum diambil
 

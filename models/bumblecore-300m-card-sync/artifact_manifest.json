@@ -1,32 +1,33 @@
 {
   "format": "custom_gnnm_native",
-  "release": "2.9.1",
+  "release": "bumblecore-2.8.3",
   "transformers_auto_compatible": false,
   "safetensors_exported": true,
-  "exported_at": "2026-12-10T15:49:35.469948+00:00",
+  "exported_at": "2026-12-10T17:05:07.979675+00:00",
   "model_name": "GNNM-BumbleCore-300M",
   "exact_parameters": 303350784,
   "repo_id": "Hoedhud/GNNM_bumblecore_300m",
   "training_status": "TRAINED_WITH_PROVENANCE",
   "training_provenance": {
     "stage": "pretraining",
-    "actual_steps": 1825,
-    "global_step": 7421,
-    "actual_tokens_processed": 245137408,
-    "val_loss": 4.18924
+    "actual_steps": 1900,
+    "global_step": 7496,
+    "actual_tokens_processed": 247595008,
+    "val_loss": 4.18248,
+    "dataset_manifest_sha256": null,
+    "tokenizer_sha256": null
   },
-  "source_checkpoint_sha256": "d53e075d1596502b7c1e526592f3c138f55cbe92c9f4164ea7d610786828c91b",
+  "source_checkpoint_sha256": "245e6d9a4e4345d038a112c1ff91bf02e7071658d2b1b8edd7987caced8d54db",
   "config_tokenizer_consistent": true,
   "excludes_optimizer_state": true,
   "files_sha256": {
     "config.json": "7c7d1218429fd0746fe35d0b0b52367d39a8e1c831cd9a1def0842a41388a97b",
     "tokenizer.json": "002ba9e31434acd06cd4b62a50dadeee832f2aab287a7c4032bd1c95b74d21ba",
     "generation_config.json": "809dc40d09b11ce30f3818d4524f789aa48093b8a18998b0b6fc6c7d5d7b8759",
-    "model.pt": "cc69b2fc398700f14ca560dbd37d9d09b407cfc79f17b2d51587e81a6f1b9e4b",
-    "model.safetensors": "71bce376f97b72de8b96e26307fbec46cfdb94e5beba9e0b8e4d783b5fbb4eac",
-    "README.md": "d6293936cc001a99a7be34dbb00c914653955fe4d4736db374c5508e946542ca",
-    "assets/training_progress.svg": "778b852dc6ab8e7694adf73a4346dd698b8d5da926f033b0bfd5ce715594c40e",
+    "model.pt": "f1641557a0a4cc627da9e12be9d7421bf21c7decd332a889d4dbda4c98c5b58f",
+    "model.safetensors": "c3ecb653eff101fe90dd0dbdfd6c0cf34f33f35d576e3a537d65520640103c62",
+    "README.md": "b8e92bc56f5a1f6bac8a247e3065b82974e68e0710396f4346c7021d68241a5d",
+    "assets/training_progress.svg": "dcc72f80a2bfcbce094cad11fbdf17310420bcc42fa1cfc4d187a329db9f218f",
     "assets/corpus_mix_chart.svg": "c70d17c690f3849564543f2a3e9ea0aee75fea2c2db125526ff8396c9e9c7e43"
-  },
-  "card_synced_at": "2026-12-10T15:59:05.604671+00:00"
+  }
 }
