@@ -105,21 +105,24 @@ def assert_tie_embeddings_consistency(
 ) -> Dict[str, Any]:
     """Cross-check ``tie_embeddings``/declared dtype against a safetensors header.
 
-    Catches the exact defect observed in the 2026-12-11 checkpoint audit:
-    config declares ``tie_embeddings: true`` and bf16 weights, but the artifact
-    stores a separate ``lm_head.weight`` in F32.
+    Codebase convention (gajahmada_ai/gnnm/integrity.py, bumblecore/export.py):
+    a model with ``tie_embeddings=true`` exports ``lm_head.weight`` as a value
+    clone of ``token_emb.weight`` because safetensors cannot store shared
+    storage. Therefore a separate ``lm_head.weight`` entry is NOT an error when
+    tied; the gate instead enforces the declared dtype.
+
+    Catches the defect observed in the 2026-12-11 checkpoint audit: config
+    declares bf16 weights but the artifact stored everything in F32.
     """
     tensors: Mapping[str, Any] = header.get("tensors", {})
     problems: List[str] = []
 
     tied = bool(config.get("tie_embeddings", False))
     has_lm_head = "lm_head.weight" in tensors
-    if tied and has_lm_head:
-        problems.append(
-            "config declares tie_embeddings=true but the safetensors header stores a separate lm_head.weight."
-        )
 
-    expected_dtype = str(config.get("torch_dtype") or config.get("dtype") or "").lower()
+    expected_dtype = str(
+        config.get("torch_dtype") or config.get("precision") or config.get("dtype") or ""
+    ).lower()
     if expected_dtype:
         dtype_map = {"float16": "f16", "half": "f16", "bfloat16": "bf16", "float32": "f32", "float": "f32"}
         expected_st = dtype_map.get(expected_dtype, expected_dtype)
@@ -166,9 +169,13 @@ def assert_publication_ready(
         if c_val is not None and m_val is not None and int(c_val) != int(m_val):
             problems.append(f"config/manifest disagree on {field}: {c_val} vs {m_val}.")
 
-    # parameter count = product of shapes summed over tensors
+    # Parameter count follows the manifest convention: parameters() counts a
+    # tied lm_head once, so exclude the exported duplicate when tied.
+    header_tensors: Mapping[str, Any] = header.get("tensors", {})
+    tied = bool(config.get("tie_embeddings", False))
+    counted = {k: t for k, t in header_tensors.items() if not (tied and k == "lm_head.weight")}
     param_count = 0
-    for t in header.get("tensors", {}).values():
+    for t in counted.values():
         if not isinstance(t, Mapping):
             continue
         shape = [int(d) for d in t.get("shape", [])]

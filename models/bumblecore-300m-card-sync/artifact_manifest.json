@@ -3,7 +3,7 @@
   "release": "bumblecore-2.8.3",
   "transformers_auto_compatible": false,
   "safetensors_exported": true,
-  "exported_at": "2026-12-10T17:05:07.979675+00:00",
+  "exported_at": "2026-12-10T19:14:14.684220+00:00",
   "model_name": "GNNM-BumbleCore-300M",
   "exact_parameters": 303350784,
   "repo_id": "Hoedhud/GNNM_bumblecore_300m",
@@ -25,9 +25,13 @@
     "tokenizer.json": "002ba9e31434acd06cd4b62a50dadeee832f2aab287a7c4032bd1c95b74d21ba",
     "generation_config.json": "809dc40d09b11ce30f3818d4524f789aa48093b8a18998b0b6fc6c7d5d7b8759",
     "model.pt": "f1641557a0a4cc627da9e12be9d7421bf21c7decd332a889d4dbda4c98c5b58f",
-    "model.safetensors": "c3ecb653eff101fe90dd0dbdfd6c0cf34f33f35d576e3a537d65520640103c62",
+    "model.safetensors": "440c5ad693995569368667ec933d7807a7ef58fb990862fef64beb0fd1696b0d",
     "README.md": "b8e92bc56f5a1f6bac8a247e3065b82974e68e0710396f4346c7021d68241a5d",
     "assets/training_progress.svg": "dcc72f80a2bfcbce094cad11fbdf17310420bcc42fa1cfc4d187a329db9f218f",
     "assets/corpus_mix_chart.svg": "c70d17c690f3849564543f2a3e9ea0aee75fea2c2db125526ff8396c9e9c7e43"
-  }
+  },
+  "weights_precision": "bf16",
+  "tie_embeddings": true,
+  "tied_lm_head_export_convention": "lm_head.weight is a value clone of token_emb.weight (safetensors cannot store shared storage); unique parameter count = exact_parameters",
+  "reexport_note": "2026-12-11: model.safetensors re-exported from the 2026-12-10 F32 artifact to bf16 per config precision; strict load verified, top-1 logits agreement 100% vs F32 reference. model.pt unchanged (full-precision F32 resume checkpoint)."
 }

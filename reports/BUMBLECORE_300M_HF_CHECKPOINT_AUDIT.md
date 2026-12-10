@@ -59,11 +59,20 @@ README pada kedua sumber menyatakan nilainya disinkronkan otomatis dari artifact
 - Validasi val_loss terhadap split dataset.
 - run_metadata.json tidak ditemukan di HF maupun lokal.
 
+## Resolusi inkonsistensi artefak HF (2026-12-11)
+
+- Diagnosis ulang: `lm_head.weight` terpisah BUKAN defect — konvensi export codebase (integrity.py, bumblecore/export.py) memang menyimpan klon nilai token_emb.weight karena safetensors tidak bisa menyimpan shared storage, dan strict load (inference.py:483) mengharuskan kedua key ada.
+- Defect sebenarnya hanya dtype: file F32 vs config `precision: bf16`. Param count 336.118.784 vs manifest 303.350.784 adalah artefak penghitungan (manifest menghitung param tied sekali via model.parameters()).
+- Perbaikan: model.safetensors di-re-export ke bf16 dari artefak HF step 7.496 (bukan dari salinan lokal). model.pt TIDAK diubah (tetap F32, checkpoint resume presisi penuh).
+- Verifikasi: strict load OK (kedua arah), tied clone identik setelah cast, top-1 logits agreement 100% vs referensi F32 pada 64 posisi acak, deviasi relatif mean 0,71%, unique params 303.350.784 cocok manifest.
+- Gate: assert_publication_ready MENOLAK artefak lama (F32) dan MENERIMA artefak baru.
+- Commit HF: model.safetensors effd6693028419cf3b1ca0c15cad9bde5c59d761 (sha256 440c5ad6...), artifact_manifest.json 03d84eb3a5049acd42c6783b1e1ff22d47a05d3b.
+
 ## Status keputusan (update 2026-12-11)
 
 - URL clone notebook/script HF Job sudah diganti ke `https://github.com/hoed/gajahmada-ai` dengan commit terkunci (PINNED_COMMIT di scripts/hf_job_train_bumblecore_id5.py), termasuk fallback tarball.
 - Sumber checkpoint otoritatif: DIPUTUSKAN 2026-12-11 oleh pemilik — versi Hugging Face (step 7.496, release bumblecore-2.8.3) menjadi acuan. Metadata salinan lokal models/bumblecore-300m-card-sync telah disinkronkan dari HF commit 615857d, dan bobot lokal step 7.421 ditandai deprecated via WEIGHTS_DEPRECATED_NOTICE.md. Tidak ada bobot yang ditimpa.
-- Catatan terbuka: artefak otoritatif HF masih menyimpan lm_head terpisah (F32) padahal config tie_embeddings=true, dan total parameter header 336.118.784 tidak cocok dengan manifest 303.350.784 (bf16). Ketidakkonsistenan ini harus diselesaikan di sisi HF (re-export atau perbaikan manifest) sebelum publikasi; gate `assert_publication_ready` di gajahmada_ai/gnnm/readiness.py akan menolaknya.
+- Catatan terbuka: TELAH DISELESAIKAN 2026-12-11 — safetensors HF kini bf16 sesuai config; lihat bagian "Resolusi inkonsistensi artefak HF". Gate assert_publication_ready kini menerimanya.
 
 ## Keputusan yang belum diambil
 

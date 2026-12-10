@@ -13,10 +13,10 @@ README.md, artifact_manifest.json) have been synced from the HF copy.
 
 Known caveats on the authoritative HF artifact (see
 reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md):
-- safetensors stores a separate lm_head.weight (F32) despite
-  tie_embeddings=true in config;
-- total header params 336,118,784 (F32) vs manifest exact_parameters
-  303,350,784 (bf16).
-
-Do not delete this notice until the HF artifact dtype/tie-embeddings
-inconsistency is resolved.
+- RESOLVED 2026-12-11: model.safetensors re-exported to bf16 per config
+  precision (HF commit effd6693, sha256 440c5ad6...); strict load verified,
+  top-1 logits agreement 100% vs F32 reference.
+- model.pt remains the full-precision F32 resume checkpoint and is
+  intentionally NOT cast to bf16.
+- The separate lm_head.weight entry in safetensors is the codebase's tied-
+  weight export convention (a value clone of token_emb.weight), not a defect.
