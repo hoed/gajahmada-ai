@@ -313,6 +313,36 @@ def _extract_cve_record(row: Dict[str, Any]) -> Optional[str]:
     return _clean_doc("\n".join(parts), min_chars=60)
 
 
+def _extract_bitcoin_yahoo_news(row: Dict[str, Any]) -> Optional[str]:
+    title = _non_empty(row.get("title"))
+    body = _non_empty(row.get("article_text"))
+    if not body:
+        return None
+    raw = f"{title}\n\n{body}".strip() if title else body
+    return _clean_doc(raw, min_chars=120)
+
+
+def _extract_tourism_destination(row: Dict[str, Any]) -> Optional[str]:
+    dest = _non_empty(row.get("destination"))
+    desc = _non_empty(row.get("description"))
+    if not dest or not desc:
+        return None
+    province = _non_empty(row.get("province"))
+    dtype = _non_empty(row.get("type"))
+    best_time = _non_empty(row.get("best_time"))
+    ticket = _non_empty(row.get("ticket_range"))
+    parts = [f"Destinasi wisata {dest}"]
+    loc_bits = ", ".join(b for b in (province, f"tipe {dtype}" if dtype else "") if b)
+    if loc_bits:
+        parts.append(f"Lokasi: {loc_bits}")
+    parts.append(desc)
+    if best_time:
+        parts.append(f"Waktu terbaik berkunjung: {best_time}")
+    if ticket:
+        parts.append(f"Informasi tiket: {ticket}")
+    return _clean_doc("\n".join(parts), min_chars=60)
+
+
 DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     # 1. Indonesian Language (0.34)
     "fineweb2_id": {
@@ -453,6 +483,24 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
         "category": "programming",
         "weight": 0.04,
         "factory": lambda: _stream_hf_text("iamtarun/python_code_instructions_18k_alpaca", None, "train", _extract_code_instruct),
+    },
+    # --- Topic-expansion streams (owner decision 2026-12-11: bitcoin + tourism
+    # + cybersecurity together target ~30% of the mixture. Approved-weight sum
+    # without these is 0.71; 0.10 each -> 0.30/1.01 ~= 29.7% effective share.) ---
+    "bitcoin_news_yahoo": {
+        "category": "knowledge",
+        "weight": 0.10,
+        "factory": lambda: _stream_hf_text("edaschau/bitcoin_news", None, "train", _extract_bitcoin_yahoo_news),
+    },
+    "tourism_id": {
+        "category": "tourism",
+        "weight": 0.10,
+        "factory": lambda: _stream_hf_text("LorthGyu/indonesian-tourism", None, "train", _extract_tourism_destination),
+    },
+    "cyber_controls": {
+        "category": "knowledge",
+        "weight": 0.10,
+        "factory": lambda: _stream_hf_text("nuhmanpk/cybersecurity-controls-instructions", None, "train", _extract_messages_doc),
     },
 }
 

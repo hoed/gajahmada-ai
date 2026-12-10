@@ -81,6 +81,7 @@ ATTRIBUTION_OR_SHAREALIKE_TRAINING = {
     "ODC-By-1.0",
     "Open-Government-ID",
     "CDLA-Permissive-2.0",
+    "OpenRAIL",  # Responsible AI License: permissive for training with use-based restrictions
 }
 RESTRICTED_OR_NON_COMMERCIAL = {
     "CC-BY-NC-4.0",
@@ -765,6 +766,10 @@ STREAM_SOURCE_LICENSES: Dict[str, Tuple[str, str]] = {
     "cve_records": ("UNKNOWN", "LICENSE_REVIEW_REQUIRED"),
     "codeparrot": ("MIT", "APPROVED_FOR_TRAINING"),  # Filtered to permissive code licenses
     "code_instruct": ("Apache-2.0", "APPROVED_FOR_COMMERCIAL_USE"),
+    # Topic-expansion streams (owner decision 2026-12-11, ~30% of mixture combined)
+    "bitcoin_news_yahoo": ("OpenRAIL", "APPROVED_FOR_TRAINING"),
+    "tourism_id": ("MIT", "APPROVED_FOR_COMMERCIAL_USE"),
+    "cyber_controls": ("CC-BY-4.0", "APPROVED_FOR_TRAINING"),
 }
 
 
