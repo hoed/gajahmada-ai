@@ -77,3 +77,15 @@ def _isolate_registry_database_backend():
         yield
     finally:
         GUNEPersistentStore.__init__ = original_init
+
+
+@pytest.fixture(autouse=True)
+def _reset_server_rate_limiter():
+    """Prevent shared in-memory TestClient IP rate-limit exhaustion across unrelated test functions."""
+    import sys
+
+    srv = sys.modules.get("gajahmada_ai.api.server")
+    rl = getattr(srv, "rate_limiter", None) if srv is not None else None
+    if rl is not None and hasattr(rl, "_buckets"):
+        rl._buckets.clear()
+    yield
