@@ -1015,7 +1015,25 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def assert_windows_host() -> None:
+    """Training policy (owner, 2026-12-11): LOCAL BumbleCore training runs ONLY on Windows.
+
+    All other training (Linux servers, HF Jobs, macOS, containers) is forbidden.
+    Non-Windows training must go through the Google Colab script instead
+    (scripts/colab_train_bumblecore_300m.py / notebooks/colab_train_bumblecore_300m.ipynb).
+    """
+    import platform
+
+    if platform.system() != "Windows":
+        raise RuntimeError(
+            "TRAINING_HOST_FORBIDDEN: local BumbleCore training is restricted to Windows hosts "
+            f"(detected {platform.system()}). Use "
+            "scripts/colab_train_bumblecore_300m.py on Google Colab for GPU training instead."
+        )
+
+
 def main() -> int:
+    assert_windows_host()
     args = parse_args()
     if args.dry_run_check:
         cat_totals: Dict[str, float] = {}

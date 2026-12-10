@@ -10,16 +10,17 @@
 # ]
 # ///
 """
-GajahMada GNNM-BumbleCore-300M — Hugging Face Jobs Continuation Training (unified 30-stream mixture).
+GajahMada GNNM-BumbleCore-300M — Google Colab Continuation Training (unified 30-stream mixture).
 
-Replaces the retired hf_job_train_bumblecore_id5.py (5-dataset mixture). This job
-runs the SAME data pipeline as scripts/train_bumblecore_300m_local.py:
-DATASET_STREAMS (30 streams, 5 categories + tourism) filtered through
-governance (filter_approved_stream_keys), packed by CategoryTokenPacker, with
-validation from the strictly disjoint held-out corpus (build_disjoint_validation_sequences).
+Training policy (owner, 2026-12-11): local training runs ONLY on Windows
+(scripts/train_bumblecore_300m_local.py); ALL other training runs ONLY on
+Google Colab via this script. No other machines are permitted.
 
-Resumes from Hoedhud/GNNM_bumblecore_300m (bf16 artifact, exact 303,350,784 params,
-gnnm-bpe-v1 32k vocab) and pushes verified exports back to the same repo.
+This script runs the SAME data pipeline as the Windows local trainer:
+DATASET_STREAMS (30 streams) filtered through governance
+(filter_approved_stream_keys), packed by CategoryTokenPacker, validated on the
+strictly disjoint held-out corpus, then exported with parity checks and pushed
+back to Hoedhud/GNNM_bumblecore_300m.
 """
 from __future__ import annotations
 
@@ -33,46 +34,44 @@ import subprocess
 import sys
 from typing import Any, Dict, List
 
-# Pinned commit so training jobs always run against a known code version.
+# Pinned commit so Colab always trains against a known code version.
 PINNED_COMMIT = "bb7975e2561aa1f5eea8ff3d5b2c7c33d6867a06"  # unified 30-stream mixture training
 
 
-def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
-    """Ensure gajahmada_ai + scripts packages are importable (local workspace, git clone, or tarball)."""
+def assert_colab_host() -> None:
+    """Refuse to run anywhere except Google Colab (owner training policy 2026-12-11)."""
+    import platform
+
+    in_colab = (
+        "google.colab" in sys.modules
+        or bool(os.environ.get("COLAB_GPU"))
+        or os.path.isdir("/content")
+    )
+    if not in_colab:
+        raise RuntimeError(
+            "TRAINING_HOST_FORBIDDEN: this training script may only run on Google Colab "
+            f"(detected {platform.system()}). Windows hosts must use "
+            "scripts/train_bumblecore_300m_local.py instead."
+        )
+
+
+def ensure_repo_on_path(repo_dir: str = "/content/gajahmada-ai") -> None:
+    """Ensure gajahmada_ai + scripts packages are importable inside Colab (clone at the pinned commit if absent)."""
     here = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     if os.path.isdir(os.path.join(here, "gajahmada_ai")):
         if here not in sys.path:
             sys.path.insert(0, here)
         return
     if not os.path.isdir(os.path.join(repo_dir, "gajahmada_ai")):
-        try:
-            print(f"[SETUP] Cloning gajahmada-ai at {PINNED_COMMIT} into {repo_dir} ...", flush=True)
-            subprocess.run(
-                ["git", "clone", "https://github.com/hoed/gajahmada-ai.git", repo_dir],
-                check=True,
-            )
-            subprocess.run(
-                ["git", "-C", repo_dir, "checkout", "--detach", PINNED_COMMIT],
-                check=True,
-            )
-        except Exception as git_exc:
-            print(f"[SETUP] git clone unavailable ({git_exc}); downloading pinned tarball ...", flush=True)
-            import io
-            import tarfile
-            import httpx
-
-            resp = httpx.get(
-                f"https://github.com/hoed/gajahmada-ai/archive/{PINNED_COMMIT}.tar.gz",
-                timeout=60.0,
-                follow_redirects=True,
-            )
-            resp.raise_for_status()
-            os.makedirs(repo_dir, exist_ok=True)
-            with tarfile.open(fileobj=io.BytesIO(resp.content), mode="r:gz") as tf:
-                tf.extractall("/tmp")
-            extracted = f"/tmp/gajahmada-ai-{PINNED_COMMIT[:12]}"
-            if os.path.isdir(os.path.join(extracted, "gajahmada_ai")):
-                repo_dir = extracted
+        print(f"[SETUP] Cloning gajahmada-ai at {PINNED_COMMIT} into {repo_dir} ...", flush=True)
+        subprocess.run(
+            ["git", "clone", "https://github.com/hoed/gajahmada-ai.git", repo_dir],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", repo_dir, "checkout", "--detach", PINNED_COMMIT],
+            check=True,
+        )
     if repo_dir not in sys.path:
         sys.path.insert(0, repo_dir)
 
@@ -197,13 +196,31 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--val-seqs", type=int, default=48)
     p.add_argument("--push-every-steps", type=int, default=250)
     p.add_argument("--log-every-steps", type=int, default=10)
-    p.add_argument("--work-dir", default="/tmp/bumblecore_unified_run")
+    p.add_argument("--work-dir", default="/content/bumblecore_unified_run")
     p.add_argument("--no-push", action="store_true")
-    p.add_argument("--dry-run-check", action="store_true", help="Verify imports & stream plan only, no GPU training.")
+    p.add_argument("--dry-run-check", action="store_true", help="Verify imports & stream plan only, no GPU training (allowed outside GPU check).")
     return p.parse_args()
 
 
+def resolve_hf_token() -> str:
+    """HF token from env, else from Colab Secrets (userdata)."""
+    token = os.environ.get("HF_TOKEN")
+    if token:
+        return token
+    try:
+        from google.colab import userdata
+
+        os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
+    except Exception as exc:
+        raise RuntimeError(
+            "HF_TOKEN not found: set it in Colab Secrets (sidebar > Secrets > HF_TOKEN) "
+            "or via os.environ before training."
+        ) from exc
+    return os.environ["HF_TOKEN"]
+
+
 def main() -> int:
+    assert_colab_host()
     args = parse_args()
     ensure_repo_on_path()
 
@@ -225,6 +242,8 @@ def main() -> int:
     if args.dry_run_check:
         print("[DRY-RUN] Imports, stream plan & governance filter OK.", flush=True)
         return 0
+
+    resolve_hf_token()
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU is required for BumbleCore-300M training.")
