@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Ingestion deduplication no longer permanently blocks a document (`gajahmada_ai/knowledge/ingestion.py`, `retriever.py`, `source_registry.py`):** `ingest_text()` registers a source before embedding its chunks, and deduplication matched the SHA-256 hash alone. An ingest interrupted between registration and indexing left a registry entry with zero chunks, so every later attempt returned `DUPLICATE_SKIPPED` and the document could never be indexed again. Deduplication now requires the source to own indexed chunks (`count_records_for_source`); orphan registry entries are discarded via the new `SourceRegistry.discard()` and re-ingested. Covered by `tests/knowledge/test_ingestion_dedup_repair.py`.
+- **Test suite no longer writes to live infrastructure (`tests/conftest.py`, `gajahmada_ai/storage/supabase_store.py`, `gajahmada_ai/api/server.py`):** The suite previously connected to the Supabase production registry instead of per-test temp databases. Three causes: (1) `load_dotenv_file()` injected the developer `.env` (including a live `DATABASE_URL`) into every test process and had no `PYTEST_CURRENT_TEST` guard; (2) `GUNEPersistentStore` preferred an ambient PostgreSQL URL over its explicit `db_path` argument, so `db_path=tmp_path/...` was ignored; (3) without `GAJAHMADA_DATA_DIR` the suite shared the repository's real `knowledge_store/`. Both `.env` loaders now honour `GAJAHMADA_DISABLE_DOTENV`, and `tests/conftest.py` disables `.env` loading, strips ambient registry configuration, redirects `GAJAHMADA_DATA_DIR` to a throwaway directory, and fails fast if an ambient PostgreSQL URL is present. Result: **`484 passed, 27 skipped, 0 failed`** (previously `8 failed, 470 passed`).
+
+### Added
+- **`docs/TEST_ENVIRONMENT_ISOLATION.md`:** Authoritative reference for the isolation invariant, the failure analysis, the guard rails, and the verification procedure.
+- **`scripts/cleanup_test_data_20261210.sql`:** One-off, single-transaction cleanup for rows written by pre-fix test runs (fixed test deployment IDs, test `runtime_control_audit` rows, runtime-control version drift). Aborts if any targeted enrollment is `ACTIVE` and leaves genuine data untouched.
+- **`GAJAHMADA_DISABLE_DOTENV` environment variable:** Skips `.env` loading entirely. Documented in `.env.example`; set automatically by the test suite.
+
+### Changed
+- **Documentation synchronized with current state:** README verified-test figures and isolation guarantees, whitepaper maturity boundaries (EN/ID), roadmap release header, production-readiness report, and Vercel deployment guide (`DATABASE_URL` precedence over `GAJAHMADA_REGISTRY_DB_PATH`).
+- **Security posture note:** local `.env` should be `0600` (`chmod 600 .env`); the generated `knowledge_store/admin_api.key` was already `0600`.
+
+---
+
 ## [2.9.1] - 2026-12-07 — Unified Survival Core × Bitcoin Resilience, GDPACS, GUNE Universal Node Enrollment & 3D Brain UI
 
 ### Added & Hardened

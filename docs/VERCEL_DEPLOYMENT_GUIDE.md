@@ -33,6 +33,8 @@
 | `GAJAHMADA_NODE_PRIVATE_KEY_B64` | Required for GUNE Fork | Persistent 32-byte Ed25519 private key (URL-safe Base64) for independent Vercel forks enrolling via GUNE without relying on `/tmp`. |
 | `GAJAHMADA_GUNE_CENTRAL_URL` | Optional | Central GajahMada HTTPS URL for `VercelNodeAdapter` automatic fork enrollment & heartbeat. |
 | `GAJAHMADA_REGISTRY_DATABASE_URL` | Optional (Central) | Shared PostgreSQL URL (`postgresql://...`) for multi-instance GUNE/GDPACS persistence (`GAJAHMADA_REQUIRE_DURABLE_STORAGE=1`). |
+| `DATABASE_URL` | Optional (Central) | Fallback PostgreSQL URL used by the registry when `GAJAHMADA_REGISTRY_DATABASE_URL` is unset. **Precedence warning:** the registry resolves `db_url` → `GAJAHMADA_REGISTRY_DATABASE_URL` → `DATABASE_URL` → `db_path`, so an exported `DATABASE_URL` silently overrides `GAJAHMADA_REGISTRY_DB_PATH` and any explicitly passed SQLite path. |
+| `GAJAHMADA_DISABLE_DOTENV` | Optional (local/test only) | Set to `1` to skip `.env` loading entirely. The pytest suite sets this automatically so a developer `.env` can never inject production credentials into a test process. |
 | `GAJAHMADA_INFERENCE_URL` | Optional | HTTPS URL of your remote `BumbleCore` Inference Node (e.g., Cloudflare Tunnel or Docker GPU server). |
 | `GAJAHMADA_INFERENCE_KEY` | Optional | Shared secret (`>= 24` chars) authenticating Vercel to the remote `BumbleCore` Inference Node (never exposed to browsers or logs). |
 | `GAJAHMADA_INFERENCE_MODE` | Optional | `NATIVE_WITH_KNOWLEDGE` (default hybrid + auto-fallback), `NATIVE_ONLY`, or `EXTERNAL_PROVIDER_DISABLED`. |

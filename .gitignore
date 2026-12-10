@@ -31,11 +31,17 @@ venv/
 *.key
 
 # Internal Security & Engineering Audits (never tracked in public git)
+# NOTE: use `**/` so nested paths are covered too; `docs/*PATTERN*` only matches one level.
 .internal/
 .audits/
-docs/*AUDIT*.md
-docs/*BASELINE*.md
-docs/*CHECKLIST*.md
+**/*AUDIT*.md
+**/*BASELINE*.md
+**/*CHECKLIST*.md
+**/*READINESS_REPORT*.md
+
+# Internal business planning (go-to-market gaps, commercial readiness, next-stage advice)
+docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md
+docs/RELEASE_*_IMPLEMENTATION_PLAN.md
 
 # AI Models & Knowledge
 models/*.gguf

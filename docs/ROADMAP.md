@@ -4,7 +4,7 @@ This document tracks **implemented capabilities** versus **gated and future mile
 
 ---
 
-## 1. Implemented & Tested Today (`v2.8.4` — U-UAAE Multi-Model Arbitration, Bitcoin/BIP-322 & FL Hardening, GIP-ID 1.1, GKDS & AWI)
+## 1. Implemented & Tested Today (`v2.9.1` — U-UAAE Multi-Model Arbitration, GUNE Universal Node Enrollment, GDPACS, Bitcoin/BIP-322 & FL Hardening, GIP-ID 1.1, GKDS & AWI)
 
 | Area | Implemented Scope | Current Maturity |
 | :--- | :--- | :---: |
@@ -21,6 +21,7 @@ This document tracks **implemented capabilities** versus **gated and future mile
 | **Release GK 1.1 Shared Knowledge Corpus & Tiny-01 / 12M Pipeline** | Canonical `GNNM General Knowledge Corpus v1.1` (`25,294` validated records across 12 domains, `70.3%` ID / `29.7%` EN, `CC-BY-SA-4.0` + `Apache-2.0`, `0` leakage, `manifests/v1.1.json`), independent 1,000-question `GK Benchmark v1.1`, real checkpoint evaluations (`Tiny-01-GK-v1.0-20M`: `20.14M` tokens, `ppl 594.3 → 15.2`; `BumbleCore-12M-GK-v1.1`: `19.36M` tokens on `Tesla T4`, `val_ppl = 7.733`, benchmark `ppl 1792.5 → 28.66`, published at `Hoedhud/GNNM_bumblecore_12m` with Apache-2.0 Model Card & `LICENSE`), & live free Gradio HF Space Gateway (`deploy/hf-space/app.py` → `Hoedhud/gajahmada-bumblecore-12m-gateway`) for Vercel. | **Operational (Live on HF + Vercel Gateway)** |
 | **HF Dataset Governance & BumbleCore 300M Pipeline** | 13-module `gnnm/data/huggingface/` governance/dedup/mixer stack, streaming pretraining + 4-format SFT (`--init-from`), 7-dim resume, & Safetensors parity export. Active experimental `944`-step (`32,899,072`-token, `val_loss = 5.3303`) checkpoint published at [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m). | **Experimental (Early Training)** |
 | **GIP/2.0 Peer Messaging** | Ed25519-signed point-to-point HTTPS envelopes with SQLite WAL nonce replay protection, explicit peer trust states (`PENDING` → `TRUSTED` / `REVOKED`), live contact verification (`mark_verified_contact`), and multi-organization knowledge promotion. | **Operational (Authenticated HTTPS)** |
+| **Verification & Test Isolation** | `484` passing automated tests across `99` modules; `.env` autoloading disabled in tests (`GAJAHMADA_DISABLE_DOTENV`), ambient registry configuration stripped, `GAJAHMADA_DATA_DIR` redirected to a throwaway directory, and a guard fixture that refuses to construct a registry against an ambient PostgreSQL URL. Ingestion deduplication now requires indexed chunks, so an interrupted ingest can no longer permanently block a document hash. | **Operational & Verified** |
 
 ---
 

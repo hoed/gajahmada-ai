@@ -24,8 +24,8 @@
 - `gajahmada_ai/bitcoin/bip322.py` — Pure-Python production BIP-322 Simple verifier (Bech32/Bech32m, pure-Python RIPEMD-160 fallback for OpenSSL 3 environments, BIP-322 virtual `to_spend`/`to_sign` transactions, BIP-143 SegWit v0 `P2WPKH` ECDSA secp256k1, and BIP-341/BIP-340 Taproot `P2TR` Schnorr verification).
 - `gajahmada_ai/storage/migrations/003_bitcoin_identity_and_federated_learning.sql` — Database schema migration for hardened `bitcoin_identity_challenges`, `bitcoin_identity_bindings`, `bitcoin_identity_audit_log`, and persistent Federated Learning tables (`fl_participants`, `fl_rounds`, `fl_updates`, `fl_approvals`, `fl_checkpoints`, `fl_audit_log`).
 - `tests/bitcoin/test_release_284_p0_hardening.py` — End-to-end P0 security & cryptographic verification test suite using real ECDSA/Schnorr/Ed25519 keys (zero mock verifiers).
-- `docs/RELEASE_2_8_4_SECURITY_AUDIT.md` — Phase 0 baseline security inventory.
 - `docs/RELEASE_2_8_4_SECURITY_REPORT.md` — This verification & readiness report.
+- *Phase 0 baseline security inventory (pre-fix findings) is maintained internally and is not published.*
 
 ### Modified Files
 - `gajahmada_ai/bitcoin/wallet_adapter.py` — Wired `verify_bip322_simple` as default production BIP-322 verifier; explicitly marked `P2WSH` and `P2SH` unsupported (`supported_proof_schemes()` returns `()`).

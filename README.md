@@ -8,7 +8,7 @@
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
 [![Release: v2.9.1](https://img.shields.io/badge/Release-v2.9.1-cyan.svg)](CHANGELOG.md)
-[![Tests: 440+ Passed](https://img.shields.io/badge/Tests-440%2B%20Passed-brightgreen.svg)](#verification--test-suite)
+[![Tests: 484 Passed](https://img.shields.io/badge/Tests-484%20Passed-brightgreen.svg)](#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Docs: CC BY 4.0](https://img.shields.io/badge/Docs-CC%20BY%204.0-lightgrey.svg)](LICENSE-DOCS)
@@ -102,9 +102,9 @@ gajahmada/
 ├── deploy/ & Dockerfile.inference       # Fail-closed Cloudflare Tunnel launcher & non-root Docker inference container
 ├── interface/html/                      # Responsive static web UI (/chat, /dashboard, /brain, /model-factory)
 ├── notebooks/                           # Google Colab GPU training & HF export notebook
-├── scripts/ & sdk/                      # Dataset prep, conversational eval, HF release CLIs, benchmarks, & Python SDK
+├── scripts/ & sdk/                      # Dataset prep, conversational eval, HF release CLIs, benchmarks, one-off maintenance SQL, & Python SDK
 ├── docs/                                # Synchronized technical reference & roadmap guides
-└── tests/                               # Automated pytest suite (unit, security, conversational, survival, & PyTorch)
+└── tests/                               # Automated pytest suite (99 modules; live-DB isolation guards in tests/conftest.py)
 ```
 
 ---
@@ -306,8 +306,27 @@ curl -X POST http://localhost:8000/api/v2/awi/search \
 python3 -m pytest -q
 ```
 
+**Current verified result:** `484 passed, 27 skipped, 0 failed` (99 test modules), reproduced twice consecutively.
+
 - **Standard CI Suite (`.github/workflows/ci.yml`):** Pure-Python + FastAPI suite covering core cognition/memory, U-UAAE 17-scenario arbitration & 1,000-question Indonesian benchmark, Release 2.8.4 P0 Bitcoin/BIP-322/FL hardening, AWI router/crawler/SSRF/validator/fusion, GIP-ID 1.1 Universal Wallet SIWE/EIP-712/ERC-1271/WalletConnect/multi-node tests, GKDS governance/mixture/independent benchmarks, Command Interface model selection, Distributed Model Registry & Vercel compatibility, conversational intelligence, security hardening/redaction, Survival Migration + GIP/2.0 Quorum Memory + PoI Economy, and a **3-node isolated multi-process Uvicorn E2E suite**.
 - **Local PyTorch Suite (`.venv312`):** Dedicated PyTorch suites verifying checkpoint tensor/SHA-256 validation, independent 3-suite evaluation (`docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json`), native inference server & gateway auto-fallback, exact token-budget stopping, streaming loaders, 7-dimension checkpoint resume, Safetensors export parity (`max_logit_diff = 0.0`), and pretraining → SFT `--init-from` integration.
+
+### Test Isolation & Live-Infrastructure Guarantees
+
+The suite **never** touches live infrastructure. `tests/conftest.py` disables `.env` autoloading
+(`GAJAHMADA_DISABLE_DOTENV=1`), strips ambient registry configuration, redirects
+`GAJAHMADA_DATA_DIR` to a throwaway directory, and fails fast if anything tries to reach an ambient
+PostgreSQL URL. Every test uses its own `tmp_path` database.
+
+This matters because `GUNEPersistentStore` resolves its backend as
+`db_url` → `GAJAHMADA_REGISTRY_DATABASE_URL` → `DATABASE_URL` → `db_path`, so an ambient URL
+silently overrides an explicitly passed temporary path. If your shell or `.env` exports
+`DATABASE_URL`, unset it before running the suite; a guard fixture will refuse to run rather than
+connect to it.
+
+- Keep local secrets owner-readable only: `chmod 600 .env` (`knowledge_store/admin_api.key` is already written `0600`).
+- Full background, failure analysis, and cleanup procedure: **[docs/TEST_ENVIRONMENT_ISOLATION.md](docs/TEST_ENVIRONMENT_ISOLATION.md)**.
+
 
 ---
 
@@ -323,6 +342,7 @@ python3 -m pytest -q
 - [PRODUCTION_MODEL_QUALITY.md](PRODUCTION_MODEL_QUALITY.md) & [PRODUCTION_MODEL_QUALITY_REPORT.md](PRODUCTION_MODEL_QUALITY_REPORT.md) — 12-point quality gate, 11-stage release lifecycle, & honest `NOT ESTABLISHED` status for `BumbleCore-300M`
 - [SURVIVAL_BITCOIN_INTEGRATION_REPORT.md](SURVIVAL_BITCOIN_INTEGRATION_REPORT.md) — Unified Training Survival Core × Bitcoin Resilience integration architecture, Regtest lifecycle, & readiness assessment
 - [SECURITY.md](SECURITY.md) — Vulnerability disclosure policy, log redaction, and security controls
+- [docs/TEST_ENVIRONMENT_ISOLATION.md](docs/TEST_ENVIRONMENT_ISOLATION.md) — Test/live-database isolation guarantees, failure analysis, & registry cleanup procedure
 - [docs/WHITEPAPER.md](docs/WHITEPAPER.md) — Bilingual (EN/ID) architectural whitepaper
 - [docs/CONVERSATIONAL_INTELLIGENCE.md](docs/CONVERSATIONAL_INTELLIGENCE.md) — Intent routing, conversation memory, quality gate, & `prompts.chat` integration
 - [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md) & [docs/ROADMAP.md](docs/ROADMAP.md) — Survival Intelligence, PoI Blockchain economy, & engineering maturity roadmap
@@ -332,7 +352,7 @@ python3 -m pytest -q
 - [docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json) & [docs/RELEASE_2_8_2_TEST_REPORT.md](docs/RELEASE_2_8_2_TEST_REPORT.md) — Independent 3-suite benchmark results & Release 2.8.2 test verification report
 - [docs/AWI_IMPLEMENTATION_PLAN.md](docs/AWI_IMPLEMENTATION_PLAN.md) & [docs/RELEASE_2_8_2_IMPLEMENTATION_PLAN.md](docs/RELEASE_2_8_2_IMPLEMENTATION_PLAN.md) — Automatic Web Intelligence (AWI) & Release 2.8.2 implementation plans
 - [docs/GNNM_KNOWLEDGE_DATASET_STANDARD.md](docs/GNNM_KNOWLEDGE_DATASET_STANDARD.md) & [docs/GKDS_DATASET_REGISTRY_AND_PROVENANCE.md](docs/GKDS_DATASET_REGISTRY_AND_PROVENANCE.md) — GNNM Knowledge Dataset Standard (GKDS v2.8.1), license/provenance registry, & quality audits
-- [docs/TRAINING_INTEGRITY_REPORT.md](docs/TRAINING_INTEGRITY_REPORT.md), [docs/RAG_INTEGRATION_ARCHITECTURE.md](docs/RAG_INTEGRATION_ARCHITECTURE.md), & [docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md](docs/NEXT_STAGE_BUMBLECORE_RECOMMENDATIONS.md) — Phase 1 training integrity, RAG grounding, distributed model registry, & BumbleCore roadmap
+- [docs/TRAINING_INTEGRITY_REPORT.md](docs/TRAINING_INTEGRITY_REPORT.md) & [docs/RAG_INTEGRATION_ARCHITECTURE.md](docs/RAG_INTEGRATION_ARCHITECTURE.md) — Phase 1 training integrity, RAG grounding, distributed model registry, & `BumbleCore` roadmap
 - [docs/model_readiness_report.md](docs/model_readiness_report.md) & [docs/benchmark.json](docs/benchmark.json) — 560-question held-out benchmark report & vocabulary ablation results
 - [docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md](docs/GNNM_HF_DATASET_ACQUISITION_GUIDE.md) — Hugging Face dataset governance, filtering, & weighted mixing
 - [docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md](docs/GNNM_BUMBLECORE_TRAINING_READINESS_REPORT.md) — BumbleCore 300M validation matrix & external GPU compute requirements

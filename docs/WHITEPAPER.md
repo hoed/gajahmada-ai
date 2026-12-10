@@ -116,7 +116,7 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 
 ## 7. Comparative Advantage
 
-| Dimension | GajahMada AI (`v2.7.0`) | Centralized Cloud AI | Raw Open-Weight LLMs |
+| Dimension | GajahMada AI (`v2.9.1`) | Centralized Cloud AI | Raw Open-Weight LLMs |
 | :--- | :--- | :--- | :--- |
 | **Control Plane Footprint** | `< 50 MB` CPU / Serverless + Optional GPU Node | Proprietary Cloud Only | Heavy Local GPU / RAM Required |
 | **Conversational Honesty** | Quality-gated native + cited evidence + explicit `answer_origin` | Opaque black-box generation | Unfiltered hallucinations on small/early models |
@@ -126,8 +126,9 @@ recording every `REWARD_ISSUED` and `CREDIT_SPENT` transaction immutably on the 
 ---
 
 ## 8. Technical Roadmap & Maturity Boundaries
-* **Operational & Multi-Node Verified Today (`v2.8.4` + `Release GK 1.1`):** FastAPI Control Plane, Conversational Intelligence Layer, Mandatory U-UAAE Final Response Authority (`enforce_final_answer` + 7-point consistency gate + buffered SSE), Shared Knowledge Corpus `v1.1` (`25,294` validated records, 12 domains, `manifests/v1.1.json`) & 1,000-question `GK Benchmark v1.1`, Automatic Web Intelligence (AWI), Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, GIP-ID 1.1 Universal Wallet Auth, Hybrid Bitcoin & Persistent FL Hardening, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
+* **Operational & Multi-Node Verified Today (`v2.9.1` + `Release GK 1.1`, `484` passing automated tests):** FastAPI Control Plane, Conversational Intelligence Layer, Mandatory U-UAAE Final Response Authority (`enforce_final_answer` + 7-point consistency gate + buffered SSE), Shared Knowledge Corpus `v1.1` (`25,294` validated records, 12 domains, `manifests/v1.1.json`) & 1,000-question `GK Benchmark v1.1`, Automatic Web Intelligence (AWI), Hybrid Knowledge + 5-Tier Scoped/GIP-2.0 Quorum Memory, GIP-ID 1.1 Universal Wallet Auth, Hybrid Bitcoin & Persistent FL Hardening, BumbleCore Native Inference API + Auto-Fallback Gateway, HF 13-Module Dataset Governance, Centralized Security Logging, Hardened Two-Phase `X25519` Survival & Concurrent PoI Phases 1–4, 9-State Observability, and 3-Node Isolated Multi-Process E2E Verification.
 * **In Progress (External & Local GPU Compute):** Scaling `BumbleCore-12M-GK-v1.1` beyond its published `19.36M`-token `Tesla T4` checkpoint ([`Hoedhud/GNNM_bumblecore_12m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m), `val_ppl = 7.733`, benchmark `ppl 1792.5 → 28.66`) toward `225M` tokens and full `3.28B`-token pretraining/SFT convergence of `GNNM-BumbleCore-300M` from the active `944`-step (`32,899,072`-token, `val_loss = 5.3303`) experimental checkpoint (alongside experimental `GNNM-Tiny-01-GK-v1.0-20M` at `20.14M` tokens, `ppl = 15.216`).
+* **Verification Integrity (Engineering Discipline):** A green suite is only evidence if tests cannot contaminate each other or reach live infrastructure. The suite now proves that invariant: `.env` autoloading is disabled in tests, ambient registry configuration is stripped, `GAJAHMADA_DATA_DIR` is redirected to a throwaway directory, and constructing a registry against an ambient PostgreSQL URL fails fast instead of connecting. Previously an ambient `DATABASE_URL` silently overrode each test's temporary database, so the suite wrote real enrollments and runtime-control audit rows into a production registry. See [TEST_ENVIRONMENT_ISOLATION.md](TEST_ENVIRONMENT_ISOLATION.md).
 * **Gated / Planned:** Phase 5 neural threat forecasting (`PREREQUISITE_NOT_MET_3_28B_TOKENS` until `3.28B` convergence), turnkey quantized CPU serving, analytical-only `OPTICORE`/`TITANFORGE` families, and future `libp2p` WAN + BFT consensus transport.
 
 ---
@@ -226,7 +227,7 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 
 ## 7. Keunggulan Komparatif
 
-| Dimensi | GajahMada AI (`v2.7.0`) | AI Cloud Terpusat | LLM Open-Weight Mentah |
+| Dimensi | GajahMada AI (`v2.9.1`) | AI Cloud Terpusat | LLM Open-Weight Mentah |
 | :--- | :--- | :--- | :--- |
 | **Jejak Control Plane** | `< 50 MB` CPU / Serverless + Node GPU Opsional | Hanya Cloud Tertutup | Wajib GPU / RAM Lokal Besar |
 | **Kejujuran Percakapan** | Native ber-quality gate + bukti bersumber + `answer_origin` | Generasi kotak hitam | Rentan halusinasi pada model kecil/awal |
@@ -236,8 +237,9 @@ serta mencatat setiap transaksi `REWARD_ISSUED` dan `CREDIT_SPENT` secara perman
 ---
 
 ## 8. Peta Jalan Pengembangan & Batas Maturitas
-* **Beroperasi & Teruji Multi-Node Hari Ini (`v2.7.0` — 285 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
+* **Beroperasi & Teruji Multi-Node Hari Ini (`v2.9.1` — 484 Test Otomatis Lulus):** FastAPI Control Plane, Conversational Intelligence, Hybrid Knowledge + Memori 5-Tier & GIP/2.0 Quorum, BumbleCore Native Inference API + Auto-Fallback Gateway, 13-Modul Tata Kelola Dataset HF, Centralized Security Logging, Migrasi Survival `X25519` Dua Fase & PoI Aman Konkurensi Fase 1–4, Observabilitas 9-Status Jujur, serta Uji E2E Multi-Proses 3 Node Terisolasi.
 * **Sedang Berjalan (Komputasi GPU Lokal & Eksternal):** Penyelesaian pretraining penuh `3,28 miliar` token dan SFT bilingual `GNNM-BumbleCore-300M` (saat ini di `global_step = 944`, `32,899,072` token, `val_loss = 5.3303` melalui streaming 27 korpus: 5 korpus Indonesia `mc4/id`, `cc100/id`, `id_newspapers`, `Opus/id`, `Wiki id`, ditambah `FineWeb-2`, `FineWeb-Edu`, `FineMath`, `GSM8K`, `CodeParrot`, serta domain Bitcoin, Blockchain, Kriptografi/Post-Quantum, Quantum Computing, Pentesting, OSINT, dan CVE).
+* **Integritas Verifikasi (Disiplin Rekayasa):** Hasil test hanya bermakna bila test tidak dapat saling mencemari maupun menjangkau infrastruktur live. Invariant ini kini dijamin: pemuatan `.env` dimatikan di lingkungan test, konfigurasi registry ambient dibersihkan, `GAJAHMADA_DATA_DIR` dialihkan ke direktori sementara, dan pembuatan registry terhadap URL PostgreSQL ambient akan gagal lebih awal alih-alih tersambung. Sebelumnya `DATABASE_URL` ambient diam-diam menimpa database sementara tiap test, sehingga suite menulis enrollment dan baris audit runtime-control ke registry produksi. Lihat [TEST_ENVIRONMENT_ISOLATION.md](TEST_ENVIRONMENT_ISOLATION.md).
 * **Terkunci Prasyarat / Direncanakan:** Prediksi ancaman neural Fase 5 (`PREREQUISITE_NOT_MET_3_28B_TOKENS` hingga target `3.28B` token tercapai), ekspor kuantisasi CPU siap pakai, keluarga `OPTICORE`/`TITANFORGE` (saat ini murni kalkulator analitik), serta transpor WAN `libp2p` + konsensus BFT.
 
 ---
