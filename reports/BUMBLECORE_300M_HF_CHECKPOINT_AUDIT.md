@@ -68,6 +68,12 @@ README pada kedua sumber menyatakan nilainya disinkronkan otomatis dari artifact
 - Gate: assert_publication_ready MENOLAK artefak lama (F32) dan MENERIMA artefak baru.
 - Commit HF: model.safetensors effd6693028419cf3b1ca0c15cad9bde5c59d761 (sha256 440c5ad6...), artifact_manifest.json 03d84eb3a5049acd42c6783b1e1ff22d47a05d3b.
 
+## Resolusi verifikasi tersisa (2026-12-11)
+
+- lifecycle_status: config.json HF kini TRAINED_WITH_PROVENANCE, selaras dengan manifest (commit HF 5fd7f495 + manifest 7c555f8b). Konflik label selesai.
+- Validasi val_loss: manifest val_loss 4.18248 ternyata dihitung dari sequence training-packer (in-sample, lihat scripts/hf_job_train_bumblecore_id5.py). Evaluasi independen dilakukan pada corpus held-out disjoint (datasets/gkds + benchmarks, 48 seq x 2048, F32, CPU): val_loss 4.18176 (perplexity 65.48), delta 7.2e-4 terhadap nilai manifest. Metrik TRAINED_WITH_PROVENANCE terkonfirmasi dengan metodologi yang lebih kuat. Bukti dicatat di artifact_manifest.json (commit HF b7379b5e).
+- Validation split sha256: 368078bc6411ce53b6b5f1465d3124fc8dca8abe47e9000403d322b1b47cf193.
+
 ## Status keputusan (update 2026-12-11)
 
 - URL clone notebook/script HF Job sudah diganti ke `https://github.com/hoed/gajahmada-ai` dengan commit terkunci (PINNED_COMMIT di scripts/hf_job_train_bumblecore_id5.py), termasuk fallback tarball.

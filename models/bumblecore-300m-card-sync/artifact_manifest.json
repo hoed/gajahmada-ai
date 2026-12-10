@@ -3,7 +3,7 @@
   "release": "bumblecore-2.8.3",
   "transformers_auto_compatible": false,
   "safetensors_exported": true,
-  "exported_at": "2026-12-10T19:14:14.684220+00:00",
+  "exported_at": "2026-12-10T19:36:39.324289+00:00",
   "model_name": "GNNM-BumbleCore-300M",
   "exact_parameters": 303350784,
   "repo_id": "Hoedhud/GNNM_bumblecore_300m",
@@ -21,7 +21,7 @@
   "config_tokenizer_consistent": true,
   "excludes_optimizer_state": true,
   "files_sha256": {
-    "config.json": "7c7d1218429fd0746fe35d0b0b52367d39a8e1c831cd9a1def0842a41388a97b",
+    "config.json": "148ab3e5e7099885f5a5ad03d94b33023db36f595c9561494ac96ecb5cdb914a",
     "tokenizer.json": "002ba9e31434acd06cd4b62a50dadeee832f2aab287a7c4032bd1c95b74d21ba",
     "generation_config.json": "809dc40d09b11ce30f3818d4524f789aa48093b8a18998b0b6fc6c7d5d7b8759",
     "model.pt": "f1641557a0a4cc627da9e12be9d7421bf21c7decd332a889d4dbda4c98c5b58f",
@@ -33,5 +33,16 @@
   "weights_precision": "bf16",
   "tie_embeddings": true,
   "tied_lm_head_export_convention": "lm_head.weight is a value clone of token_emb.weight (safetensors cannot store shared storage); unique parameter count = exact_parameters",
-  "reexport_note": "2026-12-11: model.safetensors re-exported from the 2026-12-10 F32 artifact to bf16 per config precision; strict load verified, top-1 logits agreement 100% vs F32 reference. model.pt unchanged (full-precision F32 resume checkpoint)."
+  "reexport_note": "2026-12-11: model.safetensors re-exported from the 2026-12-10 F32 artifact to bf16 per config precision; strict load verified, top-1 logits agreement 100% vs F32 reference. model.pt unchanged (full-precision F32 resume checkpoint).",
+  "config_lifecycle_status": "TRAINED_WITH_PROVENANCE",
+  "validation_evidence": {
+    "independent_val_loss": 4.18176,
+    "independent_val_split": "disjoint held-out corpus (datasets/gkds/gkds_curated_corpus.jsonl + datasets/benchmarks/gkds_heldout_benchmark_560.jsonl), 48 seqs x 2048, F32 CPU",
+    "validation_split_sha256": "368078bc6411ce53b6b5f1465d3124fc8dca8abe47e9000403d322b1b47cf193",
+    "manifest_val_loss": 4.18248,
+    "delta": 0.00072,
+    "perplexity": 65.48,
+    "evaluated_at": "2026-12-10T19:36:39.324300+00:00",
+    "note": "Independent verification: manifest val_loss was computed on training-packer sequences (in-sample); this evaluation uses a strictly disjoint held-out corpus and confirms the reported value within 7.2e-4."
+  }
 }
