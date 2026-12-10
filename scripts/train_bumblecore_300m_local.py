@@ -1006,10 +1006,18 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--min-lr", type=float, default=3.0e-5)
     p.add_argument("--warmup-steps", type=int, default=20)
     p.add_argument("--val-seqs", type=int, default=16)
-    p.add_argument("--save-every-steps", type=int, default=25)
+    p.add_argument("--save-every-steps", type=int, default=25, help="(superseded by --push-every-steps; kept for compatibility)")
     p.add_argument("--log-every-steps", type=int, default=1)
     p.add_argument("--work-dir", default=os.path.join("runs", "bumblecore_local"))
-    p.add_argument("--push", action="store_true", help="Push checkpoints to --repo-id (requires HF_TOKEN).")
+    p.add_argument(
+        "--push",
+        dest="push",
+        action="store_true",
+        default=True,
+        help="Push checkpoints to --repo-id every --push-every-steps steps and at each 10%-of-target milestone (default ON per 2026-12-11 policy; requires HF_TOKEN).",
+    )
+    p.add_argument("--no-push", dest="push", action="store_false", help="Disable HF uploads (offline runs only).")
+    p.add_argument("--push-every-steps", type=int, default=25, help="Upload interval in steps (policy: 25).")
     p.add_argument("--dry-run-check", action="store_true", help="Verify imports & stream definitions only.")
     p.add_argument("--probe-streams", action="store_true", help="Fetch 1 document from each configured stream and exit.")
     return p.parse_args()
@@ -1205,6 +1213,10 @@ def main() -> int:
     completed_steps = 0
     last_saved_step = 0
     interrupted = False
+    # Owner policy (2026-12-11): mandatory HF upload every --push-every-steps steps
+    # AND every time training passes each 10% milestone of the session token target.
+    milestone_size = max(1, int(session_target_tokens * 0.10))
+    next_milestone_tokens = milestone_size
 
     try:
         for step in range(1, total_steps + 1):
@@ -1241,6 +1253,19 @@ def main() -> int:
             global_step = prev_global_step + step
             cum_tokens = prev_tokens + session_tokens
 
+            do_push_now = False
+            push_reason = ""
+            if session_tokens >= next_milestone_tokens:
+                pct = int(round(next_milestone_tokens / max(1, milestone_size))) * 10
+                pct = min(pct, 100)
+                do_push_now = True
+                push_reason = f"milestone {pct}% of {session_target_tokens:,} target tokens"
+                while session_tokens >= next_milestone_tokens:
+                    next_milestone_tokens += milestone_size
+            elif args.push and args.push_every_steps > 0 and step % args.push_every_steps == 0:
+                do_push_now = True
+                push_reason = f"every {args.push_every_steps} steps"
+
             if step == 1 or step % args.log_every_steps == 0 or step == total_steps:
                 elapsed = max(time.time() - t0, 1e-6)
                 tps = session_tokens / elapsed
@@ -1252,9 +1277,10 @@ def main() -> int:
                     flush=True,
                 )
 
-            if step % args.save_every_steps == 0 and step < total_steps:
+            if do_push_now and step < total_steps:
                 val_loss = evaluate_val_loss(model, val_seqs, device, micro_batch=args.micro_batch_size, amp_dtype=amp_dtype)
                 print(f"[EVAL] Checkpoint val_loss (step {global_step}): {val_loss:.5f}", flush=True)
+                print(f"[POLICY] Export + upload triggered: {push_reason} (step {step}/{total_steps}, session {session_tokens:,} tok)", flush=True)
                 export_checkpoint(
                     model=model,
                     cfg=cfg,
