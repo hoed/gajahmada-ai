@@ -1055,7 +1055,11 @@ def main() -> int:
     from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 
     if not torch.cuda.is_available():
-        raise RuntimeError("CUDA GPU is required for BumbleCore-300M local training.")
+        raise RuntimeError(
+            "CUDA GPU is required for BumbleCore-300M training (policy 2026-12-11: "
+            "local training = Windows + NVIDIA GPU only; if this machine has no GPU, "
+            "use Google Colab instead: notebooks/colab_train_bumblecore_300m.ipynb)."
+        )
 
     device = torch.device("cuda")
     use_bf16 = bool(torch.cuda.is_bf16_supported())
