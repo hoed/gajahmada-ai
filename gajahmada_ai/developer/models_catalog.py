@@ -40,12 +40,14 @@ class ModelCatalogService:
         bumblecore_adapter: Optional[Any] = None,
         bumblecore_adapter_12m: Optional[Any] = None,
         bumblecore_adapter_20m: Optional[Any] = None,
+        hf_intelligence: Optional[Any] = None,
     ):
         self.storage = storage
         self._runtime_ctx_getter = runtime_ctx_getter
         self._bumblecore_adapter = bumblecore_adapter
         self._bumblecore_adapter_12m = bumblecore_adapter_12m
         self._bumblecore_adapter_20m = bumblecore_adapter_20m
+        self._hf_intelligence = hf_intelligence
 
     def probe_inference_runtime(self) -> Dict[str, Any]:
         """Inspect actual BumbleCore inference backends without exposing secrets or internal URLs."""
@@ -164,7 +166,22 @@ class ModelCatalogService:
         for r in rows:
             rd = dict(r)
             mid = str(rd["model_id"]).lower()
-            model_ready = per_model[mid] if mid in per_model else bool(probe["inference_ready"])
+            dep = self._hf_intelligence.get_deployment_record(mid) if self._hf_intelligence is not None else None
+            if dep is not None and not dep.get("is_enabled"):
+                model_ready = False
+            elif mid in per_model:
+                model_ready = per_model[mid]
+                if not model_ready and dep is not None and dep.get("endpoint_url") and self._hf_intelligence is not None:
+                    dyn = self._hf_intelligence.get_adapter_for_model(mid)
+                    model_ready = bool(dyn is not None and dyn.is_ready())
+            else:
+                # Newly registered models from HF Registry must NEVER inherit 300M/global readiness;
+                # they become ready ONLY via their own independent deployment record.
+                if dep is not None and dep.get("endpoint_url") and self._hf_intelligence is not None:
+                    dyn = self._hf_intelligence.get_adapter_for_model(mid)
+                    model_ready = bool(dyn is not None and dyn.is_ready())
+                else:
+                    model_ready = False
             runtime_available = bool(model_ready and rd["status"] in ("ACTIVE", "BETA"))
             models.append({
                 "id": rd["model_id"],

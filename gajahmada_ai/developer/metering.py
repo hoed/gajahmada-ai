@@ -437,12 +437,44 @@ class UsageMeteringService:
                 """
                 SELECT model_id,
                        COUNT(*) AS requests,
+                       COALESCE(SUM(CASE WHEN status = 'SUCCEEDED' THEN 1 ELSE 0 END), 0) AS succeeded_requests,
                        COALESCE(SUM(CASE WHEN status = 'SUCCEEDED' THEN total_tokens ELSE 0 END), 0) AS tokens,
                        COALESCE(SUM(CASE WHEN status = 'SUCCEEDED' THEN cost_minor ELSE 0 END), 0) AS revenue_minor,
-                       COALESCE(SUM(CASE WHEN status != 'SUCCEEDED' THEN 1 ELSE 0 END), 0) AS errors
+                       COALESCE(SUM(CASE WHEN status != 'SUCCEEDED' THEN 1 ELSE 0 END), 0) AS errors,
+                       COALESCE(AVG(CASE WHEN status = 'SUCCEEDED' THEN latency_ms END), 0.0) AS avg_latency_ms
                 FROM developer_usage_records
                 GROUP BY model_id
                 ORDER BY tokens DESC
+                """
+            ).fetchall()
+            active_users_row = conn.execute(
+                "SELECT COUNT(DISTINCT user_id) AS cnt FROM developer_usage_records"
+            ).fetchone()
+            by_developer = conn.execute(
+                """
+                SELECT a.user_id, a.email, a.display_name, a.role, a.status, a.balance_minor,
+                       COUNT(u.usage_id) AS requests,
+                       COALESCE(SUM(CASE WHEN u.status = 'SUCCEEDED' THEN u.total_tokens ELSE 0 END), 0) AS tokens,
+                       COALESCE(SUM(CASE WHEN u.status = 'SUCCEEDED' THEN u.cost_minor ELSE 0 END), 0) AS revenue_minor,
+                       COALESCE(SUM(CASE WHEN u.status != 'SUCCEEDED' THEN 1 ELSE 0 END), 0) AS errors,
+                       COALESCE(AVG(CASE WHEN u.status = 'SUCCEEDED' THEN u.latency_ms END), 0.0) AS avg_latency_ms
+                FROM developer_accounts a
+                LEFT JOIN developer_usage_records u ON a.user_id = u.user_id
+                GROUP BY a.user_id, a.email, a.display_name, a.role, a.status, a.balance_minor
+                ORDER BY tokens DESC, requests DESC
+                LIMIT 100
+                """
+            ).fetchall()
+            usage_trend = conn.execute(
+                """
+                SELECT SUBSTR(created_at, 1, 10) AS day,
+                       COUNT(*) AS requests,
+                       COALESCE(SUM(CASE WHEN status = 'SUCCEEDED' THEN total_tokens ELSE 0 END), 0) AS tokens,
+                       COALESCE(SUM(CASE WHEN status = 'SUCCEEDED' THEN cost_minor ELSE 0 END), 0) AS revenue_minor
+                FROM developer_usage_records
+                GROUP BY SUBSTR(created_at, 1, 10)
+                ORDER BY day DESC
+                LIMIT 30
                 """
             ).fetchall()
             recent_errors = conn.execute(
@@ -458,8 +490,22 @@ class UsageMeteringService:
         ra = dict(rev_agg) if rev_agg else {}
         gross = int(ra.get("gross_revenue_minor") or 0)
         refunds = int(ra.get("total_refunds_minor") or 0)
+        model_rows = []
+        for r in by_model:
+            rd = dict(r)
+            req_n = int(rd.get("requests") or 0)
+            err_n = int(rd.get("errors") or 0)
+            rd["avg_latency_ms"] = round(float(rd.get("avg_latency_ms") or 0.0), 2)
+            rd["error_rate_pct"] = round((err_n / req_n) * 100.0, 2) if req_n > 0 else 0.0
+            model_rows.append(rd)
+        dev_rows = []
+        for d in by_developer:
+            dd = dict(d)
+            dd["avg_latency_ms"] = round(float(dd.get("avg_latency_ms") or 0.0), 2)
+            dev_rows.append(dd)
         return {
             "total_users": int(users_cnt["cnt"] if users_cnt else 0),
+            "active_users": int(active_users_row["cnt"] if active_users_row else 0),
             "active_api_keys": int(keys_cnt["cnt"] if keys_cnt else 0),
             "total_requests": int(ua.get("total_requests") or 0),
             "succeeded_requests": int(ua.get("succeeded_requests") or 0),
@@ -470,6 +516,8 @@ class UsageMeteringService:
             "actual_refunds_minor": refunds,
             "actual_net_revenue_minor": max(0, gross - refunds),
             "total_topups_minor": int(ra.get("total_topups_minor") or 0),
-            "by_model": [dict(r) for r in by_model],
+            "by_model": model_rows,
+            "by_developer": dev_rows,
+            "usage_trend": list(reversed([dict(t) for t in usage_trend])),
             "recent_errors": [dict(e) for e in recent_errors],
         }

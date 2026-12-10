@@ -49,6 +49,16 @@
     .dev-google-btn:hover { background:#1e293b; border-color:rgba(56,189,248,0.65); }
     .dev-code { background:#020617; border:1px solid rgba(56,189,248,0.22); border-radius:8px; padding:12px; font-size:11.5px; overflow-x:auto; color:#a5f3fc; white-space:pre; }
     .dev-toast { position:fixed; bottom:18px; right:18px; padding:10px 14px; border-radius:8px; background:#0f172a; border:1px solid var(--cyan); color:#e2e8f0; font-size:12px; display:none; z-index:9999; max-width:420px; }
+    .adm-subnav { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 12px; margin-bottom:14px; background:rgba(15,23,42,0.88); border:1px solid rgba(245,158,11,0.32); border-radius:10px; }
+    .adm-only-pill { font-size:10px; font-weight:700; letter-spacing:0.6px; color:#fbbf24; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); padding:3px 8px; border-radius:999px; margin-right:4px; }
+    .adm-subtab { background:transparent; border:1px solid rgba(148,163,184,0.2); color:var(--txt-dim); font-family:var(--font-mono); font-size:11px; padding:5px 10px; border-radius:6px; cursor:pointer; }
+    .adm-subtab:hover, .adm-subtab.active { color:#fde68a; border-color:rgba(245,158,11,0.65); background:rgba(245,158,11,0.14); }
+    .adm-bar-row { display:flex; align-items:center; gap:10px; margin:7px 0; font-size:11.5px; }
+    .adm-bar-lbl { width:210px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .adm-bar-track { flex:1; height:10px; background:rgba(15,23,42,0.9); border-radius:999px; overflow:hidden; border:1px solid rgba(56,189,248,0.2); }
+    .adm-bar-fill { height:100%; background:linear-gradient(90deg, #0ea5e9, #22d3ee); border-radius:999px; }
+    .adm-bar-fill.amber { background:linear-gradient(90deg, #d97706, #fbbf24); }
+    @media (max-width: 700px) { .adm-bar-lbl { width:125px; } .adm-subnav { padding:8px; } }
   </style>
 </head>
 <body>

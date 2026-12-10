@@ -15,6 +15,10 @@ from gajahmada_ai.developer.bumblecore_adapter import (
     SUPPORTED_GENERATION_PARAMS,
 )
 from gajahmada_ai.developer.gateway import DeveloperAPIGateway, GatewayError
+from gajahmada_ai.developer.hf_intelligence import (
+    DEPLOYMENT_PROVIDERS,
+    HuggingFaceGlobalIntelligenceService,
+)
 from gajahmada_ai.developer.keys import (
     ALLOWED_DEVELOPER_SCOPES,
     DEFAULT_DEVELOPER_SCOPES,
@@ -99,12 +103,17 @@ class DeveloperPlatformService:
             allow_shared_native_runtime=False,
             runtime_ctx_getter=runtime_ctx_getter,
         )
+        self.hf_intelligence = HuggingFaceGlobalIntelligenceService(
+            self.storage,
+            runtime_ctx_getter=runtime_ctx_getter,
+        )
         self.catalog = ModelCatalogService(
             self.storage,
             runtime_ctx_getter=runtime_ctx_getter,
             bumblecore_adapter=self.bumblecore_adapter,
             bumblecore_adapter_12m=self.bumblecore_adapter_12m,
             bumblecore_adapter_20m=self.bumblecore_adapter_20m,
+            hf_intelligence=self.hf_intelligence,
         )
         self.billing = DeveloperBillingService(self.storage)
         self.payments = PaymentWebhookProcessor(self.storage, self.billing)
@@ -117,6 +126,7 @@ class DeveloperPlatformService:
             bumblecore_adapter=self.bumblecore_adapter,
             bumblecore_adapter_12m=self.bumblecore_adapter_12m,
             bumblecore_adapter_20m=self.bumblecore_adapter_20m,
+            hf_intelligence=self.hf_intelligence,
         )
 
     def get_user_overview(self, user_id: str) -> Dict[str, Any]:

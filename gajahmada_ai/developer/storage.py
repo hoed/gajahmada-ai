@@ -172,31 +172,56 @@ class DeveloperStorage:
         )
 
     def apply_migrations(self) -> None:
-        sql_path = self._migration_sql_path("006_developer_portal_monetization.sql")
-        with open(sql_path, "r", encoding="utf-8") as fh:
-            ddl = fh.read()
+        migrations = (
+            "006_developer_portal_monetization.sql",
+            "010_hf_global_model_intelligence.sql",
+        )
         with self.transaction() as conn:
+            for mig_name in migrations:
+                sql_path = self._migration_sql_path(mig_name)
+                if not os.path.isfile(sql_path):
+                    continue
+                with open(sql_path, "r", encoding="utf-8") as fh:
+                    ddl = fh.read()
+                if self.backend_type == "postgresql_pooled":
+                    for stmt in (s.strip() for s in ddl.split(";") if s.strip()):
+                        conn.execute(stmt)
+                else:
+                    conn.executescript(ddl)
             if self.backend_type == "postgresql_pooled":
-                for stmt in (s.strip() for s in ddl.split(";") if s.strip()):
-                    conn.execute(stmt)
                 # Always enforce Row Level Security & relational FKs on PostgreSQL/Supabase tables
                 for pg_mig in ("007_supabase_enable_rls.sql", "008_supabase_foreign_keys.sql"):
                     mig_path = self._migration_sql_path(pg_mig)
                     if os.path.isfile(mig_path):
                         with open(mig_path, "r", encoding="utf-8") as rfh:
                             conn.execute(rfh.read())
-            else:
-                conn.executescript(ddl)
+                for hf_tbl in (
+                    "hf_model_registry",
+                    "hf_model_snapshots",
+                    "hf_deployment_registry",
+                    "hf_endpoint_health",
+                    "hf_sync_history",
+                ):
+                    try:
+                        conn.execute(f"ALTER TABLE public.{hf_tbl} ENABLE ROW LEVEL SECURITY")
+                        conn.execute(f"ALTER TABLE public.{hf_tbl} FORCE ROW LEVEL SECURITY")
+                        conn.execute(f"REVOKE ALL ON TABLE public.{hf_tbl} FROM anon, authenticated")
+                    except Exception:
+                        pass
             now = utc_now_iso()
-            existing = conn.execute(
-                "SELECT version FROM developer_schema_migrations WHERE version = ?",
-                ("006",),
-            ).fetchone()
-            if not existing:
-                conn.execute(
-                    "INSERT INTO developer_schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
-                    ("006", "GajahMada Developer Portal, API Gateway, Metering & Monetization", now),
-                )
+            for ver, desc in (
+                ("006", "GajahMada Developer Portal, API Gateway, Metering & Monetization"),
+                ("010", "Hugging Face Global Model Intelligence & Independent Deployments"),
+            ):
+                existing = conn.execute(
+                    "SELECT version FROM developer_schema_migrations WHERE version = ?",
+                    (ver,),
+                ).fetchone()
+                if not existing:
+                    conn.execute(
+                        "INSERT INTO developer_schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
+                        (ver, desc, now),
+                    )
 
     def rollback_migration_006(self) -> None:
         """Execute safe rollback SQL for Migration 006 (drops only developer_* tables)."""
@@ -355,6 +380,71 @@ class DeveloperStorage:
                             "UPDATE developer_pricing_plans SET allowed_models_json = ?, updated_at = ? WHERE plan_code = ?",
                             (json.dumps(upgraded), now, code),
                         )
+
+            # Seed independent deployment records for 12M, 20M, and 300M if absent (never overwrites admin edits)
+            seed_deployments = [
+                (
+                    "dep_bc_12m",
+                    "gnnm-bumblecore-12m",
+                    "Hoedhud/GNNM_bumblecore_12m",
+                    "gajahmada_hosted_api",
+                    os.environ.get("GAJAHMADA_INFERENCE_URL_12M", "").strip()
+                    or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
+                    or None,
+                    "GAJAHMADA_INFERENCE_KEY_12M",
+                    os.environ.get("GAJAHMADA_INFERENCE_MODEL_12M", "").strip() or None,
+                ),
+                (
+                    "dep_bc_20m",
+                    "gnnm-bumblecore-20m",
+                    "Hoedhud/GNNM_tiny_01",
+                    "gajahmada_hosted_api",
+                    os.environ.get("GAJAHMADA_INFERENCE_URL_20M", "").strip() or None,
+                    "GAJAHMADA_INFERENCE_KEY_20M",
+                    os.environ.get("GAJAHMADA_INFERENCE_MODEL_20M", "").strip() or None,
+                ),
+                (
+                    "dep_bc_300m",
+                    "gnnm-bumblecore-300m",
+                    "Hoedhud/GNNM_bumblecore_300m",
+                    "gajahmada_hosted_api",
+                    os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
+                    or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
+                    or None,
+                    "GAJAHMADA_INFERENCE_KEY_300M",
+                    os.environ.get("GAJAHMADA_INFERENCE_MODEL_300M", "GNNM-BumbleCore-300M").strip() or None,
+                ),
+            ]
+            for dep_id, mid, repo_id, prov, ep_url, cred_key, r_mid in seed_deployments:
+                dep_exists = conn.execute(
+                    "SELECT model_id FROM hf_deployment_registry WHERE model_id = ?",
+                    (mid,),
+                ).fetchone()
+                if not dep_exists:
+                    conn.execute(
+                        """
+                        INSERT INTO hf_deployment_registry (
+                            deployment_id, model_id, repo_id, provider, endpoint_url,
+                            credential_env_key, remote_model_id, is_enabled, status,
+                            timeout_sec, metadata_json, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            dep_id,
+                            mid,
+                            repo_id,
+                            prov,
+                            ep_url,
+                            cred_key,
+                            r_mid,
+                            1,
+                            "CONFIGURED" if ep_url else "UNCONFIGURED",
+                            60.0,
+                            json.dumps({"seeded": True}),
+                            now,
+                            now,
+                        ),
+                    )
 
     def storage_info(self) -> Dict[str, Any]:
         return {

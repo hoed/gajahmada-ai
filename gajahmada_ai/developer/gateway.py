@@ -86,6 +86,7 @@ class DeveloperAPIGateway:
         bumblecore_adapter: Optional[BumbleCoreInferenceAdapter] = None,
         bumblecore_adapter_12m: Optional[BumbleCoreInferenceAdapter] = None,
         bumblecore_adapter_20m: Optional[BumbleCoreInferenceAdapter] = None,
+        hf_intelligence: Optional[Any] = None,
     ):
         self.keys = keys
         self.catalog = catalog
@@ -94,6 +95,7 @@ class DeveloperAPIGateway:
         self.bumblecore_adapter = bumblecore_adapter
         self.bumblecore_adapter_12m = bumblecore_adapter_12m
         self.bumblecore_adapter_20m = bumblecore_adapter_20m
+        self.hf_intelligence = hf_intelligence
         self._rl_lock = threading.Lock()
         self._rpm_buckets: Dict[str, Deque[float]] = {}
         self._breaker = _CircuitBreaker()
@@ -139,11 +141,11 @@ class DeveloperAPIGateway:
             return None, None, None
 
         # Model-aware routing:
-        # - 20M (GNNM-Tiny-01-GK-v1.0-20M) is served strictly by its dedicated adapter, never proxied to 12M/300M.
+        # - 20M and dynamically added HF models use only their own independent adapter, never proxied.
         # - 12M -> primary node (GAJAHMADA_INFERENCE_URL),
         # - 300M -> dedicated 300M node (GAJAHMADA_INFERENCE_URL_300M).
         clean_mid = (model_id or "").strip().lower()
-        if "20m" in clean_mid or "tiny" in clean_mid:
+        if clean_mid not in ("gnnm-bumblecore-300m", "gnnm-bumblecore-12m"):
             return None, None, None
         if "12m" in clean_mid:
             preferred_order = ("bumblecore-gateway", "bumblecore-300m-gateway", "gajahmada-native")
@@ -309,10 +311,38 @@ class DeveloperAPIGateway:
             )
             raise GatewayError(str(ge), code=ge.code, status_code=429, request_id=req_id) from ge
 
-        # 4. Direct Native BumbleCore Adapter path (priority when ready):
-        #    - gnnm-bumblecore-300m -> primary adapter (300M node)
-        #    - gnnm-bumblecore-12m  -> dedicated 12M adapter (GAJAHMADA_INFERENCE_URL_12M / primary node)
-        #    - gnnm-bumblecore-20m  -> dedicated 20M adapter (GAJAHMADA_INFERENCE_URL_20M / local Tiny-01-GK-v1.0)
+        # 4. Direct Native BumbleCore Adapter path (independent per-model routing):
+        #    - Check Admin deployment enable/disable control first (independent lifecycle).
+        #    - Route to prebuilt model adapter OR dynamic deployment adapter; NEVER silent-fallback.
+        _dep_rec = (
+            self.hf_intelligence.get_deployment_record(canonical_model_id)
+            if self.hf_intelligence is not None
+            else None
+        )
+        if _dep_rec is not None and not _dep_rec.get("is_enabled"):
+            lat_dis = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.metering.record_usage_idempotent(
+                request_id=req_id,
+                user_id=user_id,
+                key_id=key_id,
+                model_id=canonical_model_id,
+                endpoint="/v1/chat/completions",
+                status="FAILED",
+                http_status=503,
+                input_tokens=0,
+                output_tokens=0,
+                metering_mode="none",
+                tokenizer_source="none",
+                latency_ms=lat_dis,
+                error_code="MODEL_DISABLED",
+            )
+            raise GatewayError(
+                f"Model '{canonical_model_id}' sedang dinonaktifkan oleh Administrator.",
+                code="MODEL_DISABLED",
+                status_code=503,
+                request_id=req_id,
+            )
+
         _adapter = None
         if (
             canonical_model_id == "gnnm-bumblecore-300m"
@@ -332,6 +362,10 @@ class DeveloperAPIGateway:
             and self.bumblecore_adapter_20m.is_ready()
         ):
             _adapter = self.bumblecore_adapter_20m
+        elif self.hf_intelligence is not None:
+            _dyn = self.hf_intelligence.get_adapter_for_model(canonical_model_id)
+            if _dyn is not None and _dyn.is_ready():
+                _adapter = _dyn
         if _adapter is not None:
             try:
                 bc_res = _adapter.generate_chat(

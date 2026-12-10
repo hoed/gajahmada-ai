@@ -6,6 +6,7 @@
 
   const initPath = window.location.pathname || '/developer';
   let activeTab = initPath.startsWith('/admin') ? 'admin' : 'overview';
+  let activeAdminSubTab = 'overview';
   let authMode = initPath === '/register' ? 'register' : 'login';
   let currentUser = null;
   let lastCreatedSecret = null;
@@ -526,106 +527,515 @@ console.log(await res.json());`)}</pre>
   }
 
   async function renderAdmin(panel) {
-    panel.innerHTML = '<div class="dev-sub">Memuat Admin Console...</div>';
+    panel.innerHTML = '<div class="dev-sub">Memuat Admin Global Model Intelligence &amp; Console...</div>';
     try {
-      const [ov, usersRes, keysRes, plansRes, auditRes] = await Promise.all([
-        apiFetch('/api/v2/admin/developer/overview'),
+      const [govRes, hfRes, depRes, gAnaRes, usersRes, keysRes, plansRes, syncRes, auditRes] = await Promise.all([
+        apiFetch('/api/v2/admin/developer/global-overview'),
+        apiFetch('/api/v2/admin/developer/hf/models'),
+        apiFetch('/api/v2/admin/developer/deployments'),
+        apiFetch('/api/v2/admin/developer/analytics/global'),
         apiFetch('/api/v2/admin/developer/users'),
         apiFetch('/api/v2/admin/developer/keys'),
         apiFetch('/api/v2/admin/developer/plans'),
-        apiFetch('/api/v2/admin/developer/audit-logs?limit=30'),
+        apiFetch('/api/v2/admin/developer/hf/sync-logs?limit=40'),
+        apiFetch('/api/v2/admin/developer/audit-logs?limit=40'),
       ]);
-      const a = ov.analytics || {};
-      const rt = ov.runtime || {};
+
+      const ov = govRes.overview || {};
+      const hfOv = ov.huggingface || {};
+      const apiOv = ov.hosted_api || {};
+      const adoption = hfRes.adoption || govRes.adoption || {};
+      const hfModels = hfRes.models || [];
+      const deployments = depRes.deployments || [];
+      const a = gAnaRes.analytics || {};
       const users = usersRes.users || [];
       const keys = keysRes.keys || [];
       const plans = plansRes.plans || [];
+      const syncLogs = syncRes.sync_logs || [];
       const audits = auditRes.audit_logs || [];
 
-      panel.innerHTML = `
-        <div class="dev-grid">
-          <div class="dev-card"><h3>Total Users</h3><div class="dev-kpi">${esc(a.total_users ?? 0)}</div></div>
-          <div class="dev-card"><h3>Active API Keys</h3><div class="dev-kpi">${esc(a.active_api_keys ?? 0)}</div></div>
-          <div class="dev-card"><h3>API Traffic</h3><div class="dev-kpi">${esc(a.total_requests ?? 0)} req</div><div class="dev-sub">Sukses: ${esc(a.succeeded_requests ?? 0)} · Error: ${esc(a.error_requests ?? 0)}</div></div>
-          <div class="dev-card"><h3>Total Tokens</h3><div class="dev-kpi">${Number(a.total_tokens || 0).toLocaleString('id-ID')}</div></div>
-          <div class="dev-card"><h3>Pendapatan Aktual (Net)</h3><div class="dev-kpi">${esc(fmtMoney(a.actual_net_revenue_minor, 'IDR'))}</div><div class="dev-sub">Gross: ${esc(fmtMoney(a.actual_gross_revenue_minor, 'IDR'))} · Top-up: ${esc(fmtMoney(a.total_topups_minor, 'IDR'))}</div></div>
-          <div class="dev-card"><h3>Inference Runtime</h3><div class="dev-kpi">${rt.inference_ready ? '<span class="dev-badge b-ok">READY</span>' : '<span class="dev-badge b-warn">OFFLINE</span>'}</div><div class="dev-sub">Authorized GUNE Nodes: ${esc(rt.authorized_inference_nodes ?? 0)}</div></div>
-        </div>
+      const adminTabs = [
+        ['overview', '1. Overview'],
+        ['global-intel', '2. Global Model Intelligence'],
+        ['hf-registry', '3. Hugging Face Registry'],
+        ['deployments', '4. Deployment Monitoring'],
+        ['api-analytics', '5. Global API Analytics'],
+        ['customers', '6. Customer & Developer'],
+        ['revenue', '7. Revenue & Billing'],
+        ['logs', '8. Sync & System Logs'],
+      ];
 
-        <div class="dev-card" style="margin-bottom:14px">
-          <h3>Pengguna & Aktivasi Paket Manual</h3>
-          <div style="overflow-x:auto">
-            <table class="dev-table">
-              <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Paket</th><th>Saldo</th><th>Aksi</th></tr></thead>
-              <tbody>
-                ${users.map((u) => `
-                  <tr>
-                    <td>${esc(u.email)}<div class="dev-sub">${esc(u.user_id)}</div></td>
-                    <td>${esc(u.role)}</td>
-                    <td><span class="dev-badge ${u.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(u.status)}</span></td>
-                    <td>${esc(u.subscription?.plan_code || '-')}</td>
-                    <td>${esc(fmtMoney(u.balance_minor, u.currency))}</td>
-                    <td>
-                      <button class="dev-btn amber btn-adm-sub" data-uid="${esc(u.user_id)}">Ubah Paket</button>
-                      <button class="dev-btn btn-adm-topup" data-uid="${esc(u.user_id)}">Adjust Saldo</button>
-                      <button class="dev-btn danger btn-adm-toggle" data-uid="${esc(u.user_id)}" data-st="${u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'}">${u.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</button>
-                    </td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      const maxDl = Math.max(1, ...hfModels.map((m) => Number(m.downloads || 0)));
+      const maxTok = Math.max(1, ...(a.by_model || []).map((m) => Number(m.tokens || 0)));
 
-        <div class="dev-card" style="margin-bottom:14px">
-          <h3>API Keys Metadata (Tanpa Secret)</h3>
-          <div style="overflow-x:auto">
-            <table class="dev-table">
-              <thead><tr><th>Key ID</th><th>User ID</th><th>Nama</th><th>Masked</th><th>Status</th><th>Aksi</th></tr></thead>
-              <tbody>
-                ${keys.map((k) => `
-                  <tr>
-                    <td><code>${esc(k.key_id)}</code></td>
-                    <td><code>${esc(k.user_id)}</code></td>
-                    <td>${esc(k.name)}</td>
-                    <td><code>${esc(k.masked_key)}</code></td>
-                    <td><span class="dev-badge ${k.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(k.status)}</span></td>
-                    <td>${k.status === 'ACTIVE' ? `<button class="dev-btn danger btn-adm-revkey" data-kid="${esc(k.key_id)}">Revoke</button>` : '—'}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="dev-card" style="margin-bottom:14px">
-          <div class="dev-row" style="justify-content:space-between;margin-bottom:8px">
-            <h3 style="margin:0">Konfigurasi Paket &amp; Tarif (DB Live)</h3>
-            <div class="dev-row">
-              <button class="dev-btn" id="btn-adm-upsert-plan" type="button">+ Edit / Tambah Paket</button>
-              <button class="dev-btn amber" id="btn-adm-upsert-model" type="button">+ Edit / Tambah Model</button>
+      let bodyHtml = '';
+      if (activeAdminSubTab === 'overview') {
+        const topG = hfOv.top_growing_model;
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
+              <h3 style="margin:0">Statistik Portofolio Hugging Face (${esc(hfOv.namespace || 'Hoedhud')})</h3>
+              <div class="dev-row">
+                ${hfOv.is_stale ? '<span class="dev-badge b-warn">DATA STALE</span>' : '<span class="dev-badge b-ok">SYNCED</span>'}
+                <button class="dev-btn" id="btn-adm-hf-sync" type="button">🔄 Sync Hugging Face</button>
+              </div>
+            </div>
+            <div class="dev-grid" style="margin-bottom:0">
+              <div class="dev-card"><h3>Total HF Models</h3><div class="dev-kpi">${esc(hfOv.total_models ?? 0)}</div><div class="dev-sub">Public: ${esc(hfOv.public_models ?? 0)} · Private: ${esc(hfOv.private_models ?? 0)}</div></div>
+              <div class="dev-card"><h3>Total Downloads (HF)</h3><div class="dev-kpi">${Number(hfOv.total_downloads || 0).toLocaleString('id-ID')}</div><div class="dev-sub">Terpisah dari API usage</div></div>
+              <div class="dev-card"><h3>Total Likes (HF)</h3><div class="dev-kpi">${Number(hfOv.total_likes || 0).toLocaleString('id-ID')}</div></div>
+              <div class="dev-card"><h3>Verified Deployments</h3><div class="dev-kpi">${esc(hfOv.verified_deployments ?? 0)} / ${esc(deployments.length)}</div><div class="dev-sub">Terhubung Hosted API: ${esc(hfOv.linked_hosted_models ?? 0)}</div></div>
+              <div class="dev-card"><h3>Top Model</h3><div class="dev-kpi" style="font-size:15px">${esc(topG?.model_name || '-')}</div><div class="dev-sub">${topG ? `${Number(topG.downloads || 0).toLocaleString('id-ID')} dl${topG.growth_pct !== null && topG.growth_pct !== undefined ? ` (${topG.growth_pct >= 0 ? '+' : ''}${topG.growth_pct}%)` : ''}` : 'Belum ada data'}</div></div>
             </div>
           </div>
-          <div style="overflow-x:auto">
-            <table class="dev-table">
-              <thead><tr><th>Kode</th><th>Nama</th><th>Harga</th><th>Token/Bln</th><th>Req/Bln</th><th>RPM</th><th>Status</th><th>Aksi</th></tr></thead>
-              <tbody>
-                ${plans.map((p) => `<tr><td><code>${esc(p.plan_code)}</code></td><td>${esc(p.name)}</td><td>${esc(fmtMoney(p.price_minor, p.currency))}</td><td>${Number(p.monthly_token_quota).toLocaleString('id-ID')}</td><td>${Number(p.monthly_request_quota).toLocaleString('id-ID')}</td><td>${esc(p.rpm_limit)}</td><td>${esc(p.status)}</td><td><button class="dev-btn btn-adm-edit-plan" data-code="${esc(p.plan_code)}" data-name="${esc(p.name)}" data-price="${esc(p.price_minor)}" data-tok="${esc(p.monthly_token_quota)}" data-req="${esc(p.monthly_request_quota)}" data-rpm="${esc(p.rpm_limit)}">Edit</button></td></tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
 
-        <div class="dev-card">
-          <h3>Admin Audit Logs</h3>
-          ${audits.length === 0 ? '<div class="dev-sub">Belum ada audit log.</div>' : `
-            <table class="dev-table">
-              <thead><tr><th>Waktu</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
-              <tbody>${audits.map((l) => `<tr><td>${esc(String(l.created_at).slice(0, 19).replace('T', ' '))}</td><td>${esc(l.actor_id)}</td><td><code>${esc(l.action)}</code></td><td>${esc(l.target_type)}:${esc(l.target_id)}</td></tr>`).join('')}</tbody>
-            </table>
-          `}
+          <div class="dev-card" style="margin-bottom:14px">
+            <h3>Statistik Penggunaan Hosted API Developer</h3>
+            <div class="dev-grid" style="margin-bottom:0">
+              <div class="dev-card"><h3>API Users</h3><div class="dev-kpi">${esc(apiOv.total_users ?? 0)}</div><div class="dev-sub">Aktif: ${esc(apiOv.active_users ?? 0)} · Keys Aktif: ${esc(apiOv.active_api_keys ?? 0)}</div></div>
+              <div class="dev-card"><h3>Total API Requests</h3><div class="dev-kpi">${Number(apiOv.total_requests || 0).toLocaleString('id-ID')}</div><div class="dev-sub">Sukses: ${esc(apiOv.succeeded_requests ?? 0)} · Gagal: ${esc(apiOv.error_requests ?? 0)}</div></div>
+              <div class="dev-card"><h3>Total Token Consumption</h3><div class="dev-kpi">${Number(apiOv.total_tokens || 0).toLocaleString('id-ID')}</div><div class="dev-sub">Avg Latency: ${esc(apiOv.avg_latency_ms ?? 0)} ms</div></div>
+              <div class="dev-card"><h3>Total Revenue (Net)</h3><div class="dev-kpi">${esc(fmtMoney(apiOv.total_revenue_minor, 'IDR'))}</div><div class="dev-sub">Gross: ${esc(fmtMoney(apiOv.gross_revenue_minor, 'IDR'))}</div></div>
+            </div>
+          </div>
+
+          <div class="dev-card">
+            <h3>Independent Model Execution Matrix (12M · 20M · 300M)</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Model ID</th><th>Provider</th><th>Status</th><th>Enabled</th><th>Requests</th><th>Tokens</th><th>Latency Avg</th></tr></thead>
+                <tbody>
+                  ${deployments.map((d) => `
+                    <tr>
+                      <td><code>${esc(d.model_id)}</code></td>
+                      <td>${esc(d.provider)}</td>
+                      <td><span class="dev-badge ${d.status === 'HEALTHY' ? 'b-ok' : (d.status === 'DISABLED' ? 'b-err' : 'b-warn')}">${esc(d.status)}</span></td>
+                      <td>${d.is_enabled ? 'Ya' : 'Tidak'}</td>
+                      <td>${esc(d.metrics?.total_requests ?? 0)}</td>
+                      <td>${Number(d.metrics?.total_tokens || 0).toLocaleString('id-ID')}</td>
+                      <td>${esc(d.metrics?.avg_latency_ms ?? 0)} ms</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'global-intel') {
+        bodyHtml = `
+          <div class="dev-grid">
+            <div class="dev-card">
+              <h3>Adopsi Portofolio Hugging Face (Downloads per Model)</h3>
+              <div class="dev-sub" style="margin-bottom:10px">${esc(adoption.note || 'Download HF tidak mencerminkan jumlah pengguna unik.')}</div>
+              ${hfModels.length === 0 ? '<div class="dev-sub">Belum ada data sinkronisasi HF. Klik Sync Hugging Face terlebih dahulu.</div>' : hfModels.map((m) => `
+                <div class="adm-bar-row">
+                  <span class="adm-bar-lbl" title="${esc(m.repo_id)}">#${esc(m.popularity_rank)} ${esc(m.model_name)}</span>
+                  <div class="adm-bar-track"><div class="adm-bar-fill" style="width:${Math.max(2, Math.round((Number(m.downloads || 0) / maxDl) * 100))}%"></div></div>
+                  <span style="min-width:95px;text-align:right">${Number(m.downloads || 0).toLocaleString('id-ID')} dl</span>
+                </div>
+              `).join('')}
+            </div>
+            <div class="dev-card">
+              <h3>Konsumsi Token Hosted API per Model</h3>
+              <div class="dev-sub" style="margin-bottom:10px">Diukur aktual per model oleh API Gateway</div>
+              ${(a.by_model || []).length === 0 ? '<div class="dev-sub">Belum ada trafik Hosted API.</div>' : (a.by_model || []).map((m) => `
+                <div class="adm-bar-row">
+                  <span class="adm-bar-lbl"><code>${esc(m.model_id)}</code></span>
+                  <div class="adm-bar-track"><div class="adm-bar-fill amber" style="width:${Math.max(2, Math.round((Number(m.tokens || 0) / maxTok) * 100))}%"></div></div>
+                  <span style="min-width:110px;text-align:right">${Number(m.tokens || 0).toLocaleString('id-ID')} tok</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+          <div class="dev-card">
+            <h3>Perbandingan Popularitas &amp; Pertumbuhan Model Hugging Face</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Rank</th><th>Model</th><th>Task / Library</th><th>Downloads</th><th>Last Week</th><th>Likes</th><th>Growth</th><th>Hosted API</th></tr></thead>
+                <tbody>
+                  ${hfModels.map((m) => `
+                    <tr>
+                      <td>#${esc(m.popularity_rank)}</td>
+                      <td><a href="${esc(m.repository_url)}" target="_blank" rel="noopener" style="color:var(--cyan)">${esc(m.repo_id)}</a></td>
+                      <td>${esc(m.pipeline_tag || '-')} · ${esc(m.library_name || '-')}</td>
+                      <td>${Number(m.downloads || 0).toLocaleString('id-ID')}</td>
+                      <td>${m.downloads_last_week !== null && m.downloads_last_week !== undefined ? Number(m.downloads_last_week).toLocaleString('id-ID') : '—'}</td>
+                      <td>${esc(m.likes)}</td>
+                      <td>${m.growth_pct !== null && m.growth_pct !== undefined ? `${m.growth_pct >= 0 ? '+' : ''}${m.growth_pct}%` : '—'}</td>
+                      <td>${m.linked_catalog_model_id ? `<code>${esc(m.linked_catalog_model_id)}</code>` : 'Belum terhubung'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'hf-registry') {
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
+              <h3 style="margin:0">Hugging Face Model Registry (${esc(hfRes.namespace || 'Hoedhud')})</h3>
+              <button class="dev-btn" id="btn-adm-hf-sync" type="button">🔄 Sync Now</button>
+            </div>
+            <div class="dev-row" style="margin-bottom:10px">
+              <input class="dev-input" id="adm-hf-search" type="text" placeholder="Cari repo / tag..." style="max-width:260px" />
+              <select class="dev-select" id="adm-hf-vis" style="max-width:160px">
+                <option value="">Semua Visibility</option>
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </select>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="dev-table" id="adm-hf-table">
+                <thead><tr><th>Repo ID</th><th>Visibility</th><th>License</th><th>Files</th><th>Downloads</th><th>Likes</th><th>Last Modified</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${hfModels.map((m) => `
+                    <tr data-repo="${esc(m.repo_id.toLowerCase())}" data-tags="${esc((m.tags || []).join(' ').toLowerCase())}" data-vis="${esc(m.visibility)}">
+                      <td><b>${esc(m.repo_id)}</b><div class="dev-sub">${esc((m.tags || []).slice(0, 5).join(', '))}</div></td>
+                      <td><span class="dev-badge ${m.visibility === 'public' ? 'b-info' : 'b-warn'}">${esc(m.visibility)}</span></td>
+                      <td>${esc(m.license || '-')}</td>
+                      <td>${esc((m.files || []).length)} files</td>
+                      <td>${Number(m.downloads || 0).toLocaleString('id-ID')}</td>
+                      <td>${esc(m.likes)}</td>
+                      <td>${esc(String(m.last_modified || '-').slice(0, 19).replace('T', ' '))}</td>
+                      <td>
+                        <button class="dev-btn btn-adm-hf-detail" data-repo="${esc(m.repo_id)}" type="button">Detail</button>
+                        <button class="dev-btn amber btn-adm-hf-link" data-repo="${esc(m.repo_id)}" data-mid="${esc(m.linked_catalog_model_id || m.model_name.toLowerCase().replace(/[^a-z0-9-]+/g, '-'))}" type="button">Hubungkan API</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dev-card" id="adm-hf-detail-box" style="display:none"></div>
+        `;
+      } else if (activeAdminSubTab === 'deployments') {
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
+              <h3 style="margin:0">Independent Model Execution &amp; Deployment Monitoring</h3>
+              <button class="dev-btn amber" id="btn-adm-add-dep" type="button">+ Tambah / Atur Endpoint Model</button>
+            </div>
+            <div class="dev-sub" style="margin-bottom:10px">Setiap model (12M, 20M, 300M, dan model baru) mempunyai adapter, endpoint, credential ref, health check, dan lifecycle independen.</div>
+            <div class="dev-grid">
+              ${deployments.map((d) => `
+                <div class="dev-card">
+                  <div class="dev-row" style="justify-content:space-between">
+                    <h3 style="margin:0"><code>${esc(d.model_id)}</code></h3>
+                    <span class="dev-badge ${d.status === 'HEALTHY' ? 'b-ok' : (d.status === 'DISABLED' ? 'b-err' : 'b-warn')}">${esc(d.status)}</span>
+                  </div>
+                  <div class="dev-sub" style="margin:6px 0">Provider: <b>${esc(d.provider)}</b> · HF Repo: ${esc(d.repo_id || '-')}</div>
+                  <div class="dev-sub">Endpoint: ${d.endpoint_configured ? `<code>${esc(d.endpoint_url)}</code>` : '<span style="color:#fde68a">Belum dikonfigurasi</span>'}</div>
+                  <div class="dev-sub">Credential Env: <code>${esc(d.credential_env_key || '-')}</code> (${d.credential_configured ? 'Terset' : 'Kosong'})</div>
+                  <div class="dev-sub" style="margin-top:6px">Health Latency: <b>${d.latest_health?.latency_ms ?? '-'} ms</b> · Error Rate: <b>${esc(d.metrics?.error_rate_pct ?? 0)}%</b></div>
+                  <div class="dev-sub">Requests: ${esc(d.metrics?.total_requests ?? 0)} · Tokens: ${Number(d.metrics?.total_tokens || 0).toLocaleString('id-ID')} · Revenue: ${esc(fmtMoney(d.metrics?.revenue_minor, 'IDR'))}</div>
+                  <div class="dev-sub">Last Success: ${esc(d.latest_health?.last_success_at ? String(d.latest_health.last_success_at).slice(0, 19).replace('T', ' ') : '-')}</div>
+                  <div class="dev-row" style="margin-top:10px">
+                    <button class="dev-btn btn-adm-dep-health" data-mid="${esc(d.model_id)}" type="button">Cek Health</button>
+                    <button class="dev-btn amber btn-adm-dep-edit" data-mid="${esc(d.model_id)}" data-url="${esc(d.endpoint_url || '')}" data-prov="${esc(d.provider)}" data-cred="${esc(d.credential_env_key || '')}" data-rmid="${esc(d.remote_model_id || '')}" type="button">Atur Endpoint</button>
+                    <button class="dev-btn ${d.is_enabled ? 'danger' : ''} btn-adm-dep-toggle" data-mid="${esc(d.model_id)}" data-enable="${d.is_enabled ? '0' : '1'}" data-url="${esc(d.endpoint_url || '')}" data-prov="${esc(d.provider)}" data-cred="${esc(d.credential_env_key || '')}" type="button">${d.is_enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'api-analytics') {
+        bodyHtml = `
+          <div class="dev-grid">
+            <div class="dev-card"><h3>Total API Requests</h3><div class="dev-kpi">${esc(a.total_requests ?? 0)}</div><div class="dev-sub">Sukses: ${esc(a.succeeded_requests ?? 0)} · Gagal: ${esc(a.error_requests ?? 0)}</div></div>
+            <div class="dev-card"><h3>Active Users</h3><div class="dev-kpi">${esc(a.active_users ?? 0)} / ${esc(a.total_users ?? 0)}</div></div>
+            <div class="dev-card"><h3>Total Tokens</h3><div class="dev-kpi">${Number(a.total_tokens || 0).toLocaleString('id-ID')}</div></div>
+            <div class="dev-card"><h3>Avg Latency</h3><div class="dev-kpi">${esc(a.avg_latency_ms ?? 0)} ms</div></div>
+          </div>
+          <div class="dev-card" style="margin-bottom:14px">
+            <h3>Performa &amp; Penggunaan per Model</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Model ID</th><th>Requests</th><th>Sukses</th><th>Error Rate</th><th>Total Tokens</th><th>Avg Latency</th><th>Revenue</th></tr></thead>
+                <tbody>
+                  ${(a.by_model || []).map((m) => `<tr><td><code>${esc(m.model_id)}</code></td><td>${esc(m.requests)}</td><td>${esc(m.succeeded_requests ?? 0)}</td><td>${esc(m.error_rate_pct ?? 0)}%</td><td>${Number(m.tokens || 0).toLocaleString('id-ID')}</td><td>${esc(m.avg_latency_ms ?? 0)} ms</td><td>${esc(fmtMoney(m.revenue_minor, 'IDR'))}</td></tr>`).join('') || '<tr><td colspan="7">Belum ada data usage.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dev-card">
+            <h3>Error Requests Terbaru</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Waktu</th><th>Request ID</th><th>Model</th><th>HTTP</th><th>Error Code</th><th>Latency</th></tr></thead>
+                <tbody>
+                  ${(a.recent_errors || []).map((e) => `<tr><td>${esc(String(e.created_at).slice(0, 19).replace('T', ' '))}</td><td><code>${esc(e.request_id)}</code></td><td><code>${esc(e.model_id)}</code></td><td>${esc(e.http_status)}</td><td><code>${esc(e.error_code || '-')}</code></td><td>${esc(e.latency_ms)} ms</td></tr>`).join('') || '<tr><td colspan="6">Tidak ada error terbaru.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'customers') {
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <h3>Top Customers &amp; Penggunaan per Developer</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Email / Nama</th><th>Status</th><th>Requests</th><th>Tokens</th><th>Errors</th><th>Avg Latency</th><th>Usage Cost</th></tr></thead>
+                <tbody>
+                  ${(a.by_developer || []).map((d) => `<tr><td>${esc(d.email)}<div class="dev-sub">${esc(d.display_name)} (${esc(d.role)})</div></td><td><span class="dev-badge ${d.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(d.status)}</span></td><td>${esc(d.requests)}</td><td>${Number(d.tokens || 0).toLocaleString('id-ID')}</td><td>${esc(d.errors)}</td><td>${esc(d.avg_latency_ms)} ms</td><td>${esc(fmtMoney(d.revenue_minor, 'IDR'))}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dev-card" style="margin-bottom:14px">
+            <h3>Kelola Akun Developer &amp; Langganan</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Paket</th><th>Saldo</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${users.map((u) => `
+                    <tr>
+                      <td>${esc(u.email)}<div class="dev-sub">${esc(u.user_id)}</div></td>
+                      <td>${esc(u.role)}</td>
+                      <td><span class="dev-badge ${u.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(u.status)}</span></td>
+                      <td>${esc(u.subscription?.plan_code || '-')}</td>
+                      <td>${esc(fmtMoney(u.balance_minor, u.currency))}</td>
+                      <td>
+                        <button class="dev-btn amber btn-adm-sub" data-uid="${esc(u.user_id)}">Ubah Paket</button>
+                        <button class="dev-btn btn-adm-topup" data-uid="${esc(u.user_id)}">Adjust Saldo</button>
+                        <button class="dev-btn danger btn-adm-toggle" data-uid="${esc(u.user_id)}" data-st="${u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'}">${u.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dev-card">
+            <h3>API Keys Metadata (Tanpa Secret)</h3>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Key ID</th><th>User ID</th><th>Nama</th><th>Masked</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${keys.map((k) => `<tr><td><code>${esc(k.key_id)}</code></td><td><code>${esc(k.user_id)}</code></td><td>${esc(k.name)}</td><td><code>${esc(k.masked_key)}</code></td><td><span class="dev-badge ${k.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(k.status)}</span></td><td>${k.status === 'ACTIVE' ? `<button class="dev-btn danger btn-adm-revkey" data-kid="${esc(k.key_id)}">Revoke</button>` : '—'}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'revenue') {
+        bodyHtml = `
+          <div class="dev-grid">
+            <div class="dev-card"><h3>Pendapatan Bersih (Net)</h3><div class="dev-kpi">${esc(fmtMoney(a.actual_net_revenue_minor, 'IDR'))}</div></div>
+            <div class="dev-card"><h3>Pendapatan Kotor (Gross)</h3><div class="dev-kpi">${esc(fmtMoney(a.actual_gross_revenue_minor, 'IDR'))}</div></div>
+            <div class="dev-card"><h3>Total Top-Up</h3><div class="dev-kpi">${esc(fmtMoney(a.total_topups_minor, 'IDR'))}</div></div>
+            <div class="dev-card"><h3>Total Refund</h3><div class="dev-kpi">${esc(fmtMoney(a.actual_refunds_minor, 'IDR'))}</div></div>
+          </div>
+          <div class="dev-card">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:8px">
+              <h3 style="margin:0">Konfigurasi Paket &amp; Tarif Model (DB Live)</h3>
+              <div class="dev-row">
+                <button class="dev-btn" id="btn-adm-upsert-plan" type="button">+ Edit / Tambah Paket</button>
+                <button class="dev-btn amber" id="btn-adm-upsert-model" type="button">+ Edit / Tambah Model</button>
+              </div>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Kode</th><th>Nama</th><th>Harga</th><th>Token/Bln</th><th>Req/Bln</th><th>RPM</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${plans.map((p) => `<tr><td><code>${esc(p.plan_code)}</code></td><td>${esc(p.name)}</td><td>${esc(fmtMoney(p.price_minor, p.currency))}</td><td>${Number(p.monthly_token_quota).toLocaleString('id-ID')}</td><td>${Number(p.monthly_request_quota).toLocaleString('id-ID')}</td><td>${esc(p.rpm_limit)}</td><td>${esc(p.status)}</td><td><button class="dev-btn btn-adm-edit-plan" data-code="${esc(p.plan_code)}" data-name="${esc(p.name)}" data-price="${esc(p.price_minor)}" data-tok="${esc(p.monthly_token_quota)}" data-req="${esc(p.monthly_request_quota)}" data-rpm="${esc(p.rpm_limit)}">Edit</button></td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (activeAdminSubTab === 'logs') {
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:8px">
+              <h3 style="margin:0">Hugging Face Synchronization Logs</h3>
+              <button class="dev-btn" id="btn-adm-hf-sync" type="button">🔄 Sync Now</button>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Waktu</th><th>Namespace</th><th>Trigger</th><th>Discovered</th><th>Updated</th><th>Duration</th><th>Status</th></tr></thead>
+                <tbody>
+                  ${syncLogs.map((s) => `<tr><td>${esc(String(s.started_at).slice(0, 19).replace('T', ' '))}</td><td>${esc(s.namespace)}</td><td>${esc(s.trigger_type)}</td><td>${esc(s.models_discovered)}</td><td>${esc(s.models_updated)}</td><td>${esc(s.duration_ms)} ms</td><td><span class="dev-badge ${s.status === 'OK' ? 'b-ok' : 'b-err'}">${esc(s.status)}</span>${s.error_message ? `<div class="dev-sub">${esc(s.error_message)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7">Belum ada riwayat sinkronisasi.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="dev-card">
+            <h3>Admin Audit Logs</h3>
+            ${audits.length === 0 ? '<div class="dev-sub">Belum ada audit log.</div>' : `
+              <table class="dev-table">
+                <thead><tr><th>Waktu</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead>
+                <tbody>${audits.map((l) => `<tr><td>${esc(String(l.created_at).slice(0, 19).replace('T', ' '))}</td><td>${esc(l.actor_id)}</td><td><code>${esc(l.action)}</code></td><td>${esc(l.target_type)}:${esc(l.target_id)}</td></tr>`).join('')}</tbody>
+              </table>
+            `}
+          </div>
+        `;
+      }
+
+      panel.innerHTML = `
+        <div class="adm-subnav" role="tablist">
+          <span class="adm-only-pill">ADMIN ONLY</span>
+          ${adminTabs.map(([id, label]) => `<button type="button" class="adm-subtab ${activeAdminSubTab === id ? 'active' : ''}" data-admtab="${id}">${esc(label)}</button>`).join('')}
         </div>
+        ${bodyHtml}
       `;
+
+      panel.querySelectorAll('.adm-subtab').forEach((btn) => {
+        btn.onclick = () => {
+          activeAdminSubTab = btn.dataset.admtab;
+          renderAdmin(panel);
+        };
+      });
+
+      const syncBtn = document.getElementById('btn-adm-hf-sync');
+      if (syncBtn) {
+        syncBtn.onclick = async () => {
+          syncBtn.disabled = true;
+          try {
+            const res = await apiFetch('/api/v2/admin/developer/hf/sync', { method: 'POST', body: '{}' });
+            showToast(`Sinkronisasi HF selesai: ${res.sync?.models_discovered ?? 0} model ditemukan.`);
+            renderAdmin(panel);
+          } catch (err) {
+            showToast(err.message);
+            syncBtn.disabled = false;
+          }
+        };
+      }
+
+      const hfSearch = document.getElementById('adm-hf-search');
+      const hfVis = document.getElementById('adm-hf-vis');
+      const filterHfTable = () => {
+        const q = (hfSearch?.value || '').trim().toLowerCase();
+        const v = (hfVis?.value || '').trim().toLowerCase();
+        panel.querySelectorAll('#adm-hf-table tbody tr').forEach((tr) => {
+          const okQ = !q || tr.dataset.repo.includes(q) || tr.dataset.tags.includes(q);
+          const okV = !v || tr.dataset.vis === v;
+          tr.style.display = (okQ && okV) ? '' : 'none';
+        });
+      };
+      if (hfSearch) hfSearch.oninput = filterHfTable;
+      if (hfVis) hfVis.onchange = filterHfTable;
+
+      panel.querySelectorAll('.btn-adm-hf-detail').forEach((b) => {
+        b.onclick = async () => {
+          try {
+            const res = await apiFetch(`/api/v2/admin/developer/hf/models/${encodeURIComponent(b.dataset.repo)}`);
+            const m = res.model || {};
+            const box = document.getElementById('adm-hf-detail-box');
+            if (box) {
+              box.style.display = 'block';
+              box.innerHTML = `
+                <h3>Detail Model: ${esc(m.repo_id)}</h3>
+                <div class="dev-sub">Downloads: <b>${Number(m.downloads || 0).toLocaleString('id-ID')}</b> · Likes: <b>${esc(m.likes)}</b> · Visibility: ${esc(m.visibility)} · Snapshots: ${esc((m.snapshots || []).length)}</div>
+                <div class="dev-sub" style="margin-top:6px">Files (${(m.files || []).length}): <code>${esc((m.files || []).join(', '))}</code></div>
+              `;
+            }
+          } catch (err) { showToast(err.message); }
+        };
+      });
+
+      panel.querySelectorAll('.btn-adm-hf-link').forEach((b) => {
+        b.onclick = async () => {
+          const mid = window.prompt('Model ID di Hosted API Catalog:', b.dataset.mid || 'gnnm-model');
+          if (!mid) return;
+          const ep = window.prompt('Endpoint URL Inference Node (opsional, kosongkan jika belum ada):', '');
+          if (ep === null) return;
+          try {
+            await apiFetch('/api/v2/admin/developer/models', {
+              method: 'POST',
+              body: JSON.stringify({
+                model_id: mid.trim().toLowerCase(),
+                display_name: b.dataset.repo.split('/')[1] || mid.trim(),
+                hf_repo: b.dataset.repo,
+                status: 'ACTIVE',
+              }),
+            });
+            await apiFetch('/api/v2/admin/developer/deployments', {
+              method: 'POST',
+              body: JSON.stringify({
+                model_id: mid.trim().toLowerCase(),
+                repo_id: b.dataset.repo,
+                provider: ep.trim() ? 'gajahmada_hosted_api' : 'hf_published',
+                endpoint_url: ep.trim() || null,
+                is_enabled: true,
+              }),
+            });
+            showToast(`Model ${mid.trim()} terhubung ke Catalog & Deployment Registry.`);
+            renderAdmin(panel);
+          } catch (err) { showToast(err.message); }
+        };
+      });
+
+      panel.querySelectorAll('.btn-adm-dep-health').forEach((b) => {
+        b.onclick = async () => {
+          try {
+            const res = await apiFetch(`/api/v2/admin/developer/deployments/${encodeURIComponent(b.dataset.mid)}/health-check`, { method: 'POST' });
+            showToast(`Health ${b.dataset.mid}: ${res.health?.status} (${res.health?.latency_ms ?? '-'} ms)`);
+            renderAdmin(panel);
+          } catch (err) { showToast(err.message); }
+        };
+      });
+
+      async function promptDeployment(defaults = {}) {
+        const mid = window.prompt('Model ID:', defaults.mid || 'gnnm-bumblecore-20m');
+        if (!mid) return;
+        const prov = window.prompt('Provider (gajahmada_hosted_api / hf_inference_endpoint / hf_inference_provider / hf_published / external_node):', defaults.prov || 'gajahmada_hosted_api');
+        if (!prov) return;
+        const ep = window.prompt('Endpoint URL (kosongkan untuk unconfigured):', defaults.url || '');
+        if (ep === null) return;
+        const cred = window.prompt('Nama Env Var Secret (mis. GAJAHMADA_INFERENCE_KEY_20M):', defaults.cred || '');
+        if (cred === null) return;
+        const rmid = window.prompt('Remote Model ID (opsional):', defaults.rmid || '');
+        if (rmid === null) return;
+        try {
+          await apiFetch('/api/v2/admin/developer/deployments', {
+            method: 'POST',
+            body: JSON.stringify({
+              model_id: mid.trim().toLowerCase(),
+              provider: prov.trim(),
+              endpoint_url: ep.trim() || null,
+              credential_env_key: cred.trim() || null,
+              remote_model_id: rmid.trim() || null,
+              is_enabled: true,
+            }),
+          });
+          showToast(`Deployment ${mid.trim()} diperbarui.`);
+          renderAdmin(panel);
+        } catch (err) { showToast(err.message); }
+      }
+      const btnAddDep = document.getElementById('btn-adm-add-dep');
+      if (btnAddDep) btnAddDep.onclick = () => promptDeployment();
+      panel.querySelectorAll('.btn-adm-dep-edit').forEach((b) => {
+        b.onclick = () => promptDeployment({
+          mid: b.dataset.mid,
+          prov: b.dataset.prov,
+          url: b.dataset.url,
+          cred: b.dataset.cred,
+          rmid: b.dataset.rmid,
+        });
+      });
+      panel.querySelectorAll('.btn-adm-dep-toggle').forEach((b) => {
+        b.onclick = async () => {
+          const enable = b.dataset.enable === '1';
+          try {
+            await apiFetch('/api/v2/admin/developer/deployments', {
+              method: 'POST',
+              body: JSON.stringify({
+                model_id: b.dataset.mid,
+                provider: b.dataset.prov || 'gajahmada_hosted_api',
+                endpoint_url: b.dataset.url || null,
+                credential_env_key: b.dataset.cred || null,
+                is_enabled: enable,
+              }),
+            });
+            showToast(`Model ${b.dataset.mid} ${enable ? 'diaktifkan' : 'dinonaktifkan'}.`);
+            renderAdmin(panel);
+          } catch (err) { showToast(err.message); }
+        };
+      });
 
       panel.querySelectorAll('.btn-adm-toggle').forEach((b) => {
         b.onclick = async () => {

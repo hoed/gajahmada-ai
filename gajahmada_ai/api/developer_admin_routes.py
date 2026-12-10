@@ -83,6 +83,24 @@ class AdminUpsertModelRequest(BaseModel):
     min_plan_tier: str = Field(default="FREE", max_length=32)
 
 
+class AdminUpsertDeploymentRequest(BaseModel):
+    model_id: str = Field(..., min_length=2, max_length=128)
+    repo_id: Optional[str] = Field(default=None, max_length=200)
+    provider: str = Field(
+        default="gajahmada_hosted_api",
+        pattern="^(hf_published|hf_inference_provider|hf_inference_endpoint|gajahmada_hosted_api|external_node)$",
+    )
+    endpoint_url: Optional[str] = Field(default=None, max_length=512)
+    credential_env_key: Optional[str] = Field(default=None, max_length=64)
+    remote_model_id: Optional[str] = Field(default=None, max_length=128)
+    is_enabled: bool = True
+    timeout_sec: float = Field(default=60.0, ge=5.0, le=300.0)
+
+
+class AdminHFSyncRequest(BaseModel):
+    namespace: Optional[str] = Field(default=None, max_length=64)
+
+
 def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRouter:
     router = APIRouter(prefix="/api/v2/admin/developer", tags=["Developer Admin Console"])
 
@@ -261,6 +279,91 @@ def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> A
                 {**dict(r), "details": json.loads(r["details_json"] or "{}")}
                 for r in rows
             ]
+        }
+
+    # ── Global Model Intelligence & Independent Execution (Admin Only) ────────
+    @router.get("/global-overview")
+    def admin_global_overview(request: Request):
+        svc, _ = _require_admin(request)
+        analytics = svc.metering.get_admin_analytics()
+        return {
+            "overview": svc.hf_intelligence.get_global_overview(analytics),
+            "adoption": svc.hf_intelligence.get_adoption_analytics(),
+            "analytics": analytics,
+            "runtime": svc.catalog.probe_inference_runtime(),
+        }
+
+    @router.get("/hf/models")
+    def admin_hf_models(request: Request, search: str = "", visibility: str = "", task: str = ""):
+        svc, _ = _require_admin(request)
+        return {
+            "namespace": svc.hf_intelligence.default_namespace,
+            "models": svc.hf_intelligence.list_registry_models(search=search, visibility=visibility, task=task),
+            "adoption": svc.hf_intelligence.get_adoption_analytics(),
+        }
+
+    @router.get("/hf/models/{repo_id:path}")
+    def admin_hf_model_detail(repo_id: str, request: Request):
+        svc, _ = _require_admin(request)
+        detail = svc.hf_intelligence.get_model_detail(repo_id)
+        if not detail:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": {"code": "HF_MODEL_NOT_FOUND", "message": f"Model '{repo_id}' belum ada di registry."}},
+            )
+        return {"model": detail}
+
+    @router.post("/hf/sync")
+    def admin_hf_sync(request: Request, req: Optional[AdminHFSyncRequest] = None):
+        svc, actor = _require_admin(request)
+        res = svc.hf_intelligence.sync_namespace(
+            namespace=(req.namespace if req else None),
+            trigger_type="manual_admin",
+            actor_id=actor["actor_id"],
+        )
+        return {"sync": res}
+
+    @router.get("/hf/sync-logs")
+    def admin_hf_sync_logs(request: Request, limit: int = 50):
+        svc, _ = _require_admin(request)
+        return {"sync_logs": svc.hf_intelligence.list_sync_history(limit=limit)}
+
+    @router.get("/deployments")
+    def admin_list_deployments(request: Request):
+        svc, _ = _require_admin(request)
+        return {"deployments": svc.hf_intelligence.list_deployments()}
+
+    @router.post("/deployments")
+    def admin_upsert_deployment(req: AdminUpsertDeploymentRequest, request: Request):
+        svc, actor = _require_admin(request)
+        try:
+            dep = svc.hf_intelligence.upsert_deployment(req.model_dump(), actor_id=actor["actor_id"])
+            return {"deployment": dep}
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"error": {"code": "INVALID_DEPLOYMENT", "message": str(exc)}},
+            ) from exc
+
+    @router.post("/deployments/{model_id}/health-check")
+    def admin_check_deployment_health(model_id: str, request: Request):
+        svc, _ = _require_admin(request)
+        try:
+            health = svc.hf_intelligence.check_deployment_health(model_id)
+            return {"health": health}
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": {"code": "DEPLOYMENT_NOT_FOUND", "message": str(exc)}},
+            ) from exc
+
+    @router.get("/analytics/global")
+    def admin_global_analytics(request: Request):
+        svc, _ = _require_admin(request)
+        return {
+            "analytics": svc.metering.get_admin_analytics(),
+            "adoption": svc.hf_intelligence.get_adoption_analytics(),
+            "deployments": svc.hf_intelligence.list_deployments(),
         }
 
     return router
