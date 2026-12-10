@@ -4,7 +4,7 @@
 
 # GajahMada AI
 
-**Platform Hybrid AI terdesentralisasi asal Indonesia — local AI model, federated knowledge, web intelligence, dan sovereign identity dalam satu node yang bisa di-host sendiri.**
+**A decentralized Hybrid AI platform from Indonesia — local AI models, federated knowledge, web intelligence, and sovereign identity on a node you host yourself.**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
 [![Release: v2.9.1](https://img.shields.io/badge/Release-v2.9.1-cyan.svg)](CHANGELOG.md)
@@ -20,51 +20,51 @@
 
 ---
 
-## 1. Apa itu GajahMada AI
+## 1. What is GajahMada AI
 
-GajahMada AI adalah platform Hybrid AI terdesentralisasi asal Indonesia yang menggabungkan **local AI model**, **federated knowledge**, **web intelligence**, dan **sovereign identity** — semuanya berjalan di node milik sendiri, tanpa ketergantungan wajib ke API LLM asing.
+GajahMada AI is a decentralized Hybrid AI platform from Indonesia that combines **local AI models**, **federated knowledge**, **web intelligence**, and **sovereign identity** — all running on nodes you own, with no mandatory dependence on foreign LLM APIs.
 
-Satu kalimatnya: **AI yang datanya tinggal di Indonesia, modelnya bisa jalan lokal, dan pengetahuannya bisa dibagi antar-node secara terkendali.**
+In one sentence: **AI whose data stays in Indonesia, whose models can run locally, and whose knowledge can be shared across nodes under your control.**
 
-## 2. Mengapa Indonesia membutuhkan ini
+## 2. Why Indonesia needs this
 
-- **Ketergantungan AI asing** — layanan kritis tidak seharusnya mati saat koneksi ke luar negeri terganggu atau harga berubah sepihak.
-- **Biaya inference** — model lokal kecil + retrieval membuat banyak kasus pakai jalan di CPU/GPU komoditas, bukan tagihan cloud tak terbatas.
-- **Kedaulatan data** — data pemerintah, kampus, dan perusahaan tidak perlu keluar negeri untuk bisa dipakai AI.
-- **Bahasa Indonesia** — pipeline training dan evaluasinya memang dibangun untuk korpus Indonesia (mC4-ID, koran Indonesia, Wikipedia ID, dst.), bukan terjemahan belakangan.
-- **Federasi pengetahuan lokal** — tiap institusi menyimpan datanya sendiri, berbagi yang diizinkan saja lewat replikasi kuorum dan kontrol visibilitas per-cakupan.
+- **Foreign AI dependence** — critical services should not go down when overseas connectivity degrades or prices change unilaterally.
+- **Inference cost** — small local models plus retrieval let many use cases run on commodity CPUs/GPUs instead of unbounded cloud bills.
+- **Data sovereignty** — government, university, and corporate data does not need to leave the country to be useful to AI.
+- **Indonesian language** — the training and evaluation pipelines are built for Indonesian corpora (mC4-ID, Indonesian newspapers, Indonesian Wikipedia, etc.), not translated as an afterthought.
+- **Local knowledge federation** — each institution keeps its own data and shares only what it allows, via quorum replication and per-scope visibility controls.
 
-## 3. Fitur utama
+## 3. Key features
 
-- ✅ **Hybrid AI** — chat + API yang menggabungkan model lokal, dokumen yang di-ingest, dan verifikasi web dengan sitasi sumber.
-- ✅ **Federated Knowledge** — ingestion sekali, hybrid search (keyword + vektor + knowledge graph), lisensi dan provenance dataset tercatat per sumber.
-- ✅ **Sovereign Identity (GIP-ID)** — login dompet kripto tanpa gas fee, dengan binding multi-node.
-- ✅ **Local Models (BumbleCore)** — keluarga model Transformer dari nol, dilatih dengan pipeline data berizin dan benchmark independen.
-- ✅ **Resilience Layer** — monitoring, failover, migrasi state, dan kill switch (“Survival” di nama kode: `gajahmada_ai/survival/`).
+- ✅ **Hybrid AI** — chat + API combining a local model, ingested documents, and web verification with source citations.
+- ✅ **Federated Knowledge** — ingest once, hybrid search (keyword + vector + knowledge graph), with dataset licensing and provenance recorded per source.
+- ✅ **Sovereign Identity (GIP-ID)** — gas-free wallet login with multi-node binding.
+- ✅ **Local Models (BumbleCore)** — a from-scratch Transformer family trained with licensed data pipelines and independent benchmarks.
+- ✅ **Resilience Layer** — monitoring, failover, state migration, and kill switch (“Survival” in code names: `gajahmada_ai/survival/`).
 
-Detail per fitur (bahasa awam + tautan teknis): [docs/FEATURES.md](docs/FEATURES.md).
+Feature details (plain language + technical links): [docs/FEATURES.md](docs/FEATURES.md).
 
-## 4. Apa yang membuatnya berbeda
+## 4. What makes it different
 
-| Layanan AI terpusat | GajahMada AI |
+| Centralized AI services | GajahMada AI |
 |---|---|
-| Cloud terpusat | Federated — node milik sendiri |
-| Model tertutup | Open source (Apache-2.0) |
-| Kontrol eksternal | Sovereign — data dan kunci di tangan operator |
-| Memori bersama | Memori ber-cakupan (scoped, RBAC) |
-| Ketergantungan vendor | Self-hosted, tanpa API LLM asing yang wajib |
+| Centralized cloud | Federated — nodes you own |
+| Closed models | Open source (Apache-2.0) |
+| External control | Sovereign — data and keys in the operator's hands |
+| Shared memory | Scoped memory (RBAC) |
+| Vendor dependency | Self-hosted, no mandatory foreign LLM API |
 
-## 5. Status proyek
+## 5. Project status
 
 ```text
-✅ Core platform (API, web UI, chat, observatorium)
-✅ Web intelligence + RAG + memori ber-cakupan
-✅ Wallet identity (GIP-ID) + replikasi kuorum
-✅ Dataset governance + evaluasi independen
-✅ BumbleCore-12M terbit di Hugging Face + gateway live
+✅ Core platform (API, web UI, chat, observatory)
+✅ Web intelligence + RAG + scoped memory
+✅ Wallet identity (GIP-ID) + quorum replication
+✅ Dataset governance + independent evaluation
+✅ BumbleCore-12M published on Hugging Face + live gateway
 
-⚠️ BumbleCore-300M dalam training (checkpoint eksperimental, step 7.496)
-⚠️ Pelatihan kolaboratif / konsensus terdistribusi
+⚠️ BumbleCore-300M in training (experimental checkpoint, step 7,496)
+⚠️ Collaborative training / distributed consensus
 
 🚧 Mobile node
 🚧 Federation marketplace
@@ -72,96 +72,96 @@ Detail per fitur (bahasa awam + tautan teknis): [docs/FEATURES.md](docs/FEATURES
 
 ## 6. Quick Start
 
-Butuh Python 3.12+. Contoh minimal — jalankan control plane lokal:
+Requires Python 3.12+. Minimal example — run the local control plane:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn main:app --host 127.0.0.1 --port 8000
-# buka http://127.0.0.1:8000/chat
+# open http://127.0.0.1:8000/chat
 ```
 
-Training BumbleCore-300M (kebijakan repo: lokal **hanya Windows + NVIDIA GPU**, selain itu **hanya Google Colab**):
+BumbleCore-300M training (repo policy: local training **Windows + NVIDIA GPU only**, everything else **Google Colab only**):
 
 ```powershell
-# Windows (PowerShell) — satu klik: cek GPU, siapkan venv, install torch CUDA, jalan + upload otomatis
+# Windows (PowerShell) — one shot: checks GPU, prepares venv, installs CUDA torch, runs + auto-uploads
 .\scripts\train_bumblecore_300m_windows.ps1
 ```
 
 ```text
-# Google Colab — buka dan Run all:
+# Google Colab — open and Run all:
 notebooks/colab_train_bumblecore_300m.ipynb
 ```
 
-Panduan operasi lengkap (instalasi, node enrollment, ingestion, API, dsb.):
+Full operations guide (installation, node enrollment, ingestion, APIs, etc.):
 [docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md).
 
 ## 7. Use cases
 
-- **Pemerintah** — AI lokal untuk layanan publik; data sensitif tidak keluar negeri.
-- **Universitas** — federasi pengetahuan antar kampus; masing-masing menyimpan datanya sendiri.
-- **Komunitas** — node berbagi data dan kontribusi tercatat (Proof-of-Intelligence).
-- **Perusahaan** — hybrid AI internal: dokumen internal + model lokal + verifikasi web, semua di infrastruktur sendiri.
+- **Government** — local AI for public services; sensitive data never leaves the country.
+- **Universities** — knowledge federation across campuses; each keeps its own data.
+- **Communities** — nodes sharing data with recorded contributions (Proof-of-Intelligence).
+- **Enterprise** — internal hybrid AI: internal documents + local models + web verification, all on your own infrastructure.
 
 ## 8. Benchmark
 
-Angka jujur, semua dari checkpoint terukur (bukan klaim kemampuan umum):
+Honest numbers, all from measured checkpoints (not general capability claims):
 
-| Model | Parameter | Data training | Hasil terukur |
+| Model | Parameters | Training data | Measured result |
 |---|---|---|---|
-| BumbleCore-12M | 11.24M | 19.36M token (Tesla T4) | val perplexity **7.73**; benchmark ppl 1792.5 → **28.66**, 0 regresi |
-| BumbleCore-300M | 303.35M | 247.6M token (step 7.496) | val loss **4.18** (ppl ≈ 65.5), terverifikasi independen di korpus held-out disjoint (Δ 7.2e-4); **checkpoint eksperimental, belum konvergen** |
-| GNNM-Tiny-01 | 0.98M | 20.14M token (CPU) | benchmark ppl 594.3 → **15.2**, 0 regresi |
+| BumbleCore-12M | 11.24M | 19.36M tokens (Tesla T4) | validation perplexity **7.73**; benchmark ppl 1792.5 → **28.66**, 0 regressions |
+| BumbleCore-300M | 303.35M | 247.6M tokens (step 7,496) | validation loss **4.18** (ppl ≈ 65.5), independently verified on a disjoint held-out corpus (Δ 7.2e-4); **experimental checkpoint, not converged** |
+| GNNM-Tiny-01 | 0.98M | 20.14M tokens (CPU) | benchmark ppl 594.3 → **15.2**, 0 regressions |
 
-Sumber: [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md),
+Sources: [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md),
 [docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json),
 [reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md](reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md).
-Belum ada skor MMLU/ARC/TruthfulQA — akan ditambahkan setelah 300M konvergen.
+No MMLU/ARC/TruthfulQA scores yet — they will be added once the 300M converges.
 
 ## 9. Architecture
 
-Alur paling sederhana dulu:
+The simplest flow first:
 
 ```text
 User
  ↓
 GajahMada Node (control plane + web UI)
  ↓
-Knowledge (dokumen + memori ber-cakupan)
+Knowledge (documents + scoped memory)
  ↓
-AI Model (lokal BumbleCore / gateway / symbolic)
+AI Model (local BumbleCore / gateway / symbolic)
  ↓
-Federated Network (replikasi kuorum antar-node)
+Federated Network (quorum replication across nodes)
 ```
 
-Diagram detail 20-komponen, matriks kapabilitas penuh, struktur repo, dan tabel endpoint dipindah ke:
+The detailed 20-component diagram, full capability matrix, repository structure, and endpoint table moved to:
 **[docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md)** ·
 [ARCHITECTURE.md](ARCHITECTURE.md) ·
 [docs/WHITEPAPER.md](docs/WHITEPAPER.md).
 
-## 10. Dokumentasi
+## 10. Documentation
 
-- [docs/FEATURES.md](docs/FEATURES.md) — gambaran fitur bahasa awam
-- [docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md) — referensi teknis lengkap (pindahan README lama)
-- [docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md](docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md) — panduan training
-- [MODEL_EVALUATION_PROTOCOL.md](MODEL_EVALUATION_PROTOCOL.md) / [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md) — evaluasi
-- [DATASET_LICENSE_GOVERNANCE.md](DATASET_LICENSE_GOVERNANCE.md) — tata kelola dataset
-- [SECURITY.md](SECURITY.md) — kebijakan keamanan
-- [CHANGELOG.md](CHANGELOG.md) — riwayat rilis
+- [docs/FEATURES.md](docs/FEATURES.md) — plain-language feature overview
+- [docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md) — full technical reference (moved from the old README)
+- [docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md](docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md) — training guide
+- [MODEL_EVALUATION_PROTOCOL.md](MODEL_EVALUATION_PROTOCOL.md) / [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md) — evaluation
+- [DATASET_LICENSE_GOVERNANCE.md](DATASET_LICENSE_GOVERNANCE.md) — dataset governance
+- [SECURITY.md](SECURITY.md) — security policy
+- [CHANGELOG.md](CHANGELOG.md) — release history
 
 ## 11. Roadmap
 
-- Selesaikan training BumbleCore-300M (target 3.28B token) → model konvergen + skor benchmark standar (MMLU/ARC/TruthfulQA).
-- Kalkulator model 1B–120B (OPTICORE/TITANFORGE) tetap sebagai **estimator analitis** — bukan headline sampai ada weight nyata.
-- Pelatihan kolaboratif antar-node, mobile node, federation marketplace.
-- Detail: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md).
+- Finish BumbleCore-300M training (3.28B token target) → converged model + standard benchmark scores (MMLU/ARC/TruthfulQA).
+- The 1B–120B model calculators (OPTICORE/TITANFORGE) remain **analytical estimators** — not headlines until real weights exist.
+- Cross-node collaborative training, mobile node, federation marketplace.
+- Details: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SURVIVAL_ROADMAP.md](docs/SURVIVAL_ROADMAP.md).
 
 ## 12. Contributing
 
-- Baca [SECURITY.md](SECURITY.md) sebelum menyentuh auth/kunci/log.
-- Jangan commit secret: `chmod 600 .env`; test tidak pernah menyentuh infrastruktur live (`tests/conftest.py`).
-- Standar commit repo ini memakai trailer `Assisted-by: Cindy (https://cindy.app)` untuk perubahan berbantuan AI.
-- Test cepat: `python3 -m pytest -q`.
+- Read [SECURITY.md](SECURITY.md) before touching auth/keys/logs.
+- Never commit secrets: `chmod 600 .env`; tests never touch live infrastructure (`tests/conftest.py`).
+- This repo's commit convention uses the `Assisted-by: Cindy (https://cindy.app)` trailer for AI-assisted changes.
+- Quick test: `python3 -m pytest -q`.
 
 ## Our Team
 
@@ -177,4 +177,4 @@ Diagram detail 20-komponen, matriks kapabilitas penuh, struktur repo, dan tabel 
 - **Docs & Whitepaper:** [CC BY 4.0](LICENSE-DOCS).
 - **Datasets:** Public statutes (**CC0 1.0**), curated GajahMada datasets (**CC BY 4.0**), upstream corpora per registry ([datasets/LICENSE-DATA.md](datasets/LICENSE-DATA.md)).
 
-> **Legal Disclaimer:** Outputs from GajahMada AI (BumbleCore, RAG, web intelligence) are for **informational and research reference only**, **do not constitute legal advice** (*bukan nasihat hukum resmi*), and do not create an attorney-client relationship. Always verify laws and regulations with official government sources or licensed legal counsel.
+> **Legal Disclaimer:** Outputs from GajahMada AI (BumbleCore, RAG, web intelligence) are for **informational and research reference only**, **do not constitute legal advice**, and do not create an attorney-client relationship. Always verify laws and regulations with official government sources or licensed legal counsel.
