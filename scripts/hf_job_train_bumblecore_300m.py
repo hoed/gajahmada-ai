@@ -34,7 +34,7 @@ import sys
 from typing import Any, Dict, List
 
 # Pinned commit so training jobs always run against a known code version.
-PINNED_COMMIT = "fa99a366dcf394fed71971af762805a44b4e601d"  # bumped after the unified-mixture commit
+PINNED_COMMIT = "bb7975e2561aa1f5eea8ff3d5b2c7c33d6867a06"  # unified 30-stream mixture training
 
 
 def ensure_repo_on_path(repo_dir: str = "/tmp/gajahmada-ai") -> None:
