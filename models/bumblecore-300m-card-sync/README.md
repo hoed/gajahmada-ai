@@ -119,7 +119,7 @@ flowchart TD
 ## Training & Evaluation Status
 
 - **Training Status:** `TRAINED_WITH_PROVENANCE`
-- **Training Provenance:** Status: `TRAINED_WITH_PROVENANCE` | Stage: `pretraining` | Global step: `4,844` (last session steps: `2,800`) | Tokens processed: `160,694,272` / `3,276,800,000` (`4.90%`) | Validation loss: `2.91439`.
+- **Training Provenance:** Status: `TRAINED_WITH_PROVENANCE` | Stage: `pretraining` | Global step: `7,421` (last session steps: `1,825`) | Tokens processed: `245,137,408` / `3,276,800,000` (`7.48%`) | Validation loss: `4.18924`.
 - **Evaluation Status:** No production benchmark results attached yet.
 
 ![Live Training Checkpoint Progress](assets/training_progress.svg)
@@ -127,14 +127,14 @@ flowchart TD
 | Metric | Published value |
 | :--- | :--- |
 | Training stage | `pretraining` |
-| Global step | `4,844` |
-| Last session steps | `2,800` |
-| Tokens processed | `160,694,272` |
+| Global step | `7,421` |
+| Last session steps | `1,825` |
+| Tokens processed | `245,137,408` |
 | Target token budget | `3,276,800,000` |
-| Approximate target-budget progress | `4.90%` |
-| Validation loss | `2.91439` |
-| Checkpoint SHA-256 | `32455b279706e91a22df7075870e3a90b0280755b39c68bbb32159caf3de359e` |
-| Last provenance sync | `2026-12-08T07:03:26.969103+00:00` |
+| Approximate target-budget progress | `7.48%` |
+| Validation loss | `4.18924` |
+| Checkpoint SHA-256 | `d53e075d1596502b7c1e526592f3c138f55cbe92c9f4164ea7d610786828c91b` |
+| Last provenance sync | `2026-12-10T15:49:35.469948+00:00` |
 | Production benchmark | Not attached / not established |
 
 **Important:** These values describe the published training provenance, not proof of convergence or production readiness. Validation loss is meaningful only alongside the dataset split, tokenizer, evaluation procedure, and checkpoint identity.
@@ -194,6 +194,14 @@ flowchart TD
     E --> F["GNNM-BumbleCore-300M"]
     C -->|No| G["Transparent fallback<br/>AWI / RAG / symbolic reasoning"]
 ```
+
+### Hosted API & Native Authentication
+
+GNNM-BumbleCore-300M is served on the GajahMada Hosted API (`gnnm-bumblecore-300m`) with two-layer authentication and strict credential isolation:
+
+- **Dedicated Endpoints:** `POST /v1/models/gnnm-bumblecore-300m/chat/completions` and `GET /v1/models/gnnm-bumblecore-300m` (in addition to `POST /v1/chat/completions` and `GET /v1/models`).
+- **External Developer Auth:** Bearer API Keys (`gm_live_*` / `gm_test_*`) managed in `/developer`, supporting per-key model permissions (`allowed_models`), key rotation, revocation, expiration, rate limiting, and Free / Monthly Subscription / Pay-As-You-Go billing.
+- **Internal Inference Auth & Isolation:** Uses dedicated `GAJAHMADA_INFERENCE_URL_300M` and `GAJAHMADA_INFERENCE_KEY_300M` server-to-server secrets, isolated from BumbleCore 12M and GNNM-Tiny-01 (20M) deployments.
 
 ## Security, Governance & Supporting Team
 

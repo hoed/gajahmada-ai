@@ -108,6 +108,16 @@ class UsageMeteringService:
                 status_code=403,
             )
 
+        key_allowed = key_info.get("allowed_models")
+        if key_allowed is not None:
+            key_allowed_norm = [str(m).lower() for m in key_allowed]
+            if "*" not in key_allowed_norm and model_id.lower() not in key_allowed_norm:
+                raise QuotaError(
+                    f"API Key ini tidak memiliki izin untuk model '{model_id}'.",
+                    code="MODEL_NOT_ALLOWED_FOR_KEY",
+                    status_code=403,
+                )
+
         # Check per-key monthly caps if configured
         key_tok_cap = key_info.get("monthly_token_limit")
         key_req_cap = key_info.get("monthly_request_limit")

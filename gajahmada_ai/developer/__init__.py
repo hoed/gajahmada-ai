@@ -52,9 +52,22 @@ class DeveloperPlatformService:
         )
         self.auth = DeveloperAuthService(self.storage)
         self.keys = DeveloperAPIKeyService(self.storage)
+        _url_300m = os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
         self.bumblecore_adapter = BumbleCoreInferenceAdapter(
+            model_id="gnnm-bumblecore-300m",
+            canonical_name="GNNM-BumbleCore-300M",
+            default_context_length=2048,
+            default_vocab_size=32000,
+            checkpoint_dir=os.environ.get("GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR", "").strip() or None,
+            remote_url=_url_300m or None,
+            remote_api_key=(
+                os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip() or None
+                if _url_300m
+                else None
+            ),
             auto_load_local=(os.environ.get("GAJAHMADA_BUMBLECORE_AUTOLOAD", "0").strip() == "1"),
             remote_model_id=os.environ.get("GAJAHMADA_INFERENCE_MODEL_300M", "GNNM-BumbleCore-300M").strip(),
+            allow_default_env_remote=False,
             runtime_ctx_getter=runtime_ctx_getter,
         )
         self.bumblecore_adapter_12m = BumbleCoreInferenceAdapter(

@@ -11,6 +11,7 @@ GajahMada AI menyediakan satu platform terpadu (**AI Platform + Developer Platfo
 3. Pada menu **API Keys**, buat kunci baru dengan memilih environment:
    - Production: `gm_live_<secret>`
    - Testing: `gm_test_<secret>`
+   - Opsional: batasi izin model per-key (`allowed_models`, mis. `["gnnm-bumblecore-300m"]`), dan izin tersebut tetap dipertahankan saat rotasi key.
 4. **Simpan secret segera saat ditampilkan** — sistem hanya menyimpan hash HMAC-SHA256 dan tidak pernah menampilkan secret lengkap lagi.
 
 ---
@@ -35,13 +36,15 @@ Scopes yang didukung:
 
 ---
 
-## 3. Model yang Tersedia
+## 3. Model yang Tersedia & Isolasi Kredensial
 
-| Model ID | Canonical Name | Context Length | Max Output | Input / Output |
-|---|---|---:|---:|---|
-| `gnnm-bumblecore-300m` | `GNNM-BumbleCore-300M` | `2048` | `1024` | `text` → `text` |
+| Model ID | Canonical Name | Hugging Face Repo | Context Length | Max Output | Isolated Server Env |
+|---|---|---|---:|---:|---|
+| `gnnm-bumblecore-300m` | `GNNM-BumbleCore-300M` | `Hoedhud/GNNM_bumblecore_300m` | `2048` | `1024` | `GAJAHMADA_INFERENCE_URL_300M` + `GAJAHMADA_INFERENCE_KEY_300M` |
+| `gnnm-bumblecore-12m` | `GNNM-BumbleCore-12M` | `Hoedhud/GNNM_bumblecore_12m` | `2048` | `512` | `GAJAHMADA_INFERENCE_URL_12M` + `GAJAHMADA_INFERENCE_KEY_12M` |
+| `gnnm-bumblecore-20m` | `GNNM-Tiny-01-GK-v1.0-20M` | `Hoedhud/GNNM_tiny_01` | `256` | `256` | `GAJAHMADA_INFERENCE_URL_20M` + `GAJAHMADA_INFERENCE_KEY_20M` |
 
-Cek ketersediaan runtime aktual melalui `GET /v1/models` (`api_available: true` bila inference runtime aktif, atau `RUNTIME_OFFLINE` bila node inference belum terhubung).
+Setiap model menggunakan kredensial server-to-server dan deployment independen (secret `300M` tidak pernah dicampur dengan `12M` atau `20M`). Cek ketersediaan runtime aktual melalui `GET /v1/models` (`api_available: true` bila inference runtime aktif, atau `RUNTIME_OFFLINE` bila node inference belum terhubung).
 
 ---
 
@@ -99,10 +102,12 @@ Menjalankan inference chat terhadap BumbleCore 300M. Dukung header opsional `Ide
 }
 ```
 
-### Endpoint Lainnya
+### Endpoint Model-Spesifik BumbleCore 300M & Lainnya
+- `POST /v1/models/gnnm-bumblecore-300m/chat/completions` — Endpoint inference chat khusus `gnnm-bumblecore-300m` (jika field `model` dikirim dan bukan `gnnm-bumblecore-300m`, mengembalikan `400 MODEL_ID_MISMATCH`).
+- `GET /v1/models/gnnm-bumblecore-300m` — Metadata & status ketersediaan aktual khusus BumbleCore 300M.
 - `GET /v1/models` — Katalog model & status ketersediaan aktual.
 - `GET /v1/usage` — Total request, token, estimasi biaya, kuota bulanan, dan riwayat request.
-- `GET /v1/account` — Ringkasan akun, paket aktif, dan metadata API Key.
+- `GET /v1/account` — Ringkasan akun, paket aktif, dan metadata API Key (termasuk `allowed_models`).
 
 ---
 
@@ -156,9 +161,10 @@ console.log(data.choices[0].message.content);
 | HTTP | Error Code | Penjelasan |
 |---|---|---|
 | `400` | `QUERY_PARAM_CREDENTIAL_FORBIDDEN` | API Key dikirim lewat query string URL |
-| `400` | `CONTEXT_LENGTH_EXCEEDED` | Input melebihi batas `2048` token model |
+| `400` | `MODEL_ID_MISMATCH` | Body `model` tidak cocok dengan endpoint model-spesifik `/v1/models/gnnm-bumblecore-300m/chat/completions` |
+| `400` | `CONTEXT_LENGTH_EXCEEDED` | Input melebihi batas konteks model |
 | `401` | `INVALID_API_KEY` / `API_KEY_INACTIVE` | Kunci tidak valid, dicabut, atau kedaluwarsa |
 | `402` | `INSUFFICIENT_PAYG_BALANCE` | Kuota paket habis dan saldo Pay-As-You-Go tidak cukup |
-| `403` | `INSUFFICIENT_SCOPE` / `MODEL_NOT_IN_PLAN` | Scope kunci atau paket tidak mengizinkan operasi/model ini |
+| `403` | `INSUFFICIENT_SCOPE` / `MODEL_NOT_IN_PLAN` / `MODEL_NOT_ALLOWED_FOR_KEY` | Scope kunci, paket langganan, atau `allowed_models` pada API Key tidak mengizinkan model ini |
 | `429` | `RATE_LIMIT_EXCEEDED` / `PLAN_QUOTA_EXCEEDED` | Melebihi batas RPM atau kuota bulanan |
 | `503` | `MODEL_RUNTIME_UNAVAILABLE` | Inference node BumbleCore sedang offline (kuota tidak dipotong) |

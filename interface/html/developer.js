@@ -231,6 +231,12 @@
             </select>
             <input class="dev-input" id="new-key-tok-cap" type="number" min="1000" placeholder="Batas token/bln (opsional)" style="max-width:190px" />
             <input class="dev-input" id="new-key-rpm" type="number" min="1" max="600" placeholder="RPM (opsional)" style="max-width:130px" />
+            <select class="dev-select" id="new-key-models" style="max-width:210px" title="Izin model khusus API Key">
+              <option value="">Semua Model Paket</option>
+              <option value="gnnm-bumblecore-300m">Khusus BumbleCore 300M</option>
+              <option value="gnnm-bumblecore-12m">Khusus BumbleCore 12M</option>
+              <option value="gnnm-bumblecore-20m">Khusus BumbleCore 20M</option>
+            </select>
             <button class="dev-btn" type="submit">+ Generate API Key</button>
           </form>
           <div class="dev-sub" style="margin-top:8px">Default scope: <code>model:inference</code>, <code>model:read</code>, <code>usage:read</code>. Secret hanya disimpan sebagai hash HMAC-SHA256 di server.</div>
@@ -241,7 +247,7 @@
           ${keys.length === 0 ? '<div class="dev-sub">Belum ada API Key.</div>' : `
           <div style="overflow-x:auto">
             <table class="dev-table">
-              <thead><tr><th>Nama</th><th>Masked Key</th><th>Env</th><th>Status</th><th>Scopes</th><th>Terakhir Dipakai</th><th>Aksi</th></tr></thead>
+              <thead><tr><th>Nama</th><th>Masked Key</th><th>Env</th><th>Status</th><th>Model</th><th>Scopes</th><th>Terakhir Dipakai</th><th>Aksi</th></tr></thead>
               <tbody>
                 ${keys.map((k) => `
                   <tr>
@@ -249,6 +255,7 @@
                     <td><code>${esc(k.masked_key)}</code></td>
                     <td><span class="dev-badge ${k.environment === 'live' ? 'b-info' : 'b-warn'}">${esc(k.environment)}</span></td>
                     <td><span class="dev-badge ${k.status === 'ACTIVE' ? 'b-ok' : 'b-err'}">${esc(k.status)}</span></td>
+                    <td>${Array.isArray(k.allowed_models) && k.allowed_models.length ? k.allowed_models.map((m) => `<code>${esc(m)}</code>`).join(' ') : '<span class="dev-sub">Semua</span>'}</td>
                     <td>${(k.scopes || []).map((s) => `<code>${esc(s)}</code>`).join(' ')}</td>
                     <td>${esc(k.last_used_at ? String(k.last_used_at).slice(0, 19).replace('T', ' ') : 'Belum pernah')}</td>
                     <td>
@@ -289,8 +296,10 @@
           };
           const cap = document.getElementById('new-key-tok-cap').value;
           const rpm = document.getElementById('new-key-rpm').value;
+          const mod = document.getElementById('new-key-models')?.value;
           if (cap) payload.monthly_token_limit = Number(cap);
           if (rpm) payload.rpm_limit = Number(rpm);
+          if (mod) payload.allowed_models = [mod];
           const created = await apiFetch('/api/v2/developer/keys', { method: 'POST', body: JSON.stringify(payload) });
           lastCreatedSecret = created.api_key;
           showToast('API Key dibuat. Simpan sekarang karena tidak ditampilkan lagi.');

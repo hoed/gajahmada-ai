@@ -188,6 +188,13 @@ class DeveloperStorage:
                         conn.execute(stmt)
                 else:
                     conn.executescript(ddl)
+            # Migration 011 (idempotent): per-key allowed_models_json column on developer_api_keys
+            if self.backend_type == "postgresql_pooled":
+                conn.execute("ALTER TABLE developer_api_keys ADD COLUMN IF NOT EXISTS allowed_models_json TEXT")
+            else:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(developer_api_keys)").fetchall()}
+                if "allowed_models_json" not in cols:
+                    conn.execute("ALTER TABLE developer_api_keys ADD COLUMN allowed_models_json TEXT")
             if self.backend_type == "postgresql_pooled":
                 # Always enforce Row Level Security & relational FKs on PostgreSQL/Supabase tables
                 for pg_mig in ("007_supabase_enable_rls.sql", "008_supabase_foreign_keys.sql"):
@@ -212,6 +219,7 @@ class DeveloperStorage:
             for ver, desc in (
                 ("006", "GajahMada Developer Portal, API Gateway, Metering & Monetization"),
                 ("010", "Hugging Face Global Model Intelligence & Independent Deployments"),
+                ("011", "Per-Key Model Permissions (allowed_models_json)"),
             ):
                 existing = conn.execute(
                     "SELECT version FROM developer_schema_migrations WHERE version = ?",
@@ -408,9 +416,7 @@ class DeveloperStorage:
                     "gnnm-bumblecore-300m",
                     "Hoedhud/GNNM_bumblecore_300m",
                     "gajahmada_hosted_api",
-                    os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip()
-                    or os.environ.get("GAJAHMADA_INFERENCE_URL", "").strip()
-                    or None,
+                    os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip() or None,
                     "GAJAHMADA_INFERENCE_KEY_300M",
                     os.environ.get("GAJAHMADA_INFERENCE_MODEL_300M", "GNNM-BumbleCore-300M").strip() or None,
                 ),

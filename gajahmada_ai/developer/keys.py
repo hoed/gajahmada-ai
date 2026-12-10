@@ -105,6 +105,19 @@ class DeveloperAPIKeyService:
         return cleaned
 
     @staticmethod
+    def _parse_allowed_models(raw: Any) -> Optional[List[str]]:
+        if not raw:
+            return None
+        try:
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(parsed, list):
+                cleaned = [str(m).strip().lower() for m in parsed if str(m).strip()]
+                return cleaned or None
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
     def _public_key(row: Dict[str, Any], scopes: List[str]) -> Dict[str, Any]:
         return {
             "key_id": row["key_id"],
@@ -115,6 +128,7 @@ class DeveloperAPIKeyService:
             "masked_key": f"{row['key_prefix']}••••••{row['key_hint']}",
             "status": row["status"],
             "scopes": list(scopes),
+            "allowed_models": DeveloperAPIKeyService._parse_allowed_models(row.get("allowed_models_json")),
             "monthly_token_limit": row.get("monthly_token_limit"),
             "monthly_request_limit": row.get("monthly_request_limit"),
             "rpm_limit": row.get("rpm_limit"),
@@ -141,6 +155,7 @@ class DeveloperAPIKeyService:
         name: str,
         environment: str = "live",
         scopes: Optional[Iterable[str]] = None,
+        allowed_models: Optional[Iterable[str]] = None,
         monthly_token_limit: Optional[int] = None,
         monthly_request_limit: Optional[int] = None,
         rpm_limit: Optional[int] = None,
@@ -155,6 +170,11 @@ class DeveloperAPIKeyService:
         if not clean_name:
             raise DeveloperKeyError("Nama API Key wajib diisi.", code="INVALID_KEY_NAME", status_code=400)
         valid_scopes = self._validate_scopes(scopes)
+        clean_models: Optional[List[str]] = None
+        if allowed_models is not None:
+            cm = [str(m).strip().lower() for m in allowed_models if str(m).strip()]
+            clean_models = list(dict.fromkeys(cm)) or None
+        allowed_models_json = json.dumps(clean_models) if clean_models is not None else None
 
         prefix = KEY_PREFIX_BY_ENV[env]
         raw_secret = f"{prefix}{secrets.token_urlsafe(32)}"
@@ -193,9 +213,9 @@ class DeveloperAPIKeyService:
                 INSERT INTO developer_api_keys (
                     key_id, user_id, name, environment, key_prefix, key_hint, token_hash,
                     status, monthly_token_limit, monthly_request_limit, rpm_limit,
-                    last_used_at, expires_at, rotated_from_key_id, revoked_at, revoked_by,
-                    revoke_reason, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    allowed_models_json, last_used_at, expires_at, rotated_from_key_id,
+                    revoked_at, revoked_by, revoke_reason, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     key_id,
@@ -209,6 +229,7 @@ class DeveloperAPIKeyService:
                     int(monthly_token_limit) if monthly_token_limit is not None else None,
                     int(monthly_request_limit) if monthly_request_limit is not None else None,
                     int(rpm_limit) if rpm_limit is not None else None,
+                    allowed_models_json,
                     None,
                     expires_at,
                     rotated_from_key_id,
@@ -323,6 +344,7 @@ class DeveloperAPIKeyService:
             name=old["name"],
             environment=old["environment"],
             scopes=old_scopes,
+            allowed_models=self._parse_allowed_models(old.get("allowed_models_json")),
             monthly_token_limit=old.get("monthly_token_limit"),
             monthly_request_limit=old.get("monthly_request_limit"),
             rpm_limit=old.get("rpm_limit"),
@@ -418,6 +440,7 @@ class DeveloperAPIKeyService:
             "key_prefix": rec["key_prefix"],
             "masked_key": f"{rec['key_prefix']}••••••{rec['key_hint']}",
             "scopes": scopes,
+            "allowed_models": self._parse_allowed_models(rec.get("allowed_models_json")),
             "monthly_token_limit": rec.get("monthly_token_limit"),
             "monthly_request_limit": rec.get("monthly_request_limit"),
             "rpm_limit": rec.get("rpm_limit"),

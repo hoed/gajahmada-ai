@@ -81,11 +81,7 @@ class HuggingFaceGlobalIntelligenceService:
                 return val
         mid_low = (model_id or "").lower()
         if "300m" in mid_low:
-            return (
-                os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip()
-                or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
-                or None
-            )
+            return os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip() or None
         if "12m" in mid_low:
             return (
                 os.environ.get("GAJAHMADA_INFERENCE_KEY_12M", "").strip()
@@ -93,11 +89,7 @@ class HuggingFaceGlobalIntelligenceService:
                 or None
             )
         if "20m" in mid_low or "tiny" in mid_low:
-            return (
-                os.environ.get("GAJAHMADA_INFERENCE_KEY_20M", "").strip()
-                or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
-                or None
-            )
+            return os.environ.get("GAJAHMADA_INFERENCE_KEY_20M", "").strip() or None
         return os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip() or None
 
     # ── Hugging Face Hub Discovery & Sync ─────────────────────────────────────

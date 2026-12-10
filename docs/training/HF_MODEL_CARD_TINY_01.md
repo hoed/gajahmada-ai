@@ -65,6 +65,12 @@ runtime = BumbleCoreInferenceRuntime(checkpoint_dir=ckpt_dir, device="cpu")
 print(runtime.generate("Apa ibu kota Indonesia?", max_new_tokens=48).text)
 ```
 
+### Hosted API & Credential Isolation (GajahMada Developer Portal)
+
+- **Hosted API Model ID:** `gnnm-bumblecore-20m` via `POST /v1/chat/completions` and `GET /v1/models`
+- **External Auth:** Developer Bearer API Key (`gm_live_*` / `gm_test_*`) with optional per-key `allowed_models` restriction, rate limiting, and usage metering.
+- **Independent Deployment:** Configured strictly via `GAJAHMADA_INFERENCE_URL_20M` and `GAJAHMADA_INFERENCE_KEY_20M`, isolated from `gnnm-bumblecore-12m` and `gnnm-bumblecore-300m` credentials.
+
 ---
 
 ## License & Attribution

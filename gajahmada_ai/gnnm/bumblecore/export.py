@@ -402,6 +402,14 @@ flowchart TD
     C -->|No| G["Transparent fallback<br/>AWI / RAG / symbolic reasoning"]
 ```
 
+### Hosted API & Native Authentication
+
+GNNM-BumbleCore-300M is served on the GajahMada Hosted API (`gnnm-bumblecore-300m`) with two-layer authentication and strict credential isolation:
+
+- **Dedicated Endpoints:** `POST /v1/models/gnnm-bumblecore-300m/chat/completions` and `GET /v1/models/gnnm-bumblecore-300m` (in addition to `POST /v1/chat/completions` and `GET /v1/models`).
+- **External Developer Auth:** Bearer API Keys (`gm_live_*` / `gm_test_*`) managed in `/developer`, supporting per-key model permissions (`allowed_models`), key rotation, revocation, expiration, rate limiting, and Free / Monthly Subscription / Pay-As-You-Go billing.
+- **Internal Inference Auth & Isolation:** Uses dedicated `GAJAHMADA_INFERENCE_URL_300M` and `GAJAHMADA_INFERENCE_KEY_300M` server-to-server secrets, isolated from BumbleCore 12M and GNNM-Tiny-01 (20M) deployments.
+
 ## Security, Governance & Supporting Team
 
 - Keep inference credentials and node private keys out of source code, public logs, and client-side environment variables; use least-privilege GUNE + GDPACS node capabilities.

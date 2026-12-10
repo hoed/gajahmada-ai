@@ -40,6 +40,7 @@ class CreateAPIKeyRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     environment: str = Field(default="live", pattern="^(live|test)$")
     scopes: Optional[List[str]] = None
+    allowed_models: Optional[List[str]] = None
     monthly_token_limit: Optional[int] = Field(default=None, ge=1000)
     monthly_request_limit: Optional[int] = Field(default=None, ge=1)
     rpm_limit: Optional[int] = Field(default=None, ge=1, le=600)
@@ -225,6 +226,7 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
                 name=req.name,
                 environment=req.environment,
                 scopes=req.scopes,
+                allowed_models=req.allowed_models,
                 monthly_token_limit=req.monthly_token_limit,
                 monthly_request_limit=req.monthly_request_limit,
                 rpm_limit=req.rpm_limit,

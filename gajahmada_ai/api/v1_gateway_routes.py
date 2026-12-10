@@ -133,6 +133,42 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
                 },
             ) from exc
 
+    @router.post("/models/gnnm-bumblecore-300m/chat/completions")
+    def v1_bumblecore_300m_chat_completions(req: V1ChatCompletionRequest, request: Request):
+        req_model = (req.model or "gnnm-bumblecore-300m").strip().lower()
+        if req_model not in ("gnnm-bumblecore-300m", "bumblecore-300m"):
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": {
+                        "code": "MODEL_ID_MISMATCH",
+                        "message": "Endpoint ini khusus untuk model 'gnnm-bumblecore-300m'.",
+                        "timestamp": utc_now_iso(),
+                    }
+                },
+            )
+        req.model = "gnnm-bumblecore-300m"
+        return v1_chat_completions(req, request)
+
+    @router.get("/models/gnnm-bumblecore-300m")
+    def v1_get_bumblecore_300m(request: Request):
+        svc = _service()
+        raw_key = _extract_bearer_api_key(request)
+        try:
+            svc.keys.authenticate_api_key(raw_key, required_scope="model:read")
+        except DeveloperKeyError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
+            ) from exc
+        model = svc.catalog.get_model("gnnm-bumblecore-300m")
+        if not model:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": {"code": "MODEL_NOT_FOUND", "message": "Model 'gnnm-bumblecore-300m' tidak ditemukan.", "timestamp": utc_now_iso()}},
+            )
+        return model
+
     @router.get("/models")
     def v1_list_models(request: Request):
         svc = _service()
@@ -189,6 +225,7 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
                 "environment": key_info["environment"],
                 "masked_key": key_info["masked_key"],
                 "scopes": key_info["scopes"],
+                "allowed_models": key_info.get("allowed_models"),
             },
             "timestamp": utc_now_iso(),
         }

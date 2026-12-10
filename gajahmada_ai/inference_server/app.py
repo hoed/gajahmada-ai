@@ -81,7 +81,12 @@ class InferenceServiceConfig:
             host_hash = hashlib.sha256(socket.gethostname().encode("utf-8")).hexdigest()[:10]
             raw_node = f"gm-infer-{host_hash}"
         return cls(
-            api_key=os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip(),
+            api_key=(
+                os.environ.get("GAJAHMADA_INFERENCE_KEY_300M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY_20M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY_12M", "").strip()
+                or os.environ.get("GAJAHMADA_INFERENCE_KEY", "").strip()
+            ),
             checkpoint_dir=os.environ.get("GAJAHMADA_BUMBLECORE_CHECKPOINT_DIR", "").strip() or None,
             hf_model_repo=os.environ.get("GAJAHMADA_HF_MODEL_REPO", "").strip() or None,
             hf_model_revision=os.environ.get("GAJAHMADA_HF_MODEL_REVISION", "main").strip() or "main",

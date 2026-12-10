@@ -118,6 +118,12 @@ python3 scripts/run_bumblecore_inference_server.py --host 0.0.0.0 --port 8090
 
 Live Space Gateway example: [Hoedhud/gajahmada-bumblecore-12m-gateway](https://huggingface.co/spaces/Hoedhud/gajahmada-bumblecore-12m-gateway)
 
+### Hosted API & Credential Isolation (GajahMada Developer Portal)
+
+- **Hosted API Model ID:** `gnnm-bumblecore-12m` via `POST /v1/chat/completions` and `GET /v1/models`
+- **External Auth:** Developer Bearer API Key (`gm_live_*` / `gm_test_*`) with optional per-key `allowed_models` restriction, rate limiting, and usage metering.
+- **Independent Deployment:** Configured strictly via `GAJAHMADA_INFERENCE_URL_12M` and `GAJAHMADA_INFERENCE_KEY_12M`, isolated from `gnnm-bumblecore-20m` and `gnnm-bumblecore-300m` credentials.
+
 ---
 
 ## Limitations & Responsible Use
