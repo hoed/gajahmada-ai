@@ -18,7 +18,15 @@ from gajahmada_ai.security.logging import sanitize_exception, sanitize_text
 
 
 def load_dotenv_file(dotenv_path: Optional[str] = None) -> None:
-    """Zero-dependency `.env` loader (does not overwrite existing environment variables)."""
+    """Zero-dependency `.env` loader (does not overwrite existing environment variables).
+
+    Set `GAJAHMADA_DISABLE_DOTENV=1` to skip loading entirely. The test suite uses
+    this so a developer `.env` can never inject production credentials (notably
+    `DATABASE_URL`) into a test process and redirect isolated temp databases to a
+    live PostgreSQL registry.
+    """
+    if os.environ.get("GAJAHMADA_DISABLE_DOTENV", "").strip().lower() in ("1", "true", "yes", "on"):
+        return
     if dotenv_path is None:
         here = os.path.dirname(os.path.abspath(__file__))
         dotenv_path = os.path.normpath(os.path.join(here, "..", "..", ".env"))

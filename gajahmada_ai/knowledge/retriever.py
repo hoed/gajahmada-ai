@@ -247,6 +247,22 @@ class HybridKnowledgeRetriever(KnowledgeRetriever):
     def list_external_records(self) -> List[KnowledgeRecord]:
         return list(self._external_records.values())
 
+    def count_records_for_source(self, source_id: str) -> int:
+        """Indexed chunk count for one source, across the in-memory index and the SQLite store."""
+        if not source_id:
+            return 0
+        count = sum(1 for r in self._external_records.values() if r.source_id == source_id)
+        if self.storage_path and os.path.exists(self.storage_path):
+            try:
+                with self._db_lock, sqlite3.connect(self.storage_path, timeout=10.0) as conn:
+                    row = conn.execute(
+                        "SELECT COUNT(*) FROM external_knowledge_chunks WHERE source_id = ?", (source_id,)
+                    ).fetchone()
+                count = max(count, int(row[0]) if row else 0)
+            except Exception:
+                pass
+        return count
+
     def _matches_metadata(self, rec: KnowledgeRecord, filters: Optional[Dict[str, Any]]) -> bool:
         if not filters:
             return True

@@ -127,7 +127,11 @@ START_TIME = time.time()
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.normpath(os.path.join(_HERE, "..", ".."))
-if not IS_VERCEL and not os.environ.get("PYTEST_CURRENT_TEST"):
+if (
+    not IS_VERCEL
+    and not os.environ.get("PYTEST_CURRENT_TEST")
+    and os.environ.get("GAJAHMADA_DISABLE_DOTENV", "").strip().lower() not in ("1", "true", "yes", "on")
+):
     _local_env = os.path.join(_ROOT, ".env")
     if os.path.isfile(_local_env):
         try:

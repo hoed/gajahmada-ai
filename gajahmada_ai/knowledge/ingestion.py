@@ -83,6 +83,22 @@ class KnowledgeIngestionPipeline:
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
 
+    def _source_has_indexed_chunks(self, source_id: str) -> bool:
+        """Whether a registered source actually owns indexed chunks.
+
+        Deduplication must match a *fully ingested* document, not just a registry row: a source is
+        registered before its chunks are embedded, so an interrupted ingest would otherwise leave a
+        hash that blocks every future attempt forever. When the retriever cannot report a count we
+        keep the legacy behaviour (treat as ingested) to avoid duplicate ingestion storms.
+        """
+        counter = getattr(self.retriever, "count_records_for_source", None)
+        if not callable(counter):
+            return True
+        try:
+            return int(counter(source_id)) > 0
+        except Exception:
+            return True
+
     def _parse_html(self, raw: str) -> str:
         parser = _HTMLTextExtractor()
         parser.feed(raw)
@@ -161,15 +177,20 @@ class KnowledgeIngestionPipeline:
             doc_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
             existing = self.source_registry.find_by_hash(doc_hash)
             if existing is not None:
-                entry = {
-                    "status": "DUPLICATE_SKIPPED",
-                    "source_id": existing.source_id,
-                    "document_hash": doc_hash,
-                    "chunks_indexed": 0,
-                    "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
-                }
-                self.ingestion_logs.append(entry)
-                return entry
+                if self._source_has_indexed_chunks(existing.source_id):
+                    entry = {
+                        "status": "DUPLICATE_SKIPPED",
+                        "source_id": existing.source_id,
+                        "document_hash": doc_hash,
+                        "chunks_indexed": 0,
+                        "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
+                    }
+                    self.ingestion_logs.append(entry)
+                    return entry
+                # The source was registered by an ingest that never indexed any chunk (crash,
+                # storage failure, or a lost chunk store). Keeping the hash would make the
+                # document permanently un-ingestable, so drop the orphan and re-ingest it.
+                self.source_registry.discard(existing.source_id)
 
             # 5. Build Source metadata & register
             source = KnowledgeSource(

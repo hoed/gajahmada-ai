@@ -42,6 +42,16 @@ class SourceRegistry:
         sid = self._hash_index.get(document_hash)
         return self._sources.get(sid) if sid else None
 
+    def discard(self, source_id: str) -> bool:
+        """Remove a source and its hash index entry (used to repair interrupted ingestions)."""
+        source = self._sources.pop(source_id, None)
+        if source is None:
+            return False
+        if source.document_hash and self._hash_index.get(source.document_hash) == source_id:
+            self._hash_index.pop(source.document_hash, None)
+        self._save()
+        return True
+
     def list_sources(
         self,
         source_type: Optional[str] = None,
