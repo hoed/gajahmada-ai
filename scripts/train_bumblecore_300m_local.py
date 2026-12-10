@@ -25,12 +25,14 @@ import gc
 import hashlib
 import importlib
 import json
+import lzma
 import math
 import os
 import random
 import re
 import sys
 import time
+import unicodedata
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
@@ -40,7 +42,50 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from gajahmada_ai.gnnm.data.huggingface.normalizer import TextNormalizer
-from scripts.hf_job_train_bumblecore_id5 import stream_cc100_id
+def clean_text(text: str) -> str:
+    return unicodedata.normalize("NFC", text or "").strip()
+
+
+def stream_cc100_id() -> Iterator[str]:
+    """Stream CC100 Indonesian (https://data.statmt.org/cc-100/id.txt.xz) as documents.
+
+    Self-contained here (moved from the retired hf_job_train_bumblecore_id5.py)
+    so the local trainer has no dependency on job scripts.
+    """
+    import httpx
+
+    url = "https://data.statmt.org/cc-100/id.txt.xz"
+    decompressor = lzma.LZMADecompressor()
+    buf = ""
+    doc_lines: List[str] = []
+    with httpx.stream("GET", url, timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True) as resp:
+        resp.raise_for_status()
+        for chunk in resp.iter_bytes(chunk_size=65536):
+            if not chunk:
+                continue
+            try:
+                raw = decompressor.decompress(chunk)
+            except lzma.LZMAError:
+                break
+            if not raw:
+                continue
+            buf += raw.decode("utf-8", errors="ignore")
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                stripped = line.strip()
+                if not stripped:
+                    if doc_lines:
+                        doc = clean_text("\n".join(doc_lines))
+                        doc_lines.clear()
+                        if len(doc) >= 80:
+                            yield doc
+                else:
+                    doc_lines.append(stripped)
+                    if sum(len(x) for x in doc_lines) >= 2400:
+                        doc = clean_text("\n".join(doc_lines))
+                        doc_lines.clear()
+                        if len(doc) >= 80:
+                            yield doc
 
 
 _TEXT_NORM = TextNormalizer(strip_html=True, enable_pii_redaction=True, preserve_newlines=True)
