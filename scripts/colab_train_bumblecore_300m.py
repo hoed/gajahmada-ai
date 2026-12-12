@@ -3,116 +3,143 @@
 
 Delegates model/data/training logic to the repository's canonical trainer and
 uses its AtomicCheckpointManager + optimizer/RNG/stream-state recovery.
+
+Persistence model (2026-12-12): no Google Drive. Google Drive's FUSE mount
+stalled for 15+ minutes on a single checkpoint write/read (several GB for a
+300M model + Adam optimizer state), which was repeatedly mistaken for a hang
+and manually interrupted. Instead:
+  - All checkpoint I/O happens on local disk only (fast, no FUSE).
+  - Every BUMBLECORE_UPLOAD_EVERY_STEPS interval (default 20) the full
+    recovery checkpoint (model + optimizer + RNG + stream state) is uploaded
+    straight to a private HF dataset repo ("<repo-id>-recovery" by default),
+    in addition to the existing inference-only weights upload to <repo-id>.
+  - On a fresh Colab session (empty local disk -- including a brand new
+    Google account, since Colab's free tier caps each session at ~3 hours
+    and accounts get swapped), resume downloads the full recovery checkpoint
+    back from HF before falling back to the plain HF baseline weights.
+Local disk is now purely a fast scratch pad; HF is the only persistent store,
+and it works the same regardless of which Google/Colab account runs it, as
+long as that account's Colab Secrets has the same HF_TOKEN.
 """
 from __future__ import annotations
 
 import importlib.util
 import os
 from pathlib import Path
-import shutil
 import sys
 import threading
 import time
 from typing import Any
 
-# The full atomic recovery checkpoint (model + optimizer + RNG + stream state,
-# several GB for a 300M model) used to be written directly to the Google Drive
-# FUSE mount via torch.save. That write can stall for minutes with no output,
-# which in practice gets mistaken for a hang and manually interrupted (the
-# repeated ^C right after "[HUB POLICY] ..." in every run). Fix: stage the
-# heavy write on local disk (fast, reliable) and only ever touch Drive with a
-# plain, retryable, heartbeat-logged folder copy afterwards.
-_LOCAL_STAGING_DIR = Path(
-    os.environ.get("BUMBLECORE_LOCAL_STAGING_DIR", "/content/_bumblecore_staging")
-).expanduser()
-_DRIVE_SYNC_HEARTBEAT_SECS = 20
+_HF_SYNC_HEARTBEAT_SECS = 20
 
 
-def _seed_local_staging_from_drive(real_ckpt_dir: Path, staging_ckpt_dir: Path) -> None:
-    """Mirror the Drive checkpoint_latest dir into local staging, once per session.
+def _recovery_repo_id(repo_id: str) -> str:
+    override = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
+    return override or f"{repo_id}-recovery"
 
-    AtomicCheckpointManager rotates the last --keep-last-n snapshots. Giving it
-    a staging directory that already reflects what is on Drive means rotation
-    behaves the same as if it were writing straight to Drive, while the actual
-    writes land on fast local disk.
+
+def _push_checkpoint_to_hf(local_ckpt_dir: Path, recovery_repo_id: str) -> None:
+    """Upload the full local recovery checkpoint to a private HF dataset repo.
+
+    This is what used to be a direct torch.save onto the Google Drive FUSE
+    mount. Uploading a plain folder to HF after the local write already
+    succeeded means a slow/flaky upload can retry (or even fail outright)
+    without ever risking the in-progress training step, and heartbeats make
+    clear it is working rather than stuck.
     """
-    if staging_ckpt_dir.exists():
+    if not local_ckpt_dir.exists():
         return
-    if not real_ckpt_dir.exists():
-        return
-    staging_ckpt_dir.parent.mkdir(parents=True, exist_ok=True)
-    print(f"[STAGE] Seeding local staging from Drive checkpoint ({real_ckpt_dir}) ...", flush=True)
+    from huggingface_hub import HfApi
+
+    api = HfApi(token=os.environ.get("HF_TOKEN"))
+    try:
+        api.create_repo(repo_id=recovery_repo_id, repo_type="dataset", exist_ok=True, private=True)
+    except Exception as exc:  # noqa: BLE001 - never let repo bookkeeping kill training
+        print(f"[SYNC][WARN] Could not ensure recovery repo {recovery_repo_id} exists: {exc}", flush=True)
+
+    stop_heartbeat = threading.Event()
     t0 = time.time()
-    shutil.copytree(real_ckpt_dir, staging_ckpt_dir)
-    print(f"[STAGE] Local staging seeded in {time.time() - t0:.1f}s.", flush=True)
 
-
-def _sync_checkpoint_to_drive(local_dir: Path, drive_dir: Path) -> None:
-    """Mirror a fully-written local checkpoint directory onto Google Drive.
-
-    This is the ONLY step in the export path that still touches the Drive FUSE
-    mount, and it only runs after the atomic checkpoint write already
-    succeeded locally -- so a slow Drive sync can never again be mistaken for
-    a stuck training step. A plain directory copy also responds to Ctrl-C
-    promptly, unlike a live torch.save stream to a FUSE path.
-    """
-    drive_dir.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = drive_dir.with_name(drive_dir.name + ".syncing")
-    stale_dir = drive_dir.with_name(drive_dir.name + ".stale")
-
-    for attempt in range(1, 4):
-        stop_heartbeat = threading.Event()
-        t0 = time.time()
-
-        def _heartbeat() -> None:
-            while not stop_heartbeat.wait(_DRIVE_SYNC_HEARTBEAT_SECS):
-                print(
-                    f"[SYNC] ... still syncing checkpoint to Google Drive "
-                    f"({time.time() - t0:.0f}s elapsed so far). This is normal "
-                    f"for large checkpoints over Drive -- please do NOT stop "
-                    f"the cell.",
-                    flush=True,
-                )
-
-        hb_thread = threading.Thread(target=_heartbeat, daemon=True)
-        hb_thread.start()
-        try:
-            if tmp_dir.exists():
-                shutil.rmtree(tmp_dir, ignore_errors=True)
-            print(f"[SYNC] Syncing checkpoint to Google Drive ({drive_dir}) ...", flush=True)
-            shutil.copytree(local_dir, tmp_dir)
-            if drive_dir.exists():
-                if stale_dir.exists():
-                    shutil.rmtree(stale_dir, ignore_errors=True)
-                drive_dir.rename(stale_dir)
-            tmp_dir.rename(drive_dir)
-            if stale_dir.exists():
-                shutil.rmtree(stale_dir, ignore_errors=True)
-            print(f"[SYNC] Checkpoint synced to Drive in {time.time() - t0:.1f}s.", flush=True)
-            return
-        except KeyboardInterrupt:
+    def _heartbeat() -> None:
+        while not stop_heartbeat.wait(_HF_SYNC_HEARTBEAT_SECS):
             print(
-                "\n[SYNC][WARN] Interrupted while syncing to Drive. The "
-                "previous Drive checkpoint (if any) was left untouched; this "
-                "session's newest checkpoint is still on local disk and will "
-                "re-sync on the next export.",
+                f"[SYNC] ... still uploading full recovery checkpoint to "
+                f"{recovery_repo_id} ({time.time() - t0:.0f}s elapsed). Please "
+                f"do NOT stop the cell.",
                 flush=True,
             )
-            raise
-        except Exception as exc:  # noqa: BLE001 - never let a Drive hiccup kill training
-            print(f"[SYNC][WARN] Attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
-            if attempt < 3:
-                time.sleep(5 * attempt)
-        finally:
-            stop_heartbeat.set()
-            hb_thread.join(timeout=1)
 
-    print(
-        "[SYNC][WARN] Giving up syncing checkpoint to Drive after 3 attempts. "
-        "Training continues; the previous Drive snapshot remains the latest "
-        "recoverable checkpoint there.",
-        flush=True,
-    )
+    hb_thread = threading.Thread(target=_heartbeat, daemon=True)
+    hb_thread.start()
+    try:
+        for attempt in range(1, 4):
+            try:
+                print(f"[SYNC] Uploading full recovery checkpoint to {recovery_repo_id} ...", flush=True)
+                api.upload_folder(
+                    repo_id=recovery_repo_id,
+                    repo_type="dataset",
+                    folder_path=str(local_ckpt_dir),
+                    path_in_repo=".",
+                    commit_message=f"Recovery checkpoint sync ({local_ckpt_dir.name})",
+                )
+                print(f"[SYNC] Recovery checkpoint uploaded to HF in {time.time() - t0:.1f}s.", flush=True)
+                return
+            except KeyboardInterrupt:
+                print(
+                    "\n[SYNC][WARN] Interrupted while uploading the recovery "
+                    "checkpoint to HF. The previous recovery snapshot on HF "
+                    "(if any) is untouched; this checkpoint re-uploads on the "
+                    "next export.",
+                    flush=True,
+                )
+                raise
+            except Exception as exc:  # noqa: BLE001 - never let a Hub hiccup kill training
+                print(f"[SYNC][WARN] Attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
+                if attempt < 3:
+                    time.sleep(15 * attempt)
+        print(
+            "[SYNC][WARN] Giving up uploading the recovery checkpoint to HF "
+            "after 3 attempts. Training continues; resume will fall back to "
+            "the previous HF recovery snapshot (or local disk, if this "
+            "session survives).",
+            flush=True,
+        )
+    finally:
+        stop_heartbeat.set()
+        hb_thread.join(timeout=1)
+
+
+def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> bool:
+    """Download the latest full recovery checkpoint from HF into local_ckpt_dir.
+
+    Returns False (and leaves local_ckpt_dir untouched/empty) when the
+    recovery repo doesn't exist yet or holds nothing usable -- a fresh run,
+    not an error. Any file that IS downloaded but fails validation downstream
+    still raises, same "no silent weights-only fallback" policy as before.
+    """
+    from huggingface_hub import snapshot_download
+
+    print(f"[RECOVERY] Checking HF for a full recovery checkpoint at {recovery_repo_id} ...", flush=True)
+    t0 = time.time()
+    try:
+        snapshot_download(
+            repo_id=recovery_repo_id,
+            repo_type="dataset",
+            local_dir=str(local_ckpt_dir),
+            token=os.environ.get("HF_TOKEN"),
+        )
+    except Exception as exc:  # noqa: BLE001 - repo-not-found varies by hub version
+        print(
+            f"[RECOVERY] No usable HF recovery checkpoint yet ({type(exc).__name__}: {exc}); "
+            "starting from the HF baseline instead.",
+            flush=True,
+        )
+        return False
+    if not local_ckpt_dir.exists() or not any(local_ckpt_dir.iterdir()):
+        return False
+    print(f"[RECOVERY] Downloaded recovery checkpoint from HF in {time.time() - t0:.1f}s.", flush=True)
+    return True
 
 
 def _assert_colab() -> None:
@@ -158,15 +185,8 @@ def _load_trainer(root: Path) -> Any:
     return module
 
 
-def _require_drive(work_dir: str) -> Path:
-    drive_root = Path("/content/drive/MyDrive").resolve()
-    if not drive_root.exists():
-        raise RuntimeError(
-            "Google Drive belum ter-mount. Jalankan cell drive.mount('/content/drive') dahulu."
-        )
+def _ensure_local_work_dir(work_dir: str) -> Path:
     path = Path(work_dir).expanduser().resolve()
-    if path != drive_root and drive_root not in path.parents:
-        raise RuntimeError(f"work-dir harus berada di Google Drive: {drive_root}")
     path.mkdir(parents=True, exist_ok=True)
     probe = path / ".gajahmada_write_test"
     probe.write_text("ok", encoding="utf-8")
@@ -188,7 +208,8 @@ def _ensure_token(required: bool) -> None:
     if required:
         raise RuntimeError(
             "HF_TOKEN tidak ditemukan. Tambahkan HF_TOKEN pada Colab > Secrets "
-            "dan aktifkan akses notebook."
+            "dan aktifkan akses notebook (lakukan ini di SETIAP akun Google "
+            "yang dipakai bergantian)."
         )
 
 
@@ -213,13 +234,11 @@ def main() -> int:
     forwarded = list(sys.argv[1:])
     dry_run = _has_flag(forwarded, "--dry-run-check")
 
-    work_dir = _extract_flag_value(
-        forwarded,
-        "--work-dir",
-        "/content/drive/MyDrive/GajahMadaAI/BumbleCore300M",
-    )
+    # No Google Drive: work-dir is now pure local scratch space, wiped every
+    # time the runtime/account changes. HF is the only persistent store.
+    work_dir = _extract_flag_value(forwarded, "--work-dir", "/content/bumblecore_work")
     if not dry_run:
-        _require_drive(work_dir)
+        _ensure_local_work_dir(work_dir)
 
     no_push = _has_flag(forwarded, "--no-push")
     _ensure_token(required=(not dry_run and not no_push))
@@ -235,7 +254,8 @@ def main() -> int:
         ("--min-lr", "3.0e-5"),
         ("--warmup-steps", "40"),
         ("--val-seqs", "48"),
-        # Trainer checkpoint cadence. The wrapper only uploads every 20 steps.
+        # Local (cheap, disk-only) checkpoint cadence; HF upload cadence is
+        # controlled separately by BUMBLECORE_UPLOAD_EVERY_STEPS below.
         ("--push-every-steps", "10"),
         ("--log-every-steps", "10"),
         ("--work-dir", work_dir),
@@ -258,24 +278,22 @@ def main() -> int:
     def resolve_checkpoint_source(args):
         from gajahmada_ai.gnnm.recovery import AtomicCheckpointManager
 
-        explicit = getattr(args, "resume_dir", None)
-        candidates = [Path(explicit)] if explicit else []
-        if getattr(args, "resume_local", False):
-            candidates.append(Path(args.work_dir) / "checkpoint_latest")
-
-        for candidate in candidates:
+        def _try_resolve(candidate: Path, *, strict: bool):
             if not candidate.exists():
-                continue
+                return None
             # Ignore empty directory if a previous session crashed before first checkpoint
             if candidate.is_dir() and not any(candidate.iterdir()):
-                continue
+                return None
             manager = AtomicCheckpointManager(str(candidate), keep_last_n=3)
             try:
                 resolved = manager.resolve_recoverable_checkpoint(allow_fallback=True)
             except Exception as exc:
-                raise RuntimeError(
-                    f"Checkpoint recovery failed at {candidate}; refusing silent weights-only fallback: {exc}"
-                ) from exc
+                if strict:
+                    raise RuntimeError(
+                        f"Checkpoint recovery failed at {candidate}; refusing silent weights-only fallback: {exc}"
+                    ) from exc
+                print(f"[RECOVERY][WARN] Checkpoint at {candidate} failed to resolve: {exc}", flush=True)
+                return None
             manifest = resolved.get("manifest") or {}
             resolved_dir = Path(resolved["resolved_dir"])
             required = [
@@ -286,10 +304,17 @@ def main() -> int:
                 resolved_dir / "stream_state.json",
             ]
             if not manifest.get("exact_resumable") or not all(p.is_file() for p in required):
-                raise RuntimeError(
-                    f"Checkpoint at {resolved_dir} is not fully resumable. "
-                    "No automatic fallback to inference-only weights was made."
+                if strict:
+                    raise RuntimeError(
+                        f"Checkpoint at {resolved_dir} is not fully resumable. "
+                        "No automatic fallback to inference-only weights was made."
+                    )
+                print(
+                    f"[RECOVERY][WARN] Checkpoint at {resolved_dir} is not fully resumable; "
+                    "ignoring it.",
+                    flush=True,
                 )
+                return None
             print(
                 f"[RECOVERY] Using verified full checkpoint: {resolved_dir} "
                 f"(global_step={manifest.get('global_step')}, "
@@ -298,15 +323,42 @@ def main() -> int:
             )
             return str(resolved_dir)
 
-        # No persistent trainer checkpoint yet: start from the HF baseline.
+        explicit = getattr(args, "resume_dir", None)
+        if explicit:
+            # User pointed here on purpose: fail loudly rather than silently
+            # degrade if it isn't resumable.
+            result = _try_resolve(Path(explicit), strict=True)
+            if result is not None:
+                return result
+
+        if getattr(args, "resume_local", False):
+            local_ckpt_dir = Path(args.work_dir) / "checkpoint_latest"
+            result = _try_resolve(local_ckpt_dir, strict=True)
+            if result is not None:
+                return result
+
+            # Nothing usable on local disk -- the normal case on a fresh
+            # Colab session (local disk no longer persists anything; there
+            # is no Drive). Pull the latest full recovery checkpoint from HF
+            # instead, so switching Google accounts doesn't lose progress.
+            recovery_repo_id = _recovery_repo_id(args.repo_id)
+            if _pull_checkpoint_from_hf(recovery_repo_id, local_ckpt_dir):
+                result = _try_resolve(local_ckpt_dir, strict=True)
+                if result is not None:
+                    return result
+
+        # No persistent trainer checkpoint anywhere: start from the HF baseline.
         args.resume_local = False
         return original_resolver(args)
 
     trainer.resolve_checkpoint_source = resolve_checkpoint_source
 
-    # The canonical trainer invokes export_checkpoint every N steps. It writes
-    # the full atomic recovery checkpoint each time. This wrapper suppresses HF
-    # upload on odd intervals, publishing the inference artifact every 20 steps.
+    # The canonical trainer invokes export_checkpoint every --push-every-steps
+    # steps (plus 10%-of-target milestones). This wrapper decides, every
+    # BUMBLECORE_UPLOAD_EVERY_STEPS steps, whether to additionally push BOTH
+    # the inference-only weights (existing canonical behaviour, repo-id) AND
+    # the full recovery checkpoint (new, repo-id-recovery) straight to HF --
+    # Google Drive is no longer part of this path at all.
     original_export = trainer.export_checkpoint
 
     sys.argv = [str(root / "scripts" / "train_bumblecore_300m_local.py"), *forwarded]
@@ -314,6 +366,7 @@ def main() -> int:
     upload_every = int(os.environ.get("BUMBLECORE_UPLOAD_EVERY_STEPS", "20"))
     if upload_every < 1:
         raise ValueError("BUMBLECORE_UPLOAD_EVERY_STEPS must be >= 1.")
+    recovery_repo_id = _recovery_repo_id(args.repo_id)
     tokens_per_step = args.micro_batch_size * args.grad_accum * args.seq_len
     session_steps_target = (
         max(1, (args.target_tokens + tokens_per_step - 1) // tokens_per_step)
@@ -335,26 +388,16 @@ def main() -> int:
         kwargs["push"] = should_upload
         if should_upload:
             print(
-                f"[HUB POLICY] Uploading inference artifact at session step {session_step}.",
+                f"[HUB POLICY] Uploading inference artifact + full recovery "
+                f"checkpoint to HF at session step {session_step}.",
                 flush=True,
             )
         else:
             print(
-                f"[HUB POLICY] Recovery checkpoint only at session step {session_step}; "
+                f"[HUB POLICY] Local checkpoint only at session step {session_step}; "
                 f"next HF upload every {upload_every} steps.",
                 flush=True,
             )
-
-        # Redirect the heavy atomic checkpoint write (model + optimizer + RNG +
-        # stream state) to local disk; Drive only ever sees a plain folder copy
-        # afterwards. This is the fix for training stalling/getting interrupted
-        # at every export -- see _sync_checkpoint_to_drive above.
-        real_work_dir = Path(kwargs.get("work_dir") or work_dir)
-        kwargs["work_dir"] = str(_LOCAL_STAGING_DIR)
-        _seed_local_staging_from_drive(
-            real_work_dir / "checkpoint_latest",
-            _LOCAL_STAGING_DIR / "checkpoint_latest",
-        )
 
         t_export0 = time.time()
         print("[CKPT] Writing full recovery checkpoint to local disk (fast) ...", flush=True)
@@ -364,22 +407,21 @@ def main() -> int:
             flush=True,
         )
 
-        _sync_checkpoint_to_drive(
-            _LOCAL_STAGING_DIR / "checkpoint_latest",
-            real_work_dir / "checkpoint_latest",
-        )
+        if should_upload:
+            local_work_dir = Path(kwargs.get("work_dir") or work_dir)
+            _push_checkpoint_to_hf(local_work_dir / "checkpoint_latest", recovery_repo_id)
         return result
 
     trainer.export_checkpoint = export_with_upload_policy
 
     print("\n========== BUMBLECORE 300M / COLAB ==========")
-    print(f"Repository : {root}")
-    print(f"Work dir   : {work_dir}")
-    print(f"Local stage: {_LOCAL_STAGING_DIR}  (checkpoint writes land here first, then sync to Drive)")
-    print("Recovery   : Google Drive / checkpoint_latest")
-    print(f"Checkpoint : every {args.push_every_steps} steps (local-staged, then synced to Drive)")
-    print(f"HF upload  : every {upload_every} steps")
-    print("Resume     : full checkpoint preferred; no silent weights-only fallback")
+    print(f"Repository       : {root}")
+    print(f"Work dir (local, ephemeral) : {work_dir}")
+    print(f"Local checkpoint : every {args.push_every_steps} steps (disk only, not persistent)")
+    print(f"HF inference repo: {args.repo_id}  (upload every {upload_every} steps)")
+    print(f"HF recovery repo : {recovery_repo_id}  (full checkpoint, every {upload_every} steps)")
+    print("Resume           : HF recovery checkpoint preferred; no silent weights-only fallback")
+    print("Google Drive     : not used")
     print("=============================================\n", flush=True)
 
     return int(trainer.main() or 0)
