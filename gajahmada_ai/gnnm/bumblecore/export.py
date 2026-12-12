@@ -708,6 +708,132 @@ def verify_export_import_parity(source_dir: str, export_dir: str) -> Dict[str, A
     }
 
 
+def verify_export_tensor_parity_lowmem(source_dir: str, export_dir: str) -> Dict[str, Any]:
+    """Verify export parity without instantiating model copies.
+
+    This is the checkpoint-path parity check: it compares the source state dict
+    with the exported artifact one tensor at a time. Peak memory is roughly one
+    state dict plus one tensor, instead of the two state dicts and three model
+    copies used by verify_export_import_parity.
+    """
+    if not HAS_TORCH:
+        raise ImportError("PyTorch (torch) is required to verify export/import parity.")
+
+    cfg_a = GNNMConfig.load(os.path.join(source_dir, "config.json"))
+    cfg_b = GNNMConfig.load(os.path.join(export_dir, "config.json"))
+    tok_a = GNNMBPETokenizer.load(os.path.join(source_dir, "tokenizer.json"))
+    tok_b = GNNMBPETokenizer.load(os.path.join(export_dir, "tokenizer.json"))
+
+    sample_text = "GajahMada BumbleCore"
+    tokenizer_match = (
+        int(tok_a.vocab_size) == int(tok_b.vocab_size)
+        and int(tok_a.bos_id) == int(tok_b.bos_id)
+        and int(tok_a.eos_id) == int(tok_b.eos_id)
+        and int(tok_a.pad_id) == int(tok_b.pad_id)
+        and tok_a.encode(sample_text, add_bos=True)[: cfg_a.max_seq_len]
+        == tok_b.encode(sample_text, add_bos=True)[: cfg_b.max_seq_len]
+    )
+    config_match = cfg_a.to_dict() == cfg_b.to_dict()
+
+    source_pt = os.path.join(source_dir, "model.pt")
+    if not os.path.isfile(source_pt):
+        raise FileNotFoundError(f"Source checkpoint weights not found: {source_pt}")
+
+    sd_source = torch.load(source_pt, map_location="cpu", weights_only=True)
+    if not isinstance(sd_source, dict) or not sd_source:
+        raise ValueError("INVALID_SOURCE_STATE_DICT: expected non-empty tensor dict.")
+
+    export_pt = os.path.join(export_dir, "model.pt")
+    export_st = os.path.join(export_dir, "model.safetensors")
+    if not os.path.isfile(export_pt) and not os.path.isfile(export_st):
+        raise FileNotFoundError(
+            f"Exported weights not found in {export_dir}: expected model.pt or model.safetensors"
+        )
+
+    keys_match = True
+    shapes_match = True
+    dtypes_match = True
+    values_match = True
+    mismatched_tensors: List[str] = []
+    checked_tensors = 0
+
+    def _compare_tensor(name: str, exported: Any) -> None:
+        nonlocal keys_match, shapes_match, dtypes_match, values_match, checked_tensors
+        source = sd_source.get(name)
+        if source is None:
+            keys_match = False
+            if name not in mismatched_tensors:
+                mismatched_tensors.append(name)
+            return
+        if tuple(source.shape) != tuple(exported.shape):
+            shapes_match = False
+            mismatched_tensors.append(name)
+            return
+        if source.dtype != exported.dtype:
+            dtypes_match = False
+            mismatched_tensors.append(name)
+            return
+        if not bool(torch.equal(source, exported)):
+            values_match = False
+            mismatched_tensors.append(name)
+            return
+        checked_tensors += 1
+
+    safetensors_checked = False
+    safetensors_parity: Optional[bool] = None
+    if os.path.isfile(export_st) and _has_safetensors():
+        safetensors_checked = True
+        safe_open = importlib.import_module("safetensors").safe_open
+        with safe_open(export_st, framework="pt", device="cpu") as f:
+            exported_keys = set(f.keys())
+            keys_match = keys_match and (exported_keys == set(sd_source.keys()))
+            for name in sd_source:
+                if name not in exported_keys:
+                    keys_match = False
+                    mismatched_tensors.append(name)
+                    continue
+                tensor = f.get_tensor(name)
+                _compare_tensor(name, tensor)
+                del tensor
+        safetensors_parity = bool(keys_match and shapes_match and dtypes_match and values_match)
+    # model.pt is also published to the Hub, so it must be verified even when safetensors exists.
+    if os.path.isfile(export_pt):
+        sd_export = torch.load(export_pt, map_location="cpu", weights_only=True)
+        if not isinstance(sd_export, dict) or not sd_export:
+            raise ValueError("INVALID_EXPORT_STATE_DICT: expected non-empty tensor dict.")
+        keys_match = keys_match and (set(sd_source.keys()) == set(sd_export.keys()))
+        for name, tensor in sd_export.items():
+            _compare_tensor(name, tensor)
+        del sd_export
+
+    parity_verified = bool(
+        keys_match
+        and shapes_match
+        and dtypes_match
+        and values_match
+        and tokenizer_match
+        and config_match
+        and (not safetensors_checked or bool(safetensors_parity))
+    )
+    return {
+        "parity_verified": parity_verified,
+        "mode": "lowmem_tensor_equality",
+        "tensor_count": len(sd_source),
+        "checked_tensors": checked_tensors,
+        "keys_match": keys_match,
+        "shapes_match": shapes_match,
+        "dtypes_match": dtypes_match,
+        "values_match": values_match,
+        "tokenizer_match": tokenizer_match,
+        "config_match": config_match,
+        "deterministic_outputs_match": None,
+        "max_logit_diff": None,
+        "safetensors_checked": safetensors_checked,
+        "safetensors_parity": safetensors_parity,
+        "mismatched_tensors": mismatched_tensors[:20],
+    }
+
+
 RELEASE_ARTIFACT_ALLOWLIST = {
     "config.json",
     "tokenizer.json",

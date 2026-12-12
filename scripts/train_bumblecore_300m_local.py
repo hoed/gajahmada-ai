@@ -856,7 +856,11 @@ def export_checkpoint(
     push: bool = False,
 ) -> Dict[str, Any]:
     torch = importlib.import_module("torch")
-    from gajahmada_ai.gnnm.bumblecore.export import export_inference_artifact, verify_export_import_parity
+    from gajahmada_ai.gnnm.bumblecore.export import (
+        export_inference_artifact,
+        verify_export_import_parity,
+        verify_export_tensor_parity_lowmem,
+    )
     from gajahmada_ai.gnnm.recovery import (
         CHECKPOINT_SCHEMA_VERSION,
         AtomicCheckpointManager,
@@ -866,7 +870,10 @@ def export_checkpoint(
     )
 
     ckpt_dir = os.path.join(work_dir, "checkpoint_latest")
-    export_dir = os.path.join(work_dir, "export_latest")
+    # Optional override so the (re-creatable) inference export can live on fast local disk
+    # (e.g. /content on Colab) instead of consuming Google Drive quota.
+    export_dir = os.environ.get("BUMBLECORE_EXPORT_DIR", "").strip() or os.path.join(work_dir, "export_latest")
+    keep_last_n = max(1, int(os.environ.get("BUMBLECORE_KEEP_LAST_N", "3") or 3))
     os.makedirs(ckpt_dir, exist_ok=True)
     os.makedirs(export_dir, exist_ok=True)
 
@@ -938,7 +945,8 @@ def export_checkpoint(
         "checkpoint_version_and_timestamp": True,
     }
 
-    mgr = AtomicCheckpointManager(ckpt_dir, keep_last_n=3)
+    sync_root = os.environ.get("BUMBLECORE_SYNC_ROOT", "1").strip() != "0"
+    mgr = AtomicCheckpointManager(ckpt_dir, keep_last_n=keep_last_n)
     mgr.save_atomic_checkpoint(
         global_step=global_step,
         model_state_dict=cpu_sd,
@@ -954,6 +962,7 @@ def export_checkpoint(
         },
         architecture_fingerprint=arch_fp,
         export_safetensors=False,
+        sync_root=sync_root,
     )
     del cpu_sd
     gc.collect()
@@ -969,7 +978,13 @@ def export_checkpoint(
         training_metadata=run_meta,
         require_trained=True,
     )
-    parity = verify_export_import_parity(ckpt_dir, export_dir)
+    # Full parity builds 3 model copies on CPU (~7 GB RAM for 300M) and was killing Colab
+    # sessions at the first checkpoint; periodic checkpoints use memory-light tensor equality.
+    if os.environ.get("BUMBLECORE_FULL_PARITY", "0").strip() == "1":
+        parity = verify_export_import_parity(ckpt_dir, export_dir)
+    else:
+        parity = verify_export_tensor_parity_lowmem(ckpt_dir, export_dir)
+    gc.collect()
     if not parity.get("parity_verified"):
         raise RuntimeError(f"Export parity verification failed: {parity}")
 
@@ -981,7 +996,18 @@ def export_checkpoint(
             f"(step {global_step:,}, {total_tokens_processed:,} tokens, val_loss={val_loss:.5f})"
         )
         print(f"[HUB] Uploading verified bundle to {repo_id}: {msg}", flush=True)
-        api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
+        # Upload failures must never kill training: the full recovery checkpoint is already saved.
+        for attempt in range(1, 4):
+            try:
+                api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
+                print(f"[HUB] Upload OK (attempt {attempt}).", flush=True)
+                break
+            except Exception as exc:  # network / rate-limit / Hub errors
+                print(f"[HUB][WARN] Upload attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
+                if attempt < 3:
+                    time.sleep(15 * attempt)
+        else:
+            print("[HUB][WARN] Upload skipped for this checkpoint; training continues.", flush=True)
     return manifest
 
 
@@ -1070,7 +1096,10 @@ def main() -> int:
         )
 
     device = torch.device("cuda")
-    use_bf16 = bool(torch.cuda.is_bf16_supported())
+    # T4 / V100 (compute capability < 8.0) only emulate bf16 and run it very slowly
+    # (observed ~580 tok/s on Colab T4); use fp16 + GradScaler there.
+    cc_major = torch.cuda.get_device_capability(0)[0]
+    use_bf16 = bool(cc_major >= 8 and torch.cuda.is_bf16_supported())
     amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
     scaler = torch.amp.GradScaler("cuda", enabled=(not use_bf16))
     torch.backends.cuda.matmul.allow_tf32 = True

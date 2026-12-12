@@ -561,6 +561,7 @@ class AtomicCheckpointManager:
         provenance: Dict[str, str],
         architecture_fingerprint: Dict[str, Any],
         export_safetensors: bool = False,
+        sync_root: bool = True,
     ) -> Dict[str, Any]:
         os.makedirs(self.root_dir, exist_ok=True)
         os.makedirs(self.snapshots_dir, exist_ok=True)
@@ -697,21 +698,31 @@ class AtomicCheckpointManager:
                 shutil.rmtree(staging_dir, ignore_errors=True)
             raise
 
-        # 9. Atomically sync verified files to `root_dir` for backward-compatible flat callers
-        for fname in list(files_manifest.keys()) + ["checkpoint_manifest.json"]:
-            src = os.path.join(final_snap_dir, fname)
-            dst = os.path.join(self.root_dir, fname)
-            tmp_dst = f"{dst}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-            shutil.copyfile(src, tmp_dst)
-            with open(tmp_dst, "rb+") as f:
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_dst, dst)
-        # If this is a weights-only save, ensure stale trainer_state.pt at root is not left mismatched
-        if trainer_state is None:
-            stale_ts = os.path.join(self.root_dir, "trainer_state.pt")
-            if os.path.isfile(stale_ts):
-                os.remove(stale_ts)
+        # 9. Optionally sync verified files to root_dir for backward-compatible flat callers.
+        # Colab keeps this disabled: the snapshot plus latest_checkpoint.json is enough for
+        # recovery, and skipping the flat copy avoids writing every multi-GB shard twice to Drive.
+        if sync_root:
+            for fname in list(files_manifest.keys()) + ["checkpoint_manifest.json"]:
+                src = os.path.join(final_snap_dir, fname)
+                dst = os.path.join(self.root_dir, fname)
+                tmp_dst = f"{dst}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+                shutil.copyfile(src, tmp_dst)
+                with open(tmp_dst, "rb+") as f:
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_dst, dst)
+            # If this is a weights-only save, ensure stale trainer_state.pt at root is not left mismatched
+            if trainer_state is None:
+                stale_ts = os.path.join(self.root_dir, "trainer_state.pt")
+                if os.path.isfile(stale_ts):
+                    os.remove(stale_ts)
+        else:
+            # Remove stale flat files from older runs so recovery resolves the new snapshot,
+            # not a previous checkpoint that happens to still sit at the root.
+            for fname in list(files_manifest.keys()) + ["checkpoint_manifest.json"]:
+                stale = os.path.join(self.root_dir, fname)
+                if os.path.isfile(stale):
+                    os.remove(stale)
 
         latest_ptr = {
             "latest_snapshot": step_name,
