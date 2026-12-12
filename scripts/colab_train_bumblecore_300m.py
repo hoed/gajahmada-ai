@@ -9,8 +9,110 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import sys
+import threading
+import time
 from typing import Any
+
+# The full atomic recovery checkpoint (model + optimizer + RNG + stream state,
+# several GB for a 300M model) used to be written directly to the Google Drive
+# FUSE mount via torch.save. That write can stall for minutes with no output,
+# which in practice gets mistaken for a hang and manually interrupted (the
+# repeated ^C right after "[HUB POLICY] ..." in every run). Fix: stage the
+# heavy write on local disk (fast, reliable) and only ever touch Drive with a
+# plain, retryable, heartbeat-logged folder copy afterwards.
+_LOCAL_STAGING_DIR = Path(
+    os.environ.get("BUMBLECORE_LOCAL_STAGING_DIR", "/content/_bumblecore_staging")
+).expanduser()
+_DRIVE_SYNC_HEARTBEAT_SECS = 20
+
+
+def _seed_local_staging_from_drive(real_ckpt_dir: Path, staging_ckpt_dir: Path) -> None:
+    """Mirror the Drive checkpoint_latest dir into local staging, once per session.
+
+    AtomicCheckpointManager rotates the last --keep-last-n snapshots. Giving it
+    a staging directory that already reflects what is on Drive means rotation
+    behaves the same as if it were writing straight to Drive, while the actual
+    writes land on fast local disk.
+    """
+    if staging_ckpt_dir.exists():
+        return
+    if not real_ckpt_dir.exists():
+        return
+    staging_ckpt_dir.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[STAGE] Seeding local staging from Drive checkpoint ({real_ckpt_dir}) ...", flush=True)
+    t0 = time.time()
+    shutil.copytree(real_ckpt_dir, staging_ckpt_dir)
+    print(f"[STAGE] Local staging seeded in {time.time() - t0:.1f}s.", flush=True)
+
+
+def _sync_checkpoint_to_drive(local_dir: Path, drive_dir: Path) -> None:
+    """Mirror a fully-written local checkpoint directory onto Google Drive.
+
+    This is the ONLY step in the export path that still touches the Drive FUSE
+    mount, and it only runs after the atomic checkpoint write already
+    succeeded locally -- so a slow Drive sync can never again be mistaken for
+    a stuck training step. A plain directory copy also responds to Ctrl-C
+    promptly, unlike a live torch.save stream to a FUSE path.
+    """
+    drive_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = drive_dir.with_name(drive_dir.name + ".syncing")
+    stale_dir = drive_dir.with_name(drive_dir.name + ".stale")
+
+    for attempt in range(1, 4):
+        stop_heartbeat = threading.Event()
+        t0 = time.time()
+
+        def _heartbeat() -> None:
+            while not stop_heartbeat.wait(_DRIVE_SYNC_HEARTBEAT_SECS):
+                print(
+                    f"[SYNC] ... still syncing checkpoint to Google Drive "
+                    f"({time.time() - t0:.0f}s elapsed so far). This is normal "
+                    f"for large checkpoints over Drive -- please do NOT stop "
+                    f"the cell.",
+                    flush=True,
+                )
+
+        hb_thread = threading.Thread(target=_heartbeat, daemon=True)
+        hb_thread.start()
+        try:
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            print(f"[SYNC] Syncing checkpoint to Google Drive ({drive_dir}) ...", flush=True)
+            shutil.copytree(local_dir, tmp_dir)
+            if drive_dir.exists():
+                if stale_dir.exists():
+                    shutil.rmtree(stale_dir, ignore_errors=True)
+                drive_dir.rename(stale_dir)
+            tmp_dir.rename(drive_dir)
+            if stale_dir.exists():
+                shutil.rmtree(stale_dir, ignore_errors=True)
+            print(f"[SYNC] Checkpoint synced to Drive in {time.time() - t0:.1f}s.", flush=True)
+            return
+        except KeyboardInterrupt:
+            print(
+                "\n[SYNC][WARN] Interrupted while syncing to Drive. The "
+                "previous Drive checkpoint (if any) was left untouched; this "
+                "session's newest checkpoint is still on local disk and will "
+                "re-sync on the next export.",
+                flush=True,
+            )
+            raise
+        except Exception as exc:  # noqa: BLE001 - never let a Drive hiccup kill training
+            print(f"[SYNC][WARN] Attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
+            if attempt < 3:
+                time.sleep(5 * attempt)
+        finally:
+            stop_heartbeat.set()
+            hb_thread.join(timeout=1)
+
+    print(
+        "[SYNC][WARN] Giving up syncing checkpoint to Drive after 3 attempts. "
+        "Training continues; the previous Drive snapshot remains the latest "
+        "recoverable checkpoint there.",
+        flush=True,
+    )
 
 
 def _assert_colab() -> None:
@@ -229,6 +331,7 @@ def main() -> int:
         should_upload = bool(getattr(args, "push", False)) and (
             session_step % upload_every == 0 or is_final
         )
+        kwargs = dict(kwargs)
         kwargs["push"] = should_upload
         if should_upload:
             print(
@@ -241,15 +344,40 @@ def main() -> int:
                 f"next HF upload every {upload_every} steps.",
                 flush=True,
             )
-        return original_export(*pos_args, **kwargs)
+
+        # Redirect the heavy atomic checkpoint write (model + optimizer + RNG +
+        # stream state) to local disk; Drive only ever sees a plain folder copy
+        # afterwards. This is the fix for training stalling/getting interrupted
+        # at every export -- see _sync_checkpoint_to_drive above.
+        real_work_dir = Path(kwargs.get("work_dir") or work_dir)
+        kwargs["work_dir"] = str(_LOCAL_STAGING_DIR)
+        _seed_local_staging_from_drive(
+            real_work_dir / "checkpoint_latest",
+            _LOCAL_STAGING_DIR / "checkpoint_latest",
+        )
+
+        t_export0 = time.time()
+        print("[CKPT] Writing full recovery checkpoint to local disk (fast) ...", flush=True)
+        result = original_export(*pos_args, **kwargs)
+        print(
+            f"[CKPT] Local checkpoint + inference export finished in {time.time() - t_export0:.1f}s.",
+            flush=True,
+        )
+
+        _sync_checkpoint_to_drive(
+            _LOCAL_STAGING_DIR / "checkpoint_latest",
+            real_work_dir / "checkpoint_latest",
+        )
+        return result
 
     trainer.export_checkpoint = export_with_upload_policy
 
     print("\n========== BUMBLECORE 300M / COLAB ==========")
     print(f"Repository : {root}")
     print(f"Work dir   : {work_dir}")
+    print(f"Local stage: {_LOCAL_STAGING_DIR}  (checkpoint writes land here first, then sync to Drive)")
     print("Recovery   : Google Drive / checkpoint_latest")
-    print(f"Checkpoint : every {args.push_every_steps} steps")
+    print(f"Checkpoint : every {args.push_every_steps} steps (local-staged, then synced to Drive)")
     print(f"HF upload  : every {upload_every} steps")
     print("Resume     : full checkpoint preferred; no silent weights-only fallback")
     print("=============================================\n", flush=True)
