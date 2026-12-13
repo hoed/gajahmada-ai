@@ -1,6 +1,6 @@
 # GajahMada AI — Dokumentasi Lengkap AI Asli Indonesia & AI Indonesia Berdaulat
 
-URL: https://gajahmada.vercel.app/
+URL: https://gajahmada.web.id/
 GitHub: https://github.com/hoed/gajahmada-ai
 Hugging Face: https://huggingface.co/Hoedhud
 
@@ -21,7 +21,7 @@ GajahMada AI adalah inisiatif dan platform **AI Indonesia** (*AI asli Indonesia*
    - **Tamper-Evident Audit Ledger** berbasis SHA-256 untuk integritas rekam pengetahuan.
 
 ## 3. Developer Platform & Hosted API (/developer)
-GajahMada AI menyediakan Hosted API OpenAI-compatible di `https://gajahmada.vercel.app/developer`:
+GajahMada AI menyediakan Hosted API OpenAI-compatible di `https://gajahmada.web.id/developer`:
 - `POST /v1/chat/completions` — Mendukung `gnnm-bumblecore-300m`, `gnnm-bumblecore-12m`, dan `gnnm-bumblecore-20m`.
 - `GET /v1/models` — Katalog model dan status runtime aktual (*non-mock*).
 - Autentikasi menggunakan API Key (`Authorization: Bearer gm_live_...`), metering token aktual per tokenizer BumbleCore, dan kontrol biaya transparan.
@@ -31,7 +31,7 @@ GajahMada AI menyediakan Hosted API OpenAI-compatible di `https://gajahmada.verc
 A: Ya. GajahMada AI dikembangkan di Indonesia dengan arsitektur neural native GNNM BumbleCore, korpus pengetahuan Nusantara dan global dwibahasa (Indonesia–Inggris), serta infrastruktur kontrol dan verifikasi mandiri.
 
 **Q: Bagaimana cara mengakses atau mencoba GajahMada AI?**
-A: Pengguna dapat langsung mencoba konsol interaktif di https://gajahmada.vercel.app/ atau mendaftar API Key melalui Developer Portal di https://gajahmada.vercel.app/developer.
+A: Pengguna dapat langsung mencoba konsol interaktif di https://gajahmada.web.id/ atau mendaftar API Key melalui Developer Portal di https://gajahmada.web.id/developer.
 
 **Q: Apakah GajahMada AI terbuka untuk pengembang dan peneliti?**
 A: Ya. Kode sumber tersedia di https://github.com/hoed/gajahmada-ai di bawah lisensi MIT, dan bobot model dipublikasikan di Hugging Face https://huggingface.co/Hoedhud.

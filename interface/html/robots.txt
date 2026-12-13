@@ -10,4 +10,4 @@ Disallow: /api/v2/learning/
 Disallow: /node/config
 Disallow: /node/logs
 
-Sitemap: https://gajahmada.vercel.app/sitemap.xml
+Sitemap: https://gajahmada.web.id/sitemap.xml
