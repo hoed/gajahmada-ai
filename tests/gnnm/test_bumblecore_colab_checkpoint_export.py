@@ -9,7 +9,7 @@ from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_smoke_con
 from gajahmada_ai.gnnm.model import HAS_TORCH, GNNMTransformer, torch
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 from scripts.colab_train_bumblecore_300m import _pull_checkpoint_from_hf
-from scripts.train_bumblecore_300m_local import export_checkpoint
+from scripts.train_bumblecore_300m_local import _checkpoint_progress, export_checkpoint
 
 
 def test_missing_recovery_repo_is_created_private_for_fresh_colab_run(monkeypatch, tmp_path):
@@ -45,6 +45,17 @@ def test_missing_recovery_repo_is_created_private_for_fresh_colab_run(monkeypatc
         "private": True,
         "exist_ok": True,
     }
+
+
+def test_recovery_snapshot_progress_is_read_before_training_plan(tmp_path):
+    (tmp_path / "checkpoint_manifest.json").write_text(
+        '{"global_step": 7730}', encoding="utf-8"
+    )
+    (tmp_path / "metrics.json").write_text(
+        '{"actual_tokens_processed": 254607360}', encoding="utf-8"
+    )
+
+    assert _checkpoint_progress(str(tmp_path)) == (7730, 254607360)
 
 
 @pytest.mark.skipif(not HAS_TORCH, reason="PyTorch required for checkpoint export")

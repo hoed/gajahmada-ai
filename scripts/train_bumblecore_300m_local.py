@@ -795,6 +795,34 @@ def evaluate_val_loss(
     return round(total_loss / max(total_batches, 1), 5)
 
 
+def _checkpoint_progress(src_dir: str) -> Tuple[int, int]:
+    prev_global_step = 0
+    prev_tokens = 0
+    manifest_path = os.path.join(src_dir, "artifact_manifest.json")
+    checkpoint_manifest_path = os.path.join(src_dir, "checkpoint_manifest.json")
+    metrics_path = os.path.join(src_dir, "metrics.json")
+    run_meta_path = os.path.join(src_dir, "run_metadata.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            prov = (json.load(mf).get("training_provenance") or {})
+        prev_global_step = int(prov.get("global_step") or 0)
+        prev_tokens = int(prov.get("actual_tokens_processed") or 0)
+    elif os.path.isfile(checkpoint_manifest_path):
+        with open(checkpoint_manifest_path, "r", encoding="utf-8") as mf:
+            checkpoint_manifest = json.load(mf)
+        prev_global_step = int(checkpoint_manifest.get("global_step") or 0)
+        if os.path.isfile(metrics_path):
+            with open(metrics_path, "r", encoding="utf-8") as mf:
+                metrics = json.load(mf)
+            prev_tokens = int(metrics.get("actual_tokens_processed") or 0)
+    elif os.path.isfile(run_meta_path):
+        with open(run_meta_path, "r", encoding="utf-8") as rf:
+            run_meta = json.load(rf)
+        prev_global_step = int(run_meta.get("global_step") or 0)
+        prev_tokens = int(run_meta.get("actual_tokens_processed") or 0)
+    return prev_global_step, prev_tokens
+
+
 def resolve_checkpoint_source(args: argparse.Namespace) -> str:
     """Resolve local resume directory or download minimal checkpoint from Hugging Face Hub."""
     candidates: List[str] = []
@@ -1011,6 +1039,11 @@ def export_checkpoint(
 
     sync_root = os.environ.get("BUMBLECORE_SYNC_ROOT", "1").strip() != "0"
     mgr = AtomicCheckpointManager(ckpt_dir, keep_last_n=keep_last_n)
+    print(
+        f"[CKPT] Saving atomic recovery snapshot for global_step={global_step:,} "
+        "(model, optimizer, RNG, and stream state) ...",
+        flush=True,
+    )
     ckpt_manifest = mgr.save_atomic_checkpoint(
         global_step=global_step,
         model_state_dict=cpu_sd,
@@ -1028,6 +1061,7 @@ def export_checkpoint(
         export_safetensors=False,
         sync_root=sync_root,
     )
+    print(f"[CKPT] Atomic recovery snapshot committed at global_step={global_step:,}.", flush=True)
     del cpu_sd
     gc.collect()
     if torch.cuda.is_available():
@@ -1043,6 +1077,7 @@ def export_checkpoint(
         resolved_ckpt = mgr.resolve_recoverable_checkpoint(allow_fallback=True)
         export_source_dir = resolved_ckpt["resolved_dir"]
 
+    print("[CKPT] Building inference artifact from the committed snapshot ...", flush=True)
     manifest = export_inference_artifact(
         source_checkpoint_dir=export_source_dir,
         export_dir=export_dir,
@@ -1050,6 +1085,7 @@ def export_checkpoint(
         training_metadata=run_meta,
         require_trained=True,
     )
+    print("[CKPT] Verifying inference artifact tensor parity ...", flush=True)
     if os.environ.get("BUMBLECORE_FULL_PARITY", "0").strip() == "1":
         parity = verify_export_import_parity(export_source_dir, export_dir)
     else:
@@ -1268,20 +1304,7 @@ def main() -> int:
         raise ValueError(f"--seq-len ({args.seq_len}) exceeds model max_seq_len ({cfg.max_seq_len})")
     tokenizer = GNNMBPETokenizer.load(os.path.join(src_dir, "tokenizer.json"))
 
-    prev_global_step = 0
-    prev_tokens = 0
-    manifest_path = os.path.join(src_dir, "artifact_manifest.json")
-    run_meta_path = os.path.join(src_dir, "run_metadata.json")
-    if os.path.isfile(manifest_path):
-        with open(manifest_path, "r", encoding="utf-8") as mf:
-            prov = (json.load(mf).get("training_provenance") or {})
-        prev_global_step = int(prov.get("global_step") or 0)
-        prev_tokens = int(prov.get("actual_tokens_processed") or 0)
-    elif os.path.isfile(run_meta_path):
-        with open(run_meta_path, "r", encoding="utf-8") as rf:
-            rm = json.load(rf)
-        prev_global_step = int(rm.get("global_step") or 0)
-        prev_tokens = int(rm.get("actual_tokens_processed") or 0)
+    prev_global_step, prev_tokens = _checkpoint_progress(src_dir)
 
     print(
         f"[INIT] Loaded {cfg.name} ({cfg.estimate_parameters():,} params) | "
