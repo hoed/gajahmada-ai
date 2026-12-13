@@ -168,3 +168,23 @@ console.log(data.choices[0].message.content);
 | `403` | `INSUFFICIENT_SCOPE` / `MODEL_NOT_IN_PLAN` / `MODEL_NOT_ALLOWED_FOR_KEY` | Scope kunci, paket langganan, atau `allowed_models` pada API Key tidak mengizinkan model ini |
 | `429` | `RATE_LIMIT_EXCEEDED` / `PLAN_QUOTA_EXCEEDED` | Melebihi batas RPM atau kuota bulanan |
 | `503` | `MODEL_RUNTIME_UNAVAILABLE` | Inference node BumbleCore sedang offline (kuota tidak dipotong) |
+
+### Top-up Saldo IDR dengan Midtrans
+
+Portal Developer mendukung top-up saldo akun menggunakan Midtrans Snap. Saldo tersebut dipakai oleh billing PAYG yang sudah ada; pembelian ini **bukan** paket token prabayar. Registrasi tetap memberikan kuota paket `FREE`; setelah kuota habis, saldo top-up dapat membayar pemakaian tambahan dengan tarif PAYG akun. Paket `FREE` mengaktifkan PAYG setelah kuotanya habis; tarifnya mengikuti tarif paket `DEVELOPER` saat migrasi, atau tarif default yang dikonfigurasi.
+
+1. Atur `GAJAHMADA_MIDTRANS_SERVER_KEY` dan `GAJAHMADA_MIDTRANS_CLIENT_KEY` di environment server. Mulai dari kunci Sandbox. Server Key tidak boleh dikirim ke browser.
+2. Atur batas top-up melalui `GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR` dan `GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR` (default IDR 10.000–10.000.000). `GAJAHMADA_MIDTRANS_IS_PRODUCTION=false` memakai Sandbox; ubah ke `true` hanya setelah akun production Midtrans siap.
+3. Di Midtrans MAP, set **Payment Notification URL** menjadi `https://gajahmada.vercel.app/api/v2/developer/payments/webhook/midtrans`.
+4. User yang sudah login membuka **Developer Portal → Subscription & Billing**, mengisi nominal, lalu melanjutkan checkout Snap.
+5. Backend membuat order dengan nominal server-side dan mengembalikan Snap token. UI Snap success/cancel hanya untuk pengalaman pengguna; saldo tidak dikreditkan dari callback browser.
+6. Webhook Midtrans diverifikasi dengan rumus `SHA512(order_id + status_code + gross_amount + ServerKey)`, dicocokkan dengan order dan nominal IDR yang tersimpan, lalu status otoritatif diambil lagi dari Midtrans GET Status API sebelum saldo diubah. Saldo dikreditkan idempotent satu kali pada status `settlement` atau `capture` dengan `fraud_status=accept`; notifikasi pembatalan/reversal setelah pembayaran akan membalik kredit. Partial refund/chargeback ditandai untuk peninjauan admin.
+
+Endpoint checkout dan status pesanan memerlukan sesi Developer:
+
+- `POST /api/v2/developer/payments/topup` dengan body `{"amount_minor": 50000}`
+- `GET /api/v2/developer/payments/orders/{order_id}`
+- `GET /api/v2/developer/payments/config` mengembalikan konfigurasi publik Snap (Client Key saja)
+- `POST /api/v2/developer/payments/webhook/midtrans` menerima notifikasi Midtrans tanpa sesi pengguna
+
+Uji alur Sandbox dan pastikan webhook dapat dijangkau dari internet sebelum mengaktifkan pembayaran production. Rujukan: [Midtrans Snap integration](https://docs.midtrans.com/docs/snap-snap-integration-guide.md), [HTTP notifications](https://docs.midtrans.com/docs/https-notification-webhooks), dan [transaction status cycle](https://docs.midtrans.com/docs/transaction-status-cycle.md).

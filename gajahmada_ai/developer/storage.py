@@ -44,9 +44,9 @@ def _load_default_plans_config() -> List[Dict[str, Any]]:
             "rpm_limit": int(os.environ.get("GAJAHMADA_PLAN_FREE_RPM", "10")),
             "max_api_keys": 2,
             "allowed_models": ["gnnm-bumblecore-300m", "gnnm-bumblecore-12m", "gnnm-bumblecore-20m"],
-            "payg_enabled": False,
-            "payg_input_per_1k_minor": 0,
-            "payg_output_per_1k_minor": 0,
+            "payg_enabled": True,
+            "payg_input_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "15")),
+            "payg_output_per_1k_minor": int(os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "30")),
             "status": "ACTIVE",
             "sort_order": 1,
         },
@@ -175,6 +175,7 @@ class DeveloperStorage:
         migrations = (
             "006_developer_portal_monetization.sql",
             "010_hf_global_model_intelligence.sql",
+            "012_developer_midtrans_topups.sql",
         )
         with self.transaction() as conn:
             for mig_name in migrations:
@@ -220,12 +221,46 @@ class DeveloperStorage:
                 ("006", "GajahMada Developer Portal, API Gateway, Metering & Monetization"),
                 ("010", "Hugging Face Global Model Intelligence & Independent Deployments"),
                 ("011", "Per-Key Model Permissions (allowed_models_json)"),
+                ("012", "Midtrans wallet top-ups and FREE PAYG balance"),
             ):
                 existing = conn.execute(
                     "SELECT version FROM developer_schema_migrations WHERE version = ?",
                     (ver,),
                 ).fetchone()
                 if not existing:
+                    if ver == "012":
+                        developer_plan = conn.execute(
+                            """
+                            SELECT payg_input_per_1k_minor, payg_output_per_1k_minor
+                            FROM developer_pricing_plans WHERE plan_code = 'DEVELOPER'
+                            """
+                        ).fetchone()
+                        input_rate = int(
+                            developer_plan["payg_input_per_1k_minor"]
+                            if developer_plan and developer_plan["payg_input_per_1k_minor"] > 0
+                            else os.environ.get("GAJAHMADA_PAYG_INPUT_1K", "15")
+                        )
+                        output_rate = int(
+                            developer_plan["payg_output_per_1k_minor"]
+                            if developer_plan and developer_plan["payg_output_per_1k_minor"] > 0
+                            else os.environ.get("GAJAHMADA_PAYG_OUTPUT_1K", "30")
+                        )
+                        conn.execute(
+                            """
+                            UPDATE developer_pricing_plans
+                            SET payg_enabled = 1,
+                                payg_input_per_1k_minor = CASE
+                                    WHEN payg_input_per_1k_minor <= 0 THEN ?
+                                    ELSE payg_input_per_1k_minor
+                                END,
+                                payg_output_per_1k_minor = CASE
+                                    WHEN payg_output_per_1k_minor <= 0 THEN ?
+                                    ELSE payg_output_per_1k_minor
+                                END
+                            WHERE plan_code = 'FREE'
+                            """,
+                            (input_rate, output_rate),
+                        )
                     conn.execute(
                         "INSERT INTO developer_schema_migrations (version, description, applied_at) VALUES (?, ?, ?)",
                         (ver, desc, now),

@@ -59,6 +59,10 @@ class PlaygroundRequest(BaseModel):
     top_p: float = Field(default=0.9, ge=0.05, le=1.0)
 
 
+class TopupRequest(BaseModel):
+    amount_minor: int = Field(..., strict=True, gt=0)
+
+
 def _extract_session_token(request: Request) -> Optional[str]:
     # Reject credentials passed in URL query string
     if any(k in request.query_params for k in ("api_key", "key", "token", "session_token")):
@@ -276,6 +280,33 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
         svc, user = _require_user(request)
         return svc.billing.get_billing_summary(user["user_id"])
 
+    @router.get("/payments/config")
+    def get_payment_public_config():
+        svc = _get_dev_service(ctx_getter)
+        return {"midtrans": svc.payments.midtrans_config()}
+
+    @router.post("/payments/topup")
+    def create_topup(req: TopupRequest, request: Request):
+        svc, user = _require_user(request)
+        try:
+            return svc.payments.create_midtrans_topup(user=user, amount_minor=req.amount_minor)
+        except BillingError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc)}},
+            ) from exc
+
+    @router.get("/payments/orders/{order_id}")
+    def get_topup_order(order_id: str, request: Request):
+        svc, user = _require_user(request)
+        try:
+            return svc.payments.get_midtrans_topup(user_id=user["user_id"], order_id=order_id)
+        except BillingError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc)}},
+            ) from exc
+
     @router.post("/playground/completions")
     def playground_completions(req: PlaygroundRequest, request: Request):
         """Authenticated dashboard playground proxy (uses account session, never puts API key in URL)."""
@@ -303,6 +334,14 @@ def create_developer_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRout
     async def payment_webhook(provider: str, request: Request):
         svc = _get_dev_service(ctx_getter)
         raw_body = await request.body()
+        if provider.strip().lower() == "midtrans":
+            try:
+                return svc.payments.handle_midtrans_webhook(raw_body=raw_body)
+            except BillingError as exc:
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail={"error": {"code": exc.code, "message": str(exc)}},
+                ) from exc
         sig = (
             request.headers.get("X-GajahMada-Signature")
             or request.headers.get("X-Callback-Signature")

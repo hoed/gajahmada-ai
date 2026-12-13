@@ -113,6 +113,33 @@
     return data;
   }
 
+  let midtransSnapPromise = null;
+  function loadMidtransSnap(config) {
+    if (window.snap && typeof window.snap.pay === 'function') return Promise.resolve();
+    if (midtransSnapPromise) return midtransSnapPromise;
+    const base = config.is_production
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    const script = document.createElement('script');
+    script.src = `${base}?client-key=${encodeURIComponent(config.client_key)}`;
+    script.async = true;
+    midtransSnapPromise = new Promise((resolve, reject) => {
+      script.onload = () => {
+        if (window.snap && typeof window.snap.pay === 'function') resolve();
+        else {
+          midtransSnapPromise = null;
+          reject(new Error('Midtrans Snap gagal dimuat.'));
+        }
+      };
+      script.onerror = () => {
+        midtransSnapPromise = null;
+        reject(new Error('Tidak dapat memuat halaman pembayaran Midtrans.'));
+      };
+    });
+    document.head.appendChild(script);
+    return midtransSnapPromise;
+  }
+
   function updateHeaderState() {
     if (currentUser) {
       elUserPill.textContent = `${currentUser.display_name} (${currentUser.role.toUpperCase()})`;
@@ -427,11 +454,13 @@
   async function renderBilling(panel) {
     panel.innerHTML = '<div class="dev-sub">Memuat informasi langganan, paket, & transaksi...</div>';
     try {
-      const [bill, plansRes] = await Promise.all([
+      const [bill, plansRes, paymentConfigRes] = await Promise.all([
         apiFetch('/api/v2/developer/billing'),
         apiFetch('/api/v2/developer/plans'),
+        apiFetch('/api/v2/developer/payments/config'),
       ]);
       const plans = plansRes.plans || [];
+      const midtrans = paymentConfigRes.midtrans || {};
       const sub = bill.subscription || {};
       const txs = bill.transactions || [];
       const invs = bill.invoices || [];
@@ -441,6 +470,18 @@
           <div class="dev-card"><h3>Saldo Akun</h3><div class="dev-kpi">${esc(fmtMoney(bill.balance_minor, bill.currency))}</div><div class="dev-sub">Digunakan untuk Pay-As-You-Go & aktivasi paket</div></div>
           <div class="dev-card"><h3>Paket Aktif</h3><div class="dev-kpi">${esc(sub.plan_code || 'FREE')}</div><div class="dev-sub">${esc(sub.plan_name || '')} · Sisa ${Number(sub.remaining_tokens || 0).toLocaleString('id-ID')} token</div></div>
           <div class="dev-card"><h3>Total Biaya Penggunaan</h3><div class="dev-kpi">${esc(fmtMoney(bill.total_usage_charges_minor, bill.currency))}</div><div class="dev-sub">Dihitung dari ledger metering aktual</div></div>
+        </div>
+
+        <div class="dev-card" style="margin-bottom:14px">
+          <h3>Top-up Saldo via Midtrans</h3>
+          ${midtrans.enabled ? `
+            <form id="dev-topup-form" class="dev-row" style="margin-top:10px">
+              <label class="dev-sub" for="dev-topup-amount">Nominal (IDR)</label>
+              <input class="dev-input" id="dev-topup-amount" type="number" min="${Number(midtrans.min_amount_minor)}" max="${Number(midtrans.max_amount_minor)}" step="1000" value="${Number(midtrans.min_amount_minor)}" required style="max-width:220px" />
+              <button class="dev-btn" id="btn-dev-topup" type="submit">LANJUTKAN PEMBAYARAN</button>
+            </form>
+            <div class="dev-sub" style="margin-top:8px">Minimum IDR ${Number(midtrans.min_amount_minor).toLocaleString('id-ID')} · Maksimum IDR ${Number(midtrans.max_amount_minor).toLocaleString('id-ID')}. Saldo ditambahkan setelah notifikasi pembayaran server-side terverifikasi.</div>
+          ` : '<div class="dev-sub">Pembayaran Midtrans belum dikonfigurasi. Admin perlu mengatur Server Key dan Client Key di environment server.</div>'}
         </div>
 
         <div class="dev-card" style="margin-bottom:14px">
@@ -482,8 +523,65 @@
           `}
         </div>
       `;
+
+      const topupForm = panel.querySelector('#dev-topup-form');
+      if (topupForm) {
+        topupForm.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const button = panel.querySelector('#btn-dev-topup');
+          const amount = Number(panel.querySelector('#dev-topup-amount').value);
+          button.disabled = true;
+          let snapLaunched = false;
+          try {
+            const checkout = await apiFetch('/api/v2/developer/payments/topup', {
+              method: 'POST',
+              body: JSON.stringify({ amount_minor: amount }),
+            });
+            await loadMidtransSnap(midtrans);
+            const watchStatus = () => {
+              void refreshTopupStatus(panel, checkout.order_id).finally(() => { button.disabled = false; });
+            };
+            window.snap.pay(checkout.snap_token, {
+              onSuccess: watchStatus,
+              onPending: () => {
+                showToast('Pembayaran menunggu konfirmasi Midtrans.');
+                watchStatus();
+              },
+              onError: () => {
+                showToast('Pembayaran belum berhasil. Periksa status transaksi sebelum mencoba lagi.');
+                watchStatus();
+              },
+              onClose: watchStatus,
+            });
+            snapLaunched = true;
+          } catch (err) {
+            showToast(err.message);
+          } finally {
+            if (!snapLaunched) button.disabled = false;
+          }
+        });
+      }
     } catch (err) {
       panel.innerHTML = `<div class="dev-card"><div style="color:#fca5a5">${esc(err.message)}</div></div>`;
+    }
+  }
+
+  async function refreshTopupStatus(panel, orderId) {
+    let order = null;
+    try {
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        order = await apiFetch(`/api/v2/developer/payments/orders/${encodeURIComponent(orderId)}`);
+        if (order.status !== 'PENDING' && order.status !== 'CREATING') break;
+      }
+      await renderBilling(panel);
+      if (order && order.status === 'PAID') showToast('Pembayaran terverifikasi; saldo berhasil ditambahkan.');
+      else if (order && ['FAILED', 'EXPIRED'].includes(order.status)) showToast(`Pembayaran berstatus ${order.status}. Saldo tidak berubah.`);
+      else if (order && ['REVERSED', 'REFUNDED'].includes(order.status)) showToast('Pembayaran dibatalkan atau dikembalikan; saldo telah disesuaikan.');
+      else if (order && order.status === 'REVIEW_REQUIRED') showToast('Perubahan status pembayaran perlu ditinjau. Hubungi admin bila saldo belum sesuai.');
+      else showToast('Status pembayaran masih diproses Midtrans. Saldo akan diperbarui setelah notifikasi diterima.');
+    } catch (err) {
+      showToast(`Status pembayaran belum dapat diperiksa: ${err.message}`);
     }
   }
 

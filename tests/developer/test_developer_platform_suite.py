@@ -328,6 +328,228 @@ def test_6_quota_payg_webhook_verification_and_admin_rbac(dev_env, monkeypatch):
     assert len(adm_aud) >= 1
 
 
+def test_midtrans_topup_checkout_and_verified_notification(dev_env, monkeypatch):
+    c = dev_env["client"]
+    svc = dev_env["svc"]
+    with svc.storage.transaction() as conn:
+        conn.execute(
+            """
+            UPDATE developer_pricing_plans
+            SET payg_enabled = 0, payg_input_per_1k_minor = 0, payg_output_per_1k_minor = 0
+            WHERE plan_code = 'FREE'
+            """
+        )
+        conn.execute("DELETE FROM developer_schema_migrations WHERE version = '012'")
+    svc.storage.apply_migrations()
+    with svc.storage.read_conn() as conn:
+        free_plan = dict(conn.execute(
+            "SELECT payg_enabled, payg_input_per_1k_minor, payg_output_per_1k_minor FROM developer_pricing_plans WHERE plan_code = 'FREE'"
+        ).fetchone())
+        developer_plan = dict(conn.execute(
+            "SELECT payg_input_per_1k_minor, payg_output_per_1k_minor FROM developer_pricing_plans WHERE plan_code = 'DEVELOPER'"
+        ).fetchone())
+    assert free_plan["payg_enabled"] == 1
+    assert free_plan["payg_input_per_1k_minor"] == developer_plan["payg_input_per_1k_minor"]
+    assert free_plan["payg_output_per_1k_minor"] == developer_plan["payg_output_per_1k_minor"]
+
+    alice = _register(c, "midtrans@gajahmada.id")
+    alice_headers = {"X-Developer-Session": alice["session_token"]}
+    monkeypatch.setenv("GAJAHMADA_MIDTRANS_SERVER_KEY", "SB-test-server-key")
+    monkeypatch.setenv("GAJAHMADA_MIDTRANS_CLIENT_KEY", "SB-test-client-key")
+    monkeypatch.setenv("GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR", "10000")
+    monkeypatch.setenv("GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR", "1000000")
+    monkeypatch.delenv("GAJAHMADA_MIDTRANS_IS_PRODUCTION", raising=False)
+    authoritative_status = {"value": "pending"}
+
+    class _SnapResponse:
+        def raise_for_status(self):
+            return None
+
+        @staticmethod
+        def json():
+            return {"token": "snap-test-token", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/test"}
+
+    class _StatusResponse:
+        def __init__(self, url):
+            self.url = url
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            order_id = self.url.split("/v2/", 1)[1].removesuffix("/status")
+            transaction_status = authoritative_status["value"]
+            return {
+                "order_id": order_id,
+                "transaction_id": f"midtrans-status-{transaction_status}",
+                "transaction_status": transaction_status,
+                "gross_amount": "25000.00",
+                "currency": "IDR",
+                "payment_type": "qris",
+                "fraud_status": "accept" if transaction_status == "capture" else None,
+            }
+
+    def fake_midtrans_post(url, *, auth, json, timeout):
+        assert url == "https://app.sandbox.midtrans.com/snap/v1/transactions"
+        assert auth == ("SB-test-server-key", "")
+        assert json["transaction_details"]["gross_amount"] == 25000
+        assert timeout == 15.0
+        return _SnapResponse()
+
+    def fake_midtrans_get(url, *, auth, timeout):
+        assert url.startswith("https://api.sandbox.midtrans.com/v2/")
+        assert url.endswith("/status")
+        assert auth == ("SB-test-server-key", "")
+        assert timeout == 10.0
+        return _StatusResponse(url)
+
+    monkeypatch.setattr("gajahmada_ai.developer.payments.httpx.post", fake_midtrans_post)
+    monkeypatch.setattr("gajahmada_ai.developer.payments.httpx.get", fake_midtrans_get)
+
+    assert c.post("/api/v2/developer/payments/topup", json={"amount_minor": 25000}).status_code == 401
+    too_small = c.post(
+        "/api/v2/developer/payments/topup",
+        headers=alice_headers,
+        json={"amount_minor": 9000},
+    )
+    assert too_small.status_code == 400
+    checkout = c.post(
+        "/api/v2/developer/payments/topup",
+        headers=alice_headers,
+        json={"amount_minor": 25000},
+    )
+    assert checkout.status_code == 200, checkout.text
+    order = checkout.json()
+    assert order["status"] == "PENDING"
+    assert order["snap_token"] == "snap-test-token"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 0
+
+    bob = _register(c, "midtrans-bob@gajahmada.id")
+    bob_headers = {"X-Developer-Session": bob["session_token"]}
+    assert c.get(
+        f"/api/v2/developer/payments/orders/{order['order_id']}",
+        headers=bob_headers,
+    ).status_code == 404
+
+    notification = {
+        "order_id": order["order_id"],
+        "status_code": "200",
+        "gross_amount": "25000.00",
+        "transaction_id": "midtrans-tx-1",
+        "transaction_status": "settlement",
+        "payment_type": "qris",
+        "currency": "IDR",
+    }
+    notification["signature_key"] = hashlib.sha512(
+        f"{notification['order_id']}{notification['status_code']}{notification['gross_amount']}SB-test-server-key".encode()
+    ).hexdigest()
+
+    forged_payload = dict(notification, signature_key="invalid")
+    forged = c.post(
+        "/api/v2/developer/payments/webhook/midtrans",
+        json=forged_payload,
+    )
+    assert forged.status_code == 401
+
+    mismatched_amount = dict(notification, gross_amount="25001.00")
+    mismatched_amount["signature_key"] = hashlib.sha512(
+        f"{mismatched_amount['order_id']}{mismatched_amount['status_code']}{mismatched_amount['gross_amount']}SB-test-server-key".encode()
+    ).hexdigest()
+    mismatch = c.post("/api/v2/developer/payments/webhook/midtrans", json=mismatched_amount)
+    assert mismatch.status_code == 400
+
+    pending_notification = dict(
+        notification,
+        transaction_id="midtrans-tx-pending",
+        transaction_status="pending",
+    )
+    pending_notification["signature_key"] = hashlib.sha512(
+        f"{pending_notification['order_id']}{pending_notification['status_code']}{pending_notification['gross_amount']}SB-test-server-key".encode()
+    ).hexdigest()
+    pending = c.post("/api/v2/developer/payments/webhook/midtrans", json=pending_notification)
+    assert pending.status_code == 200
+    assert pending.json()["status"] == "PENDING"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 0
+
+    forged_status = dict(pending_notification, transaction_status="settlement")
+    unconfirmed_success = c.post("/api/v2/developer/payments/webhook/midtrans", json=forged_status)
+    assert unconfirmed_success.status_code == 200
+    assert unconfirmed_success.json()["status"] == "PENDING"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 0
+
+    authoritative_status["value"] = "settlement"
+    paid = c.post("/api/v2/developer/payments/webhook/midtrans", json=notification)
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["status"] == "APPLIED"
+    assert c.get(
+        f"/api/v2/developer/payments/orders/{order['order_id']}",
+        headers=alice_headers,
+    ).json()["status"] == "PAID"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 25000
+
+    replay = c.post("/api/v2/developer/payments/webhook/midtrans", json=notification)
+    assert replay.status_code == 200
+    assert replay.json()["status"] == "ALREADY_PROCESSED"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 25000
+
+    subscription = svc.billing.get_active_subscription(alice["account"]["user_id"])
+    with svc.storage.transaction() as conn:
+        conn.execute(
+            """
+            UPDATE developer_subscriptions
+            SET period_tokens_used = ?, period_requests_used = ?
+            WHERE subscription_id = ?
+            """,
+            (
+                subscription["monthly_token_quota"],
+                subscription["monthly_request_quota"],
+                subscription["subscription_id"],
+            ),
+        )
+    api_key = c.post(
+        "/api/v2/developer/keys",
+        headers=alice_headers,
+        json={"name": "Midtrans PAYG"},
+    ).json()["api_key"]
+    usage = c.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"model": "gnnm-bumblecore-300m", "messages": [{"role": "user", "content": "PAYG setelah kuota FREE"}]},
+    )
+    assert usage.status_code == 200, usage.text
+    assert usage.json()["gajahmada"]["billing_status"] == "BILLED_PAYG"
+    remaining = 25000 - usage.json()["gajahmada"]["cost_minor"]
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == remaining
+
+    authoritative_status["value"] = "deny"
+    reversal_notification = dict(
+        notification,
+        transaction_id="midtrans-tx-reversal",
+        transaction_status="deny",
+    )
+    reversal_notification["signature_key"] = hashlib.sha512(
+        f"{reversal_notification['order_id']}{reversal_notification['status_code']}{reversal_notification['gross_amount']}SB-test-server-key".encode()
+    ).hexdigest()
+    reversal = c.post(
+        "/api/v2/developer/payments/webhook/midtrans",
+        json=reversal_notification,
+    )
+    assert reversal.status_code == 200
+    assert reversal.json()["status"] == "APPLIED"
+    assert c.get(
+        f"/api/v2/developer/payments/orders/{order['order_id']}",
+        headers=alice_headers,
+    ).json()["status"] == "REVERSED"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == remaining - 25000
+
+    reversal_replay = c.post(
+        "/api/v2/developer/payments/webhook/midtrans",
+        json=reversal_notification,
+    )
+    assert reversal_replay.status_code == 200
+    assert reversal_replay.json()["status"] == "ALREADY_PROCESSED"
+    assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == remaining - 25000
+
 def test_7_migration_rollback_and_backward_compatibility(dev_env):
     c = dev_env["client"]
     svc = dev_env["svc"]
