@@ -1462,20 +1462,31 @@ def main() -> int:
         dataset_registry,
         stream_dataset_ids,
     )
-    if not selected_sources:
-        raise RuntimeError("The Supabase dataset governance registry approved no training streams.")
     mix_summary = summarize_training_mix(selected_sources)
     if args.dry_run_check:
         print(
             f"[DRY-RUN] PostgreSQL registry approved {len(selected_sources)}/{len(DATASET_STREAMS)} streams.",
             flush=True,
         )
-        print(
-            f"[DRY-RUN] Effective category shares: "
-            f"{ {key: round(value, 4) for key, value in mix_summary['category_shares'].items()} }",
-            flush=True,
-        )
+        print(f"[DRY-RUN] Training ready: {'YES' if selected_sources else 'NO'}", flush=True)
+        if selected_sources:
+            print(
+                f"[DRY-RUN] Effective category shares: "
+                f"{ {key: round(value, 4) for key, value in mix_summary['category_shares'].items()} }",
+                flush=True,
+            )
+        else:
+            print(
+                "[DRY-RUN][NOT READY] No stream has completed registry validation and human approval. "
+                "This check did not start training; approve at least one eligible stream before running the training cell.",
+                flush=True,
+            )
         return 0
+    if not selected_sources:
+        raise RuntimeError(
+            "TRAINING_BLOCKED: the Supabase governance registry has no eligible streams. "
+            "Register sources, complete technical validation, and record human approval before training."
+        )
 
     training_lease = None
     if args.push:

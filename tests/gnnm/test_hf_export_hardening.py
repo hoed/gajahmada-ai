@@ -222,6 +222,31 @@ def test_curated_candidate_manifest_enforces_registry_snapshot_and_license(tmp_p
         assert "TRAINING_MANIFEST_SOURCE_SNAPSHOT_MISMATCH" in str(exc)
 
 
+def test_dry_run_reports_empty_registry_without_starting_training(monkeypatch, capsys):
+    import gajahmada_ai.gnnm.governance as governance
+    import scripts.train_bumblecore_300m_local as trainer
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(trainer, "assert_windows_host", lambda: None)
+    monkeypatch.setattr(
+        trainer,
+        "parse_args",
+        lambda: SimpleNamespace(probe_streams=False, dry_run_check=True),
+    )
+    monkeypatch.setattr(
+        governance,
+        "DatasetGovernanceRegistry",
+        lambda **_kwargs: object(),
+    )
+    monkeypatch.setattr(governance, "filter_approved_stream_keys", lambda *_args: [])
+
+    assert trainer.main() == 0
+    output = capsys.readouterr().out
+    assert "[DRY-RUN] PostgreSQL registry approved 0/" in output
+    assert "[DRY-RUN] Training ready: NO" in output
+    assert "did not start training" in output
+
+
 def test_validate_export_bundle_catches_tampering_and_vocab_mismatch(tmp_path):
     tok = GNNMBPETokenizer()
     cfg = build_bumblecore_smoke_config(vocab_size=tok.vocab_size)
