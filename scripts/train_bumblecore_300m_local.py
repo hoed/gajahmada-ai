@@ -393,6 +393,8 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "fineweb2_id": {
         "category": "indonesian_language",
         "weight": 0.15,
+        "dataset_id": "HuggingFaceFW/fineweb-2",
+        "config": "ind_Latn",
         "factory": lambda: _stream_hf_text("HuggingFaceFW/fineweb-2", "ind_Latn", "train", _extract_text_field("text", 100)),
     },
     "cc100_id": {
@@ -403,6 +405,8 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "mc4_id": {
         "category": "indonesian_language",
         "weight": 0.09,
+        "dataset_id": "allenai/c4",
+        "config": "id",
         "factory": lambda: _stream_hf_text("allenai/c4", "id", "train", _extract_text_field("text", 80)),
     },
     "id_newspapers": {
@@ -414,32 +418,44 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "fineweb_edu": {
         "category": "multilingual",
         "weight": 0.07,
+        "dataset_id": "HuggingFaceFW/fineweb-edu",
+        "config": "sample-10BT",
         "factory": lambda: _stream_hf_text("HuggingFaceFW/fineweb-edu", "sample-10BT", "train", _extract_text_field("text", 120)),
     },
     "opus_id": {
         "category": "multilingual",
         "weight": 0.03,
+        "dataset_id": "Helsinki-NLP/opus-100",
+        "config": "en-id",
         "factory": stream_opus_id,
     },
     "wiki_jv": {
         "category": "multilingual",
         "weight": 0.03,
+        "dataset_id": "wikimedia/wikipedia",
+        "config": "20231101.jv",
         "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.jv", "train", _extract_wiki),
     },
     "wiki_su": {
         "category": "multilingual",
         "weight": 0.03,
+        "dataset_id": "wikimedia/wikipedia",
+        "config": "20231101.su",
         "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.su", "train", _extract_wiki),
     },
     # 3. Reasoning, Math & Security Analysis (0.13)
     "finemath": {
         "category": "reasoning",
         "weight": 0.07,
+        "dataset_id": "HuggingFaceTB/finemath",
+        "config": "finemath-3plus",
         "factory": lambda: _stream_hf_text("HuggingFaceTB/finemath", "finemath-3plus", "train", _extract_text_field("text", 120)),
     },
     "gsm8k": {
         "category": "reasoning",
         "weight": 0.03,
+        "dataset_id": "openai/gsm8k",
+        "config": "main",
         "factory": lambda: _stream_hf_text("openai/gsm8k", "main", "train", _extract_gsm8k),
     },
     "pentest_qa": {
@@ -451,16 +467,22 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "wiki_id": {
         "category": "knowledge",
         "weight": 0.05,
+        "dataset_id": "wikimedia/wikipedia",
+        "config": "20231101.id",
         "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.id", "train", _extract_wiki),
     },
     "wiki_en": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "wikimedia/wikipedia",
+        "config": "20231101.en",
         "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.en", "train", _extract_wiki),
     },
     "tydiqa": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "google-research-datasets/tydiqa",
+        "config": "secondary_task",
         "factory": lambda: _stream_hf_text("google-research-datasets/tydiqa", "secondary_task", "train", _extract_tydiqa),
     },
     "bitcoin_news": {
@@ -496,6 +518,7 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "quantum_web": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "Lambent/quantum-computing-2048-fineweb-sample",
         "factory": lambda: _stream_hf_text("Lambent/quantum-computing-2048-fineweb-sample", None, "train", _extract_text_field("text", 120)),
     },
     "osint_qa": {
@@ -522,11 +545,13 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "codeparrot": {
         "category": "programming",
         "weight": 0.06,
+        "dataset_id": "codeparrot/codeparrot-clean",
         "factory": lambda: _stream_hf_text("codeparrot/codeparrot-clean", None, "train", _extract_codeparrot),
     },
     "code_instruct": {
         "category": "programming",
         "weight": 0.04,
+        "dataset_id": "iamtarun/python_code_instructions_18k_alpaca",
         "factory": lambda: _stream_hf_text("iamtarun/python_code_instructions_18k_alpaca", None, "train", _extract_code_instruct),
     },
     # --- Topic-expansion streams (owner decision 2026-12-11: bitcoin + tourism
@@ -535,19 +560,51 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "bitcoin_news_yahoo": {
         "category": "knowledge",
         "weight": 0.10,
+        "dataset_id": "edaschau/bitcoin_news",
         "factory": lambda: _stream_hf_text("edaschau/bitcoin_news", None, "train", _extract_bitcoin_yahoo_news),
     },
     "tourism_id": {
         "category": "tourism",
         "weight": 0.10,
+        "dataset_id": "LorthGyu/indonesian-tourism",
         "factory": lambda: _stream_hf_text("LorthGyu/indonesian-tourism", None, "train", _extract_tourism_destination),
     },
     "cyber_controls": {
         "category": "knowledge",
         "weight": 0.10,
+        "dataset_id": "nuhmanpk/cybersecurity-controls-instructions",
         "factory": lambda: _stream_hf_text("nuhmanpk/cybersecurity-controls-instructions", None, "train", _extract_messages_doc),
     },
 }
+
+
+def get_approved_training_datasets(
+    source_tokens: Optional[Dict[str, int]] = None,
+) -> List[Dict[str, Any]]:
+    from gajahmada_ai.gnnm.governance import filter_approved_stream_keys
+
+    approved_sources = filter_approved_stream_keys(list(DATASET_STREAMS))
+    datasets = []
+    for stream_key in approved_sources:
+        stream = DATASET_STREAMS[stream_key]
+        dataset_id = stream.get("dataset_id")
+        if not dataset_id:
+            continue
+        token_count = None
+        if source_tokens is not None:
+            token_count = int(source_tokens.get(stream_key, 0))
+            if token_count <= 0:
+                continue
+        datasets.append({
+            "stream": stream_key,
+            "dataset_id": dataset_id,
+            "config": stream.get("config"),
+            "split": "train",
+            "category": stream["category"],
+            "sampling_weight": float(stream["weight"]),
+            "tokens_processed": token_count,
+        })
+    return datasets
 
 
 class MultiCategoryStreamingMixer:
@@ -1010,6 +1067,7 @@ def export_checkpoint(
             "source_tokens": source_tokens,
             "source_documents": doc_counts,
         },
+        "training_datasets": get_approved_training_datasets(source_tokens),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 

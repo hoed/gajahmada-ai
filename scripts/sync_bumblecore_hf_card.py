@@ -38,6 +38,7 @@ from gajahmada_ai.gnnm.bumblecore.export import (
 )
 from gajahmada_ai.gnnm.config import GNNMConfig
 from gajahmada_ai.gnnm.data.huggingface.hub_client import validate_hf_repo_id
+from scripts.train_bumblecore_300m_local import get_approved_training_datasets
 
 
 def _resolve_hf_token() -> Optional[str]:
@@ -175,6 +176,7 @@ def sync_model_card(
         "source_checkpoint_sha256": (manifest or {}).get("source_checkpoint_sha256"),
         "exported_at": (manifest or {}).get("exported_at") or datetime.now(timezone.utc).isoformat(),
         "validation_metrics": {"val_loss": eff_val_loss} if eff_val_loss is not None else {},
+        "training_datasets": prov.get("training_datasets") or get_approved_training_datasets(),
     }
 
     readme_text = generate_hf_model_card(
@@ -219,6 +221,7 @@ def sync_model_card(
         "global_step": eff_global_step,
         "actual_tokens_processed": eff_tokens,
         "val_loss": eff_val_loss,
+        "training_datasets": training_metadata["training_datasets"],
     }
     files_sha = dict(manifest.get("files_sha256") or {})
     files_sha["README.md"] = readme_sha

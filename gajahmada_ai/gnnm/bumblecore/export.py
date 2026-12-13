@@ -219,6 +219,46 @@ def generate_hf_model_card(
         if include_chart_images
         else ""
     )
+    training_datasets = (training_metadata or {}).get("training_datasets") or []
+    dataset_section = ""
+    dataset_ids = list(dict.fromkeys(
+        str(dataset.get("dataset_id") or "").strip()
+        for dataset in training_datasets
+        if str(dataset.get("dataset_id") or "").strip()
+    ))
+    dataset_frontmatter = (
+        "datasets:\n" + "".join(f"- {dataset_id}\n" for dataset_id in dataset_ids)
+        if training_status == "TRAINED_WITH_PROVENANCE" and dataset_ids
+        else ""
+    )
+    if training_status == "TRAINED_WITH_PROVENANCE" and training_datasets:
+        dataset_rows = []
+        for dataset in training_datasets:
+            dataset_id = str(dataset.get("dataset_id") or "").strip()
+            if not dataset_id:
+                continue
+            config = str(dataset.get("config") or "default")
+            tokens = dataset.get("tokens_processed")
+            tokens_display = f"{int(tokens):,}" if tokens is not None else "Not recorded"
+            weight = float(dataset.get("sampling_weight") or 0.0)
+            category = str(dataset.get("category") or "other").replace("_", " ").title()
+            stream = str(dataset.get("stream") or dataset_id)
+            dataset_url = f"https://huggingface.co/datasets/{dataset_id}"
+            dataset_rows.append(
+                f"| {category} | [`{dataset_id}`]({dataset_url}) | `{config}` | "
+                f"`{weight:.2f}` | {tokens_display} | `{stream}` |"
+            )
+        if dataset_rows:
+            dataset_section = (
+                "\n### Training Datasets Used\n\n"
+                "Sources below are the governance-approved pretraining streams. Sampling weights are "
+                "relative mixer weights, not percentages. Per-source token counts are shown only when "
+                "the checkpoint provenance records them.\n\n"
+                "| Category | Dataset | Subset | Relative weight | Tokens processed | Stream |\n"
+                "| :--- | :--- | :--- | ---: | ---: | :--- |\n"
+                + "\n".join(dataset_rows)
+                + "\n"
+            )
 
     return f"""---
 language:
@@ -227,6 +267,7 @@ language:
 - ms
 - jv
 - su
+{dataset_frontmatter}\
 library_name: gajahmada-gnnm
 license: apache-2.0
 pipeline_tag: text-generation
@@ -373,6 +414,7 @@ flowchart LR
 | Programming (`python` / `js` / `ts` / `c++` / `sql`) | 10% |
 | **Total (3.2768B token budget, 55% source cap)** | **100%** |
 
+{dataset_section}
 ## Limitations
 
 - A 303.35M-parameter model is a lightweight research model, not a frontier-scale general-purpose model; the current training budget is not yet complete.
@@ -607,6 +649,7 @@ def export_inference_artifact(
             "val_loss": val_metrics.get("val_loss"),
             "dataset_manifest_sha256": (training_metadata or {}).get("dataset_manifest_sha256"),
             "tokenizer_sha256": (training_metadata or {}).get("tokenizer_sha256"),
+            "training_datasets": (training_metadata or {}).get("training_datasets"),
         },
         "source_checkpoint_sha256": source_sha,
         "config_tokenizer_consistent": True,

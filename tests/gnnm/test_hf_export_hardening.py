@@ -31,6 +31,7 @@ from gajahmada_ai.gnnm.bumblecore.export import (
 )
 from gajahmada_ai.gnnm.model import HAS_TORCH, torch
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+from scripts.train_bumblecore_300m_local import get_approved_training_datasets
 
 
 def test_model_card_validation_and_honest_untrained_labeling():
@@ -58,6 +59,36 @@ def test_model_card_validation_and_honest_untrained_labeling():
     res_forged = validate_hf_model_card(forged_card, expected_training_status="UNTRAINED_OR_RANDOM_INIT")
     assert res_forged["valid"] is False
     assert "MODEL_CARD_FALSE_PRETRAINED_CLAIM" in res_forged["issues"]
+
+
+def test_model_card_includes_governance_approved_training_datasets():
+    cfg = build_bumblecore_smoke_config(vocab_size=260)
+    datasets = get_approved_training_datasets()
+    stream_names = {item["stream"] for item in datasets}
+
+    assert len(datasets) == 17
+    assert {"fineweb2_id", "mc4_id", "gsm8k", "codeparrot", "tourism_id"} <= stream_names
+    assert {"cc100_id", "offsec_cve", "pentest_qa", "id_newspapers"}.isdisjoint(stream_names)
+
+    card = generate_hf_model_card(
+        cfg,
+        training_metadata={
+            "actual_steps": 1,
+            "actual_tokens_processed": 100,
+            "training_datasets": get_approved_training_datasets({"fineweb2_id": 100}),
+        },
+    )
+    assert "### Training Datasets Used" in card
+    assert "datasets:\n- HuggingFaceFW/fineweb-2\n" in card
+    assert "[`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2)" in card
+    assert "100" in card
+    assert "offsec_cve" not in card
+    result = validate_hf_model_card(
+        card,
+        expected_license="apache-2.0",
+        expected_training_status="TRAINED_WITH_PROVENANCE",
+    )
+    assert result["valid"] is True, result["issues"]
 
 
 def test_validate_export_bundle_catches_tampering_and_vocab_mismatch(tmp_path):
