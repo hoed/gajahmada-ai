@@ -12,16 +12,26 @@ GajahMada GNNM BumbleCore — Checkpoint Export, Parity Verification & Hugging F
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import gc
 import hashlib
 import importlib
 import json
 import os
 import re
+import shutil
 from typing import Any, Dict, List, Optional
 
 from gajahmada_ai.gnnm.config import GNNMConfig
 from gajahmada_ai.gnnm.model import GNNMTransformer, HAS_TORCH, torch
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+
+
+def _torch_load_cpu_mmap(path: str) -> Any:
+    assert torch is not None
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    except (TypeError, RuntimeError):
+        return torch.load(path, map_location="cpu", weights_only=True)
 
 
 def _sha256_file(path: str) -> str:
@@ -175,10 +185,27 @@ def generate_hf_model_card(
         val_str = f"`{float(val_loss):.5f}`" if val_loss is not None else "N/A"
         ckpt_sha = str(training_metadata.get("source_checkpoint_sha256") or "N/A")
         synced_at = str(training_metadata.get("exported_at") or "N/A")
+        rec_meta = training_metadata.get("latest_recovery_checkpoint") or {}
+        rec_step = int(rec_meta.get("global_step") or 0) if isinstance(rec_meta, dict) else 0
+        rec_row = ""
+        rec_note = ""
+        if rec_step > global_step:
+            rec_toks = int(rec_meta.get("actual_tokens_processed") or 0)
+            rec_pct = min(100.0, (rec_toks / TARGET_PRETRAINING_TOKENS) * 100.0)
+            rec_vl = rec_meta.get("val_loss")
+            rec_vl_str = f"`{float(rec_vl):.5f}`" if rec_vl is not None else "N/A"
+            rec_row = (
+                f"\n| Latest recovery checkpoint (`{repo_id}-recovery`) | "
+                f"Step `{rec_step:,}` · `{rec_toks:,}` tokens (`{rec_pct:.2f}%`) · val_loss {rec_vl_str} |"
+            )
+            rec_note = (
+                f" *(Latest verified training recovery snapshot: step `{rec_step:,}`, "
+                f"`{rec_toks:,}` tokens, val_loss {rec_vl_str}; promotes to public inference weights on next GPU export.)*"
+            )
         train_summary = (
             f"Status: `{training_status}` | Stage: `{stage_lbl}` | "
             f"Global step: `{global_step:,}` (last session steps: `{actual_steps:,}`) | "
-            f"Tokens processed: `{toks:,}` / `3,276,800,000` (`{pct:.2f}%`) | Validation loss: {val_str}."
+            f"Tokens processed: `{toks:,}` / `3,276,800,000` (`{pct:.2f}%`) | Validation loss: {val_str}.{rec_note}"
         )
         provenance_table = f"""| Metric | Published value |
 | :--- | :--- |
@@ -190,7 +217,7 @@ def generate_hf_model_card(
 | Approximate target-budget progress | `{pct:.2f}%` |
 | Validation loss | {val_str} |
 | Checkpoint SHA-256 | `{ckpt_sha}` |
-| Last provenance sync | `{synced_at}` |
+| Last provenance sync | `{synced_at}` |{rec_row}
 | Production benchmark | Not attached / not established |"""
     elif training_status == "SMOKE_TEST_ONLY" and training_metadata:
         toks = int(training_metadata.get("actual_tokens_processed") or 0)
@@ -310,6 +337,8 @@ tags:
 [Hugging Face Model](https://huggingface.co/{repo_id}) · [Source Repository](https://github.com/hoed/gajahmada-ai) · [GajahMada Control Plane](https://gajahmada.vercel.app)
 
 > **Release note — 2.9.1:** This release aligns the model card and ecosystem integration documentation with the GajahMada AI architecture (including GUNE, GDPACS, Unified Survival Core, and 3D Brain Network observability). Training checkpoint metrics below are **automatically synchronized** from the published `artifact_manifest.json` training provenance whenever a checkpoint is exported or synced.
+>
+> **Token-free promotion:** Token usage through the hosted GajahMada AI API is free until **January 11, 2027 (inclusive, UTC)**. Subscription, model-access, request-rate, and quota rules continue to apply per plan and API key.
 
 ---
 
@@ -584,7 +613,7 @@ def export_inference_artifact(
             f"REFUSING_EXPORT_UNTRAINED_OR_SMOKE_CHECKPOINT: status={training_status}"
         )
 
-    state_dict = torch.load(src_pt_path, map_location="cpu", weights_only=True)
+    state_dict = _torch_load_cpu_mmap(src_pt_path)
     if not isinstance(state_dict, dict) or not state_dict:
         raise ValueError("INVALID_SOURCE_STATE_DICT: expected non-empty tensor dict.")
 
@@ -611,20 +640,33 @@ def export_inference_artifact(
     with open(os.path.join(export_dir, "generation_config.json"), "w", encoding="utf-8") as f:
         json.dump(gen_cfg, f, indent=2)
 
-    # Always write native model.pt; also write model.safetensors when safetensors is installed
+    # Stream-copy validated source model.pt instead of re-pickling 1.35 GB in RAM
     pt_path = os.path.join(export_dir, "model.pt")
-    torch.save(state_dict, pt_path)
+    if os.path.abspath(src_pt_path) != os.path.abspath(pt_path):
+        shutil.copyfile(src_pt_path, pt_path)
     exported_files = ["config.json", "tokenizer.json", "generation_config.json", "model.pt"]
 
     safetensors_used = False
     if _has_safetensors():
         st_mod = importlib.import_module("safetensors.torch")
-        # Clone tied tensors so safetensors does not reject shared storage
-        clean_sd = {k: v.clone().contiguous() for k, v in state_dict.items()}
+        # Clone ONLY tensors that share storage (tied embeddings) so safetensors accepts them
+        seen_ptrs: set = set()
+        clean_sd = {}
+        for k, v in state_dict.items():
+            ptr = v.untyped_storage().data_ptr()
+            if ptr in seen_ptrs or not v.is_contiguous():
+                clean_sd[k] = v.clone().contiguous()
+            else:
+                clean_sd[k] = v
+            seen_ptrs.add(ptr)
         st_path = os.path.join(export_dir, "model.safetensors")
         st_mod.save_file(clean_sd, st_path)
+        del clean_sd
         exported_files.append("model.safetensors")
         safetensors_used = True
+
+    del state_dict
+    gc.collect()
 
     card_path = os.path.join(export_dir, "README.md")
     source_sha = _sha256_file(src_pt_path)
@@ -807,7 +849,7 @@ def verify_export_tensor_parity_lowmem(source_dir: str, export_dir: str) -> Dict
     if not os.path.isfile(source_pt):
         raise FileNotFoundError(f"Source checkpoint weights not found: {source_pt}")
 
-    sd_source = torch.load(source_pt, map_location="cpu", weights_only=True)
+    sd_source = _torch_load_cpu_mmap(source_pt)
     if not isinstance(sd_source, dict) or not sd_source:
         raise ValueError("INVALID_SOURCE_STATE_DICT: expected non-empty tensor dict.")
 
@@ -866,13 +908,16 @@ def verify_export_tensor_parity_lowmem(source_dir: str, export_dir: str) -> Dict
         safetensors_parity = bool(keys_match and shapes_match and dtypes_match and values_match)
     # model.pt is also published to the Hub, so it must be verified even when safetensors exists.
     if os.path.isfile(export_pt):
-        sd_export = torch.load(export_pt, map_location="cpu", weights_only=True)
+        sd_export = _torch_load_cpu_mmap(export_pt)
         if not isinstance(sd_export, dict) or not sd_export:
             raise ValueError("INVALID_EXPORT_STATE_DICT: expected non-empty tensor dict.")
         keys_match = keys_match and (set(sd_source.keys()) == set(sd_export.keys()))
         for name, tensor in sd_export.items():
             _compare_tensor(name, tensor)
         del sd_export
+    tensor_count = len(sd_source)
+    del sd_source
+    gc.collect()
 
     parity_verified = bool(
         keys_match
@@ -886,7 +931,7 @@ def verify_export_tensor_parity_lowmem(source_dir: str, export_dir: str) -> Dict
     return {
         "parity_verified": parity_verified,
         "mode": "lowmem_tensor_equality",
-        "tensor_count": len(sd_source),
+        "tensor_count": tensor_count,
         "checked_tensors": checked_tensors,
         "keys_match": keys_match,
         "shapes_match": shapes_match,

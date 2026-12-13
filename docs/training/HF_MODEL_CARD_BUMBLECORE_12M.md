@@ -24,7 +24,9 @@ datasets:
 
 **GNNM-BumbleCore-12M-GK-v1.1** is a compact, from-scratch **11.24M-parameter** bilingual (Indonesian & English) Decoder-Only Transformer built natively for **GajahMada AI** (`GNNMTransformer`: Pre-Norm RMSNorm + RoPE + Multi-Head Causal Self-Attention + SwiGLU) with a native Byte-Level BPE tokenizer (`GNNMBPETokenizer`).
 
-> **Status:** Active **experimental checkpoint (`Release GK 1.1`, `19,362,806` tokens trained on Tesla T4 GPU)**. Passes the automated no-regression gate on the independent 1,000-question `GK Benchmark v1.1` (`perplexity 1792.524 → 28.66`), but is **not** a standalone factual oracle. In production, it is designed to run behind GajahMada AI's **Universal Unified Answer Arbitration Engine (U-UAAE)** + **Hybrid RAG / Automatic Web Intelligence (AWI)**.
+> **Status:** Active **experimental checkpoint (`BumbleCore-12M-GK-v1.1`, `release_metadata.json`: `10,000` CPT+SFT steps / `4,793,037` fine-tuning tokens; family validated on the 1,000-question `GK Benchmark v1.1`)** — **not** a standalone factual oracle. In production, it runs behind GajahMada AI's **Universal Unified Answer Arbitration Engine (U-UAAE)** + **Hybrid RAG / Automatic Web Intelligence (AWI)**.
+>
+> **Token-free promotion:** Token usage through the hosted GajahMada AI API (`gnnm-bumblecore-12m`) is free until **January 11, 2027 (inclusive, UTC)**. Subscription, model-access, request-rate, and quota rules continue to apply per plan and API key.
 
 ---
 
@@ -32,7 +34,7 @@ datasets:
 
 | Property | Value |
 | :--- | :--- |
-| **Model ID** | `GNNM-01-12M` (`BumbleCore-12M-GK-v1.1`) |
+| **Model ID** | `GNNM-01-12M` (`BumbleCore-12M-GK-v1.1` / Hosted API: `gnnm-bumblecore-12m`) |
 | **Architecture** | Custom PyTorch `GNNMTransformer` (Pre-Norm RMSNorm, RoPE, MHA, SwiGLU, Tied Embeddings) |
 | **Exact Parameters** | `11,243,520` |
 | **Hidden Size (`d_model`)** | `384` |
@@ -42,7 +44,7 @@ datasets:
 | **Context Window (`max_seq_len`)** | `512` |
 | **Tokenizer** | Native Byte-Level BPE (`GNNMBPETokenizer`, `vocab_size = 1,619`) |
 | **Weights Format** | PyTorch (`model.pt`, FP32, ~45 MB) |
-| **Model SHA-256** | `013e19a1badfe2599d3820e75442d50fd149e1ea6503640b212faea6f7f89e3d` |
+| **Model SHA-256** | `624934579943aba1b366789f784542cb712594419218571d1509e1fb3e6ba939` |
 | **Tokenizer SHA-256** | `bbe62059ee06e1e6f348425c5d5fad788a321ba621c82c1fdd3e40aaae3a0014` |
 | **Model License** | **Apache License 2.0** (`LICENSE`) |
 | **Source Repository** | [github.com/hoed/gajahmada-ai](https://github.com/hoed/gajahmada-ai) |
@@ -62,11 +64,17 @@ datasets:
   - `wikimedia/wikipedia` (`20231101.id` & `20231101.en`): `25,000` records — **CC-BY-SA-4.0**
   - `gajahmada_curated_gk_v1`: `294` records — **Apache-2.0**
 
-### Compute & Optimization
+### Active Checkpoint Provenance (`release_metadata.json` in this repository)
+- **Dataset Manifest:** `1.1` (SHA-256 `c028c7161ca8ef16351c61b439e8284976c9bdd6cfc3f87cd489347831995c91`)
+- **Stage 1 — Continued Pretraining (CPT):** `4,000` steps, `lr = 5e-4`, `batch_size = 2`, `grad_accum = 4`, `seq_len = 256`, `weight_decay = 0.02`, `grad_clip = 1.0` → train loss `6.67678 → 2.36425`, `val_loss = 4.26599`
+- **Stage 2 — Supervised Fine-Tuning (SFT):** `6,000` steps, `lr = 2e-4` → train loss `3.82039 → 2.78898`, **`best_val_loss = 3.78485`** (`best_val_perplexity = 44.029`, baseline `val_loss = 6.57156`)
+- **Published Checkpoint Totals:** `global_step = 10,000` · `tokens_seen = 4,793,037` · `model_sha256 = 624934579943aba1b366789f784542cb712594419218571d1509e1fb3e6ba939`
+
+### Earlier Tesla T4 Run Reference (`19,362,806` tokens, SHA-256 `013e19a1badfe259...`)
 - **Hardware:** NVIDIA `Tesla T4` (`14.56 GB VRAM`, Google Colab)
-- **Stage 1 — Continued Pretraining (CPT):** `4,000` steps, `lr = 5e-4` (cosine schedule), `batch_size = 12`, `seq_len = 512`, `weight_decay = 0.02`, `grad_clip = 1.0` → train loss `7.44451 → 2.00987`, `val_loss = 2.40291`
-- **Stage 2 — Supervised Fine-Tuning (SFT):** `800` steps, `lr = 2e-4` (cosine schedule) → train loss `2.46931 → 1.99858`, **`val_loss = 2.04544`** (`best_val_perplexity = 7.733`)
-- **Total Tokens Processed:** **`19,362,806` tokens** (`21,769.5 tokens/sec`, duration `889.45s`)
+- **Stage 1 (CPT, `4,000` steps, `batch_size = 12`, `seq_len = 512`):** train loss `7.44451 → 2.00987`, `val_loss = 2.40291`
+- **Stage 2 (SFT, `800` steps):** train loss `2.46931 → 1.99858`, `val_loss = 2.04544` (`best_val_perplexity = 7.733`)
+- **Total Tokens Processed:** `19,362,806` tokens (`21,769.5 tokens/sec`, duration `889.45s`)
 
 ---
 

@@ -75,8 +75,9 @@ def _sha256_bytes(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _fetch_remote_json(repo_id: str, filename: str, token: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    url = f"https://huggingface.co/{repo_id}/resolve/main/{filename}"
+def _fetch_remote_json(repo_id: str, filename: str, token: Optional[str] = None, repo_type: str = "model") -> Optional[Dict[str, Any]]:
+    prefix = "datasets/" if repo_type == "dataset" else ""
+    url = f"https://huggingface.co/{prefix}{repo_id}/resolve/main/{filename}"
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     with httpx.Client(timeout=20.0, follow_redirects=True) as client:
         resp = client.get(url, headers=headers)
@@ -150,6 +151,7 @@ def sync_model_card(
 
     # 2. If confirming remote upload (or online), fetch live remote artifact_manifest.json & config.json
     remote_fetched = False
+    recovery_meta: Optional[Dict[str, Any]] = None
     if manifest is None and confirm_upload:
         remote_cfg = _fetch_remote_json(repo_id, "config.json", token=token)
         if isinstance(remote_cfg, dict):
@@ -157,6 +159,9 @@ def sync_model_card(
             cfg = GNNMConfig(**{k: v for k, v in remote_cfg.items() if k in valid_fields})
         manifest = _fetch_remote_json(repo_id, "artifact_manifest.json", token=token)
         remote_fetched = manifest is not None
+    if confirm_upload and token:
+        recovery_repo = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip() or f"{repo_id}-recovery"
+        recovery_meta = _fetch_remote_json(recovery_repo, "run_metadata.json", token=token, repo_type="dataset")
 
     # Extract provenance from remote/local manifest if available, falling back to verified defaults
     prov = (manifest or {}).get("training_provenance") or {}
@@ -179,7 +184,8 @@ def sync_model_card(
             or prov.get("training_manifest_sha256")
         ),
         "validation_metrics": {"val_loss": eff_val_loss} if eff_val_loss is not None else {},
-        "training_datasets": prov.get("training_datasets") or [],
+        "training_datasets": prov.get("training_datasets") or ((recovery_meta or {}).get("training_datasets") if isinstance(recovery_meta, dict) else []) or [],
+        "latest_recovery_checkpoint": recovery_meta if isinstance(recovery_meta, dict) else None,
     }
 
     readme_text = generate_hf_model_card(
