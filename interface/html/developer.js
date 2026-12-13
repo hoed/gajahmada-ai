@@ -697,20 +697,58 @@ console.log(await res.json());`)}</pre>
       const paymentStatusQuery = activePaymentStatusFilter
         ? `&status=${encodeURIComponent(activePaymentStatusFilter)}`
         : '';
-      const [govRes, hfRes, depRes, gAnaRes, usersRes, keysRes, plansRes, syncRes, auditRes, paymentConfigRes, paymentOrdersRes] = await Promise.all([
-        apiFetch('/api/v2/admin/developer/global-overview'),
-        apiFetch('/api/v2/admin/developer/hf/models'),
-        apiFetch('/api/v2/admin/developer/deployments'),
-        apiFetch('/api/v2/admin/developer/analytics/global'),
-        apiFetch('/api/v2/admin/developer/users'),
-        apiFetch('/api/v2/admin/developer/keys'),
-        apiFetch('/api/v2/admin/developer/plans'),
-        apiFetch('/api/v2/admin/developer/hf/sync-logs?limit=40'),
-        apiFetch('/api/v2/admin/developer/audit-logs?limit=40'),
-        apiFetch('/api/v2/admin/developer/payments/config'),
-        apiFetch(`/api/v2/admin/developer/payments/orders?limit=100${paymentStatusQuery}`),
-      ]);
+      const endpointsByTab = {
+        overview: {
+          govRes: '/api/v2/admin/developer/global-overview',
+          depRes: '/api/v2/admin/developer/deployments',
+        },
+        'global-intel': {
+          hfRes: '/api/v2/admin/developer/hf/models',
+          gAnaRes: '/api/v2/admin/developer/analytics/global',
+        },
+        'hf-registry': {
+          hfRes: '/api/v2/admin/developer/hf/models',
+        },
+        deployments: {
+          depRes: '/api/v2/admin/developer/deployments',
+        },
+        'api-analytics': {
+          gAnaRes: '/api/v2/admin/developer/analytics/global',
+        },
+        customers: {
+          gAnaRes: '/api/v2/admin/developer/analytics/global',
+          usersRes: '/api/v2/admin/developer/users',
+          keysRes: '/api/v2/admin/developer/keys',
+        },
+        revenue: {
+          gAnaRes: '/api/v2/admin/developer/analytics/global',
+          plansRes: '/api/v2/admin/developer/plans',
+        },
+        logs: {
+          syncRes: '/api/v2/admin/developer/hf/sync-logs?limit=40',
+          auditRes: '/api/v2/admin/developer/audit-logs?limit=40',
+        },
+        payments: {
+          paymentConfigRes: '/api/v2/admin/developer/payments/config',
+          paymentOrdersRes: `/api/v2/admin/developer/payments/orders?limit=100${paymentStatusQuery}`,
+        },
+      };
+      const endpointMap = endpointsByTab[activeAdminSubTab] || endpointsByTab.overview;
+      const entries = Object.entries(endpointMap);
+      const responses = await Promise.all(entries.map(([, endpoint]) => apiFetch(endpoint)));
+      const data = Object.fromEntries(entries.map(([key], index) => [key, responses[index]]));
 
+      const govRes = data.govRes || {};
+      const hfRes = data.hfRes || {};
+      const depRes = data.depRes || {};
+      const gAnaRes = data.gAnaRes || {};
+      const usersRes = data.usersRes || {};
+      const keysRes = data.keysRes || {};
+      const plansRes = data.plansRes || {};
+      const syncRes = data.syncRes || {};
+      const auditRes = data.auditRes || {};
+      const paymentConfigRes = data.paymentConfigRes || {};
+      const paymentOrdersRes = data.paymentOrdersRes || {};
       const ov = govRes.overview || {};
       const hfOv = ov.huggingface || {};
       const apiOv = ov.hosted_api || {};
