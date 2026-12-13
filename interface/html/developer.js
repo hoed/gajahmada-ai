@@ -7,6 +7,7 @@
   const initPath = window.location.pathname || '/developer';
   let activeTab = initPath.startsWith('/admin') ? 'admin' : 'overview';
   let activeAdminSubTab = 'overview';
+  let activePaymentStatusFilter = '';
   let authMode = initPath === '/register' ? 'register' : 'login';
   let currentUser = null;
   let lastCreatedSecret = null;
@@ -175,6 +176,7 @@
     panel.style.display = 'block';
 
     if (activeTab === 'overview') await renderOverview(panel);
+    else if (activeTab === 'usage') await renderUsage(panel);
     else if (activeTab === 'keys') await renderKeys(panel);
     else if (activeTab === 'models') await renderModels(panel);
     else if (activeTab === 'playground') await renderPlayground(panel);
@@ -228,6 +230,62 @@
           </div>`}
         </div>
       `;
+    } catch (err) {
+      panel.innerHTML = `<div class="dev-card"><div style="color:#fca5a5">${esc(err.message)}</div></div>`;
+    }
+  }
+
+  async function renderUsage(panel) {
+    panel.innerHTML = '<div class="dev-sub">Memuat detail penggunaan API...</div>';
+    try {
+      const [usage, billing] = await Promise.all([
+        apiFetch('/api/v2/developer/usage?limit=100'),
+        apiFetch('/api/v2/developer/billing'),
+      ]);
+      const quota = usage.monthly_quota || {};
+      const history = usage.history || [];
+      const byModel = usage.by_model || [];
+      panel.innerHTML = `
+        <div class="dev-grid">
+          <div class="dev-card"><h3>Total Request</h3><div class="dev-kpi">${Number(usage.total_requests || 0).toLocaleString('id-ID')}</div><div class="dev-sub">Berhasil: ${Number(usage.succeeded_requests || 0).toLocaleString('id-ID')} · Gagal: ${Number(usage.failed_requests || 0).toLocaleString('id-ID')}</div></div>
+          <div class="dev-card"><h3>Total Token</h3><div class="dev-kpi">${Number(usage.total_tokens || 0).toLocaleString('id-ID')}</div><div class="dev-sub">Input: ${Number(usage.input_tokens || 0).toLocaleString('id-ID')} · Output: ${Number(usage.output_tokens || 0).toLocaleString('id-ID')}</div></div>
+          <div class="dev-card"><h3>Biaya Usage</h3><div class="dev-kpi">${esc(fmtMoney(usage.estimated_spending_minor, usage.currency))}</div><div class="dev-sub">Saldo wallet: ${esc(fmtMoney(billing.balance_minor, billing.currency))}</div></div>
+          <div class="dev-card"><h3>Kuota Paket ${esc(quota.plan_code || 'FREE')}</h3><div class="dev-kpi">${Number(quota.tokens_remaining || 0).toLocaleString('id-ID')} token tersisa</div><div class="dev-sub">${Number(quota.requests_remaining || 0).toLocaleString('id-ID')} request tersisa dari ${Number(quota.request_quota || 0).toLocaleString('id-ID')}</div></div>
+        </div>
+        <div class="dev-card" style="margin-bottom:14px">
+          <h3>Penggunaan per Model</h3>
+          <div style="overflow-x:auto">
+            <table class="dev-table">
+              <thead><tr><th>Model</th><th>Request</th><th>Token</th><th>Biaya</th></tr></thead>
+              <tbody>${byModel.map((m) => `<tr><td><code>${esc(m.model_id)}</code></td><td>${Number(m.requests || 0).toLocaleString('id-ID')}</td><td>${Number(m.tokens || 0).toLocaleString('id-ID')}</td><td>${esc(fmtMoney(m.cost_minor, usage.currency))}</td></tr>`).join('') || '<tr><td colspan="4">Belum ada penggunaan.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+        <div class="dev-card">
+          <div class="dev-row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0">Riwayat Request (100 terakhir)</h3>
+            <button class="dev-btn" id="btn-usage-billing" type="button">Lihat Billing / Top-up</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="dev-table">
+              <thead><tr><th>Waktu</th><th>Request ID</th><th>API Key ID</th><th>Model</th><th>Status</th><th>Input</th><th>Output</th><th>Billing</th><th>Biaya</th></tr></thead>
+              <tbody>${history.map((h) => `
+                <tr>
+                  <td>${esc(String(h.created_at || '').slice(0, 19).replace('T', ' '))}</td>
+                  <td><code>${esc(h.request_id || '-')}</code></td>
+                  <td><code>${esc(h.key_id || 'playground')}</code></td>
+                  <td><code>${esc(h.model_id || '-')}</code></td>
+                  <td><span class="dev-badge ${h.status === 'SUCCEEDED' ? 'b-ok' : 'b-err'}">${esc(h.status)}</span></td>
+                  <td>${Number(h.input_tokens || 0).toLocaleString('id-ID')}</td>
+                  <td>${Number(h.output_tokens || 0).toLocaleString('id-ID')}</td>
+                  <td>${esc(h.billing_status || '-')}</td>
+                  <td>${esc(fmtMoney(h.cost_minor, h.currency || usage.currency))}</td>
+                </tr>`).join('') || '<tr><td colspan="9">Belum ada request yang tercatat.</td></tr>'}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      panel.querySelector('#btn-usage-billing').onclick = () => setTab('billing');
     } catch (err) {
       panel.innerHTML = `<div class="dev-card"><div style="color:#fca5a5">${esc(err.message)}</div></div>`;
     }
@@ -636,7 +694,10 @@ console.log(await res.json());`)}</pre>
   async function renderAdmin(panel) {
     panel.innerHTML = '<div class="dev-sub">Memuat Admin Global Model Intelligence &amp; Console...</div>';
     try {
-      const [govRes, hfRes, depRes, gAnaRes, usersRes, keysRes, plansRes, syncRes, auditRes] = await Promise.all([
+      const paymentStatusQuery = activePaymentStatusFilter
+        ? `&status=${encodeURIComponent(activePaymentStatusFilter)}`
+        : '';
+      const [govRes, hfRes, depRes, gAnaRes, usersRes, keysRes, plansRes, syncRes, auditRes, paymentConfigRes, paymentOrdersRes] = await Promise.all([
         apiFetch('/api/v2/admin/developer/global-overview'),
         apiFetch('/api/v2/admin/developer/hf/models'),
         apiFetch('/api/v2/admin/developer/deployments'),
@@ -646,6 +707,8 @@ console.log(await res.json());`)}</pre>
         apiFetch('/api/v2/admin/developer/plans'),
         apiFetch('/api/v2/admin/developer/hf/sync-logs?limit=40'),
         apiFetch('/api/v2/admin/developer/audit-logs?limit=40'),
+        apiFetch('/api/v2/admin/developer/payments/config'),
+        apiFetch(`/api/v2/admin/developer/payments/orders?limit=100${paymentStatusQuery}`),
       ]);
 
       const ov = govRes.overview || {};
@@ -660,6 +723,8 @@ console.log(await res.json());`)}</pre>
       const plans = plansRes.plans || [];
       const syncLogs = syncRes.sync_logs || [];
       const audits = auditRes.audit_logs || [];
+      const paymentConfig = paymentConfigRes || {};
+      const paymentOrders = paymentOrdersRes.orders || [];
 
       const adminTabs = [
         ['overview', '1. Overview'],
@@ -670,6 +735,7 @@ console.log(await res.json());`)}</pre>
         ['customers', '6. Customer & Developer'],
         ['revenue', '7. Revenue & Billing'],
         ['logs', '8. Sync & System Logs'],
+        ['payments', '9. Midtrans & Pembelian'],
       ];
 
       const maxDl = Math.max(1, ...hfModels.map((m) => Number(m.downloads || 0)));
@@ -954,6 +1020,57 @@ console.log(await res.json());`)}</pre>
             </div>
           </div>
         `;
+      } else if (activeAdminSubTab === 'payments') {
+        const gatewayConfigured = Boolean(paymentConfig.enabled);
+        bodyHtml = `
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
+              <h3 style="margin:0">Integrasi Midtrans</h3>
+              <span class="dev-badge ${gatewayConfigured ? 'b-ok' : 'b-warn'}">${gatewayConfigured ? 'SIAP' : 'BELUM DIKONFIGURASI'}</span>
+            </div>
+            <div class="dev-grid">
+              <div class="dev-card"><h3>Mode</h3><div class="dev-kpi">${esc((paymentConfig.mode || 'sandbox').toUpperCase())}</div></div>
+              <div class="dev-card"><h3>Server Key</h3><div class="dev-kpi">${paymentConfig.server_key_configured ? 'Terkonfigurasi' : 'Belum ada'}</div><div class="dev-sub">Nilai rahasia tidak ditampilkan.</div></div>
+              <div class="dev-card"><h3>Client Key</h3><div class="dev-kpi">${paymentConfig.client_key_configured ? 'Terkonfigurasi' : 'Belum ada'}</div></div>
+              <div class="dev-card"><h3>Batas Top-up</h3><div class="dev-kpi" style="font-size:16px">${esc(fmtMoney(paymentConfig.min_amount_minor, 'IDR'))} – ${esc(fmtMoney(paymentConfig.max_amount_minor, 'IDR'))}</div></div>
+            </div>
+            <div class="dev-sub">Atur <code>GAJAHMADA_MIDTRANS_SERVER_KEY</code>, <code>GAJAHMADA_MIDTRANS_CLIENT_KEY</code>, dan mode di Vercel → Project Settings → Environment Variables, lalu deploy ulang. Jangan memasukkan Server Key ke browser atau database.</div>
+            <div class="dev-sub" style="margin-top:8px">Payment Notification URL Midtrans MAP:</div>
+            <pre class="dev-code">${esc(paymentConfig.notification_url || '-')}</pre>
+            <div class="dev-sub">Nominal top-up: ${esc(paymentConfig.min_amount_variable || 'GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR')} – ${esc(paymentConfig.max_amount_variable || 'GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR')}.</div>
+          </div>
+          <div class="dev-card">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
+              <div>
+                <h3 style="margin:0">Order &amp; Pembeli Midtrans</h3>
+                <div class="dev-sub">Menampilkan ${paymentOrders.length} dari ${Number(paymentOrdersRes.total || 0).toLocaleString('id-ID')} order sesuai filter.</div>
+              </div>
+              <div class="dev-row">
+                <select class="dev-select" id="adm-payment-status" style="max-width:190px">
+                  <option value="" ${!activePaymentStatusFilter ? 'selected' : ''}>Semua status</option>
+                  ${['CREATING', 'PENDING', 'PAID', 'FAILED', 'EXPIRED', 'REVERSED', 'REFUNDED', 'REVIEW_REQUIRED'].map((status) => `<option value="${status}" ${activePaymentStatusFilter === status ? 'selected' : ''}>${status}</option>`).join('')}
+                </select>
+                <button class="dev-btn" id="btn-adm-payments-refresh" type="button">Refresh</button>
+              </div>
+            </div>
+            <div style="overflow-x:auto">
+              <table class="dev-table">
+                <thead><tr><th>Waktu</th><th>Pembeli</th><th>Order ID</th><th>Nominal</th><th>Status Order</th><th>Status Midtrans</th><th>Metode</th><th>Transaction ID</th></tr></thead>
+                <tbody>${paymentOrders.map((o) => `
+                  <tr>
+                    <td>${esc(String(o.created_at || '').slice(0, 19).replace('T', ' '))}</td>
+                    <td>${esc(o.display_name || '-')}<div class="dev-sub">${esc(o.email || '-')} · ${esc(o.user_id)}</div></td>
+                    <td><code>${esc(o.order_id)}</code></td>
+                    <td>${esc(fmtMoney(o.amount_minor, o.currency))}</td>
+                    <td><span class="dev-badge ${o.status === 'PAID' ? 'b-ok' : (['FAILED', 'EXPIRED', 'REVERSED', 'REFUNDED'].includes(o.status) ? 'b-err' : 'b-warn')}">${esc(o.status)}</span></td>
+                    <td>${esc(o.transaction_status || '-')}</td>
+                    <td>${esc(o.payment_type || '-')}</td>
+                    <td><code>${esc(o.provider_transaction_id || '-')}</code></td>
+                  </tr>`).join('') || '<tr><td colspan="8">Belum ada order Midtrans.</td></tr>'}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
       } else if (activeAdminSubTab === 'logs') {
         bodyHtml = `
           <div class="dev-card" style="margin-bottom:14px">
@@ -996,6 +1113,16 @@ console.log(await res.json());`)}</pre>
           renderAdmin(panel);
         };
       });
+
+      const paymentStatusSelect = panel.querySelector('#adm-payment-status');
+      if (paymentStatusSelect) {
+        paymentStatusSelect.onchange = () => {
+          activePaymentStatusFilter = paymentStatusSelect.value;
+          renderAdmin(panel);
+        };
+      }
+      const paymentsRefreshBtn = panel.querySelector('#btn-adm-payments-refresh');
+      if (paymentsRefreshBtn) paymentsRefreshBtn.onclick = () => renderAdmin(panel);
 
       const syncBtn = document.getElementById('btn-adm-hf-sync');
       if (syncBtn) {

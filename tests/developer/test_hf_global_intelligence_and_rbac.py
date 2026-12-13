@@ -278,7 +278,7 @@ def test_independent_model_execution_12m_20m_300m_isolation(tmp_path, monkeypatc
     assert by_m["gnnm-bumblecore-20m"]["succeeded_requests"] == 1
 
 
-def test_admin_ui_contains_all_8_global_intelligence_sections():
+def test_admin_ui_contains_all_global_intelligence_and_payment_sections():
     js_txt = Path("interface/html/developer.js").read_text(encoding="utf-8")
     for label in (
         "ADMIN ONLY",
@@ -290,5 +290,6 @@ def test_admin_ui_contains_all_8_global_intelligence_sections():
         "6. Customer & Developer",
         "7. Revenue & Billing",
         "8. Sync & System Logs",
+        "9. Midtrans & Pembelian",
     ):
         assert label in js_txt

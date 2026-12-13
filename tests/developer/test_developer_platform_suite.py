@@ -487,6 +487,25 @@ def test_midtrans_topup_checkout_and_verified_notification(dev_env, monkeypatch)
     ).json()["status"] == "PAID"
     assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == 25000
 
+    admin_headers = {"X-API-Key": dev_env["admin_key"]}
+    assert c.get("/api/v2/admin/developer/payments/config", headers=alice_headers).status_code == 403
+    admin_config = c.get("/api/v2/admin/developer/payments/config", headers=admin_headers)
+    assert admin_config.status_code == 200
+    assert admin_config.json()["enabled"] is True
+    assert admin_config.json()["server_key_configured"] is True
+    assert "SB-test-server-key" not in admin_config.text
+    paid_orders = c.get(
+        "/api/v2/admin/developer/payments/orders?status=PAID",
+        headers=admin_headers,
+    )
+    assert paid_orders.status_code == 200
+    assert paid_orders.json()["total"] == 1
+    assert paid_orders.json()["orders"][0]["email"] == "midtrans@gajahmada.id"
+    assert c.get(
+        "/api/v2/admin/developer/payments/orders?status=UNKNOWN",
+        headers=admin_headers,
+    ).status_code == 400
+
     replay = c.post("/api/v2/developer/payments/webhook/midtrans", json=notification)
     assert replay.status_code == 200
     assert replay.json()["status"] == "ALREADY_PROCESSED"
@@ -518,6 +537,10 @@ def test_midtrans_topup_checkout_and_verified_notification(dev_env, monkeypatch)
     )
     assert usage.status_code == 200, usage.text
     assert usage.json()["gajahmada"]["billing_status"] == "BILLED_PAYG"
+    usage_history = c.get("/api/v2/developer/usage?limit=100", headers=alice_headers)
+    assert usage_history.status_code == 200
+    assert usage_history.json()["succeeded_requests"] == 1
+    assert usage_history.json()["history"][0]["key_id"]
     remaining = 25000 - usage.json()["gajahmada"]["cost_minor"]
     assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == remaining
 

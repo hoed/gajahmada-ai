@@ -108,6 +108,7 @@ Menjalankan inference chat terhadap BumbleCore 300M. Dukung header opsional `Ide
 - `GET /v1/models` — Katalog model & status ketersediaan aktual.
 - `GET /v1/usage` — Total request, token, estimasi biaya, kuota bulanan, dan riwayat request.
 - `GET /v1/account` — Ringkasan akun, paket aktif, dan metadata API Key (termasuk `allowed_models`).
+- Tab **Usage** di Developer Portal menampilkan ringkasan akun, konsumsi per model, serta 100 request terakhir untuk user yang sedang login.
 
 ---
 
@@ -186,5 +187,6 @@ Endpoint checkout dan status pesanan memerlukan sesi Developer:
 - `GET /api/v2/developer/payments/orders/{order_id}`
 - `GET /api/v2/developer/payments/config` mengembalikan konfigurasi publik Snap (Client Key saja)
 - `POST /api/v2/developer/payments/webhook/midtrans` menerima notifikasi Midtrans tanpa sesi pengguna
+- Admin-only `GET /api/v2/admin/developer/payments/config` menampilkan status konfigurasi tanpa membocorkan key, sedangkan `GET /api/v2/admin/developer/payments/orders` menampilkan daftar order, pembeli, nominal, dan status.
 
 Uji alur Sandbox dan pastikan webhook dapat dijangkau dari internet sebelum mengaktifkan pembayaran production. Rujukan: [Midtrans Snap integration](https://docs.midtrans.com/docs/snap-snap-integration-guide.md), [HTTP notifications](https://docs.midtrans.com/docs/https-notification-webhooks), dan [transaction status cycle](https://docs.midtrans.com/docs/transaction-status-cycle.md).

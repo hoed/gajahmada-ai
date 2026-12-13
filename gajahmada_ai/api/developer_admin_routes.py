@@ -9,6 +9,7 @@ Security guarantees:
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -265,6 +266,87 @@ def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> A
                 (max(1, min(500, int(limit))),),
             ).fetchall()
         return {"transactions": [dict(r) for r in rows]}
+
+    @router.get("/payments/config")
+    def admin_payment_config(request: Request):
+        svc, _ = _require_admin(request)
+        try:
+            config = svc.payments.midtrans_config()
+        except BillingError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc)}},
+            ) from exc
+        server_key_configured = bool(os.environ.get("GAJAHMADA_MIDTRANS_SERVER_KEY", "").strip())
+        return {
+            "provider": "midtrans",
+            "enabled": bool(config["enabled"]),
+            "server_key_configured": server_key_configured,
+            "client_key_configured": bool(config["client_key"]),
+            "mode": "production" if config["is_production"] else "sandbox",
+            "min_amount_minor": config["min_amount_minor"],
+            "max_amount_minor": config["max_amount_minor"],
+            "notification_url": "https://gajahmada.vercel.app/api/v2/developer/payments/webhook/midtrans",
+            "environment_variables": [
+                "GAJAHMADA_MIDTRANS_SERVER_KEY",
+                "GAJAHMADA_MIDTRANS_CLIENT_KEY",
+                "GAJAHMADA_MIDTRANS_IS_PRODUCTION",
+                "GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR",
+                "GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR",
+            ],
+        }
+
+    @router.get("/payments/orders")
+    def admin_list_payment_orders(
+        request: Request,
+        limit: int = 100,
+        offset: int = 0,
+        status: Optional[str] = None,
+    ):
+        svc, _ = _require_admin(request)
+        clean_status = status.strip().upper() if status else None
+        allowed_statuses = {
+            "CREATING", "PENDING", "PAID", "FAILED", "EXPIRED",
+            "REVERSED", "REFUNDED", "REVIEW_REQUIRED",
+        }
+        if clean_status and clean_status not in allowed_statuses:
+            raise HTTPException(
+                status_code=400,
+                detail={"error": {"code": "INVALID_PAYMENT_STATUS", "message": "Filter status pembayaran tidak valid."}},
+            )
+        page_size = max(1, min(200, int(limit)))
+        page_offset = max(0, int(offset))
+        where_sql = "WHERE o.provider = 'midtrans'"
+        params: List[Any] = []
+        if clean_status:
+            where_sql += " AND o.status = ?"
+            params.append(clean_status)
+        with svc.storage.read_conn() as conn:
+            total_row = conn.execute(
+                f"SELECT COUNT(*) AS total FROM developer_payment_orders o {where_sql}",
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                f"""
+                SELECT o.order_id, o.user_id, a.email, a.display_name,
+                       o.amount_minor, o.currency, o.status,
+                       o.provider_transaction_id, o.transaction_status, o.payment_type,
+                       o.created_at, o.updated_at
+                FROM developer_payment_orders o
+                JOIN developer_accounts a ON a.user_id = o.user_id
+                {where_sql}
+                ORDER BY o.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (*params, page_size, page_offset),
+            ).fetchall()
+        return {
+            "orders": [dict(row) for row in rows],
+            "total": int(total_row["total"] if total_row else 0),
+            "limit": page_size,
+            "offset": page_offset,
+            "status": clean_status,
+        }
 
     @router.get("/audit-logs")
     def admin_audit_logs(request: Request, limit: int = 100):
