@@ -174,8 +174,8 @@ console.log(data.choices[0].message.content);
 
 Portal Developer mendukung top-up saldo akun menggunakan Midtrans Snap. Saldo tersebut dipakai oleh billing PAYG yang sudah ada; pembelian ini **bukan** paket token prabayar. Registrasi tetap memberikan kuota paket `FREE`; setelah kuota habis, saldo top-up dapat membayar pemakaian tambahan dengan tarif PAYG akun. Paket `FREE` mengaktifkan PAYG setelah kuotanya habis; tarifnya mengikuti tarif paket `DEVELOPER` saat migrasi, atau tarif default yang dikonfigurasi.
 
-1. Atur `GAJAHMADA_MIDTRANS_SERVER_KEY` dan `GAJAHMADA_MIDTRANS_CLIENT_KEY` di environment server. Mulai dari kunci Sandbox. Server Key tidak boleh dikirim ke browser.
-2. Atur batas top-up melalui `GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR` dan `GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR` (default IDR 10.000–10.000.000). `GAJAHMADA_MIDTRANS_IS_PRODUCTION=false` memakai Sandbox; ubah ke `true` hanya setelah akun production Midtrans siap.
+1. Atur `GAJAHMADA_MIDTRANS_SERVER_KEY` dan `GAJAHMADA_MIDTRANS_CLIENT_KEY` sebagai Vercel Environment Variables. Mulai dari kunci Sandbox. Server Key tidak boleh dikirim ke browser.
+2. Admin mengatur status aktif, mode Sandbox/Production, serta batas minimum/maksimum top-up di **Admin Console → Midtrans & Pembelian**. Nilai awal berasal dari `GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR`, `GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR`, dan `GAJAHMADA_MIDTRANS_IS_PRODUCTION`; setelah disimpan, pengaturan Admin yang tersimpan di database menjadi acuan.
 3. Di Midtrans MAP, set **Payment Notification URL** menjadi `https://gajahmada.vercel.app/api/v2/developer/payments/webhook/midtrans`.
 4. User yang sudah login membuka **Developer Portal → Subscription & Billing**, mengisi nominal, lalu melanjutkan checkout Snap.
 5. Backend membuat order dengan nominal server-side dan mengembalikan Snap token. UI Snap success/cancel hanya untuk pengalaman pengguna; saldo tidak dikreditkan dari callback browser.
@@ -187,6 +187,6 @@ Endpoint checkout dan status pesanan memerlukan sesi Developer:
 - `GET /api/v2/developer/payments/orders/{order_id}`
 - `GET /api/v2/developer/payments/config` mengembalikan konfigurasi publik Snap (Client Key saja)
 - `POST /api/v2/developer/payments/webhook/midtrans` menerima notifikasi Midtrans tanpa sesi pengguna
-- Admin-only `GET /api/v2/admin/developer/payments/config` menampilkan status konfigurasi tanpa membocorkan key, sedangkan `GET /api/v2/admin/developer/payments/orders` menampilkan daftar order, pembeli, nominal, dan status.
+- Admin-only `GET /api/v2/admin/developer/payments/config` menampilkan status tanpa membocorkan key; `PUT /api/v2/admin/developer/payments/config` memperbarui status, mode, dan batas top-up serta mencatat audit log. `GET /api/v2/admin/developer/payments/orders` menampilkan daftar order, pembeli, nominal, dan status.
 
 Uji alur Sandbox dan pastikan webhook dapat dijangkau dari internet sebelum mengaktifkan pembayaran production. Rujukan: [Midtrans Snap integration](https://docs.midtrans.com/docs/snap-snap-integration-guide.md), [HTTP notifications](https://docs.midtrans.com/docs/https-notification-webhooks), dan [transaction status cycle](https://docs.midtrans.com/docs/transaction-status-cycle.md).

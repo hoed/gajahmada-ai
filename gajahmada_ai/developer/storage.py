@@ -176,6 +176,7 @@ class DeveloperStorage:
             "006_developer_portal_monetization.sql",
             "010_hf_global_model_intelligence.sql",
             "012_developer_midtrans_topups.sql",
+            "013_midtrans_admin_settings.sql",
         )
         with self.transaction() as conn:
             for mig_name in migrations:
@@ -222,6 +223,7 @@ class DeveloperStorage:
                 ("010", "Hugging Face Global Model Intelligence & Independent Deployments"),
                 ("011", "Per-Key Model Permissions (allowed_models_json)"),
                 ("012", "Midtrans wallet top-ups and FREE PAYG balance"),
+                ("013", "Admin-managed Midtrans mode, enablement, and top-up limits"),
             ):
                 existing = conn.execute(
                     "SELECT version FROM developer_schema_migrations WHERE version = ?",

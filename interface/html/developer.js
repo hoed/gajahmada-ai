@@ -1026,7 +1026,7 @@ console.log(await res.json());`)}</pre>
           <div class="dev-card" style="margin-bottom:14px">
             <div class="dev-row" style="justify-content:space-between;margin-bottom:10px">
               <h3 style="margin:0">Integrasi Midtrans</h3>
-              <span class="dev-badge ${gatewayConfigured ? 'b-ok' : 'b-warn'}">${gatewayConfigured ? 'SIAP' : 'BELUM DIKONFIGURASI'}</span>
+              <span class="dev-badge ${gatewayConfigured ? 'b-ok' : 'b-warn'}">${gatewayConfigured ? 'SIAP' : (!paymentConfig.configured_enabled ? 'DINONAKTIFKAN ADMIN' : 'BELUM DIKONFIGURASI')}</span>
             </div>
             <div class="dev-grid">
               <div class="dev-card"><h3>Mode</h3><div class="dev-kpi">${esc((paymentConfig.mode || 'sandbox').toUpperCase())}</div></div>
@@ -1034,7 +1034,23 @@ console.log(await res.json());`)}</pre>
               <div class="dev-card"><h3>Client Key</h3><div class="dev-kpi">${paymentConfig.client_key_configured ? 'Terkonfigurasi' : 'Belum ada'}</div></div>
               <div class="dev-card"><h3>Batas Top-up</h3><div class="dev-kpi" style="font-size:16px">${esc(fmtMoney(paymentConfig.min_amount_minor, 'IDR'))} – ${esc(fmtMoney(paymentConfig.max_amount_minor, 'IDR'))}</div></div>
             </div>
-            <div class="dev-sub">Atur <code>GAJAHMADA_MIDTRANS_SERVER_KEY</code>, <code>GAJAHMADA_MIDTRANS_CLIENT_KEY</code>, dan mode di Vercel → Project Settings → Environment Variables, lalu deploy ulang. Jangan memasukkan Server Key ke browser atau database.</div>
+            <form id="adm-midtrans-settings-form" class="dev-card" style="margin-top:12px">
+              <h3>Pengaturan Gateway</h3>
+              <div class="dev-row" style="margin-top:10px">
+                <label class="dev-sub"><input id="adm-midtrans-enabled" type="checkbox" ${paymentConfig.configured_enabled ? 'checked' : ''} /> Aktifkan pembayaran/top-up</label>
+                <label class="dev-sub" for="adm-midtrans-mode">Mode</label>
+                <select class="dev-select" id="adm-midtrans-mode" style="max-width:180px">
+                  <option value="sandbox" ${paymentConfig.mode !== 'production' ? 'selected' : ''}>Sandbox</option>
+                  <option value="production" ${paymentConfig.mode === 'production' ? 'selected' : ''}>Production</option>
+                </select>
+                <label class="dev-sub" for="adm-midtrans-min">Minimum (IDR)</label>
+                <input class="dev-input" id="adm-midtrans-min" type="number" min="1000" max="1000000000" step="1000" value="${Number(paymentConfig.min_amount_minor || 10000)}" required style="max-width:180px" />
+                <label class="dev-sub" for="adm-midtrans-max">Maksimum (IDR)</label>
+                <input class="dev-input" id="adm-midtrans-max" type="number" min="1000" max="1000000000" step="1000" value="${Number(paymentConfig.max_amount_minor || 10000000)}" required style="max-width:180px" />
+                <button class="dev-btn" id="btn-adm-midtrans-save" type="submit">Simpan Pengaturan</button>
+              </div>
+            </form>
+            <div class="dev-sub">Server Key dan Client Key tetap dikelola di Vercel → Project Settings → Environment Variables: <code>GAJAHMADA_MIDTRANS_SERVER_KEY</code> dan <code>GAJAHMADA_MIDTRANS_CLIENT_KEY</code>. Jangan memasukkan Server Key ke browser atau database. Perubahan key di Vercel memerlukan redeploy.</div>
             <div class="dev-sub" style="margin-top:8px">Payment Notification URL Midtrans MAP:</div>
             <pre class="dev-code">${esc(paymentConfig.notification_url || '-')}</pre>
             <div class="dev-sub">Nominal top-up: ${esc(paymentConfig.min_amount_variable || 'GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR')} – ${esc(paymentConfig.max_amount_variable || 'GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR')}.</div>
@@ -1123,6 +1139,30 @@ console.log(await res.json());`)}</pre>
       }
       const paymentsRefreshBtn = panel.querySelector('#btn-adm-payments-refresh');
       if (paymentsRefreshBtn) paymentsRefreshBtn.onclick = () => renderAdmin(panel);
+      const midtransSettingsForm = panel.querySelector('#adm-midtrans-settings-form');
+      if (midtransSettingsForm) {
+        midtransSettingsForm.onsubmit = async (event) => {
+          event.preventDefault();
+          const saveButton = panel.querySelector('#btn-adm-midtrans-save');
+          saveButton.disabled = true;
+          try {
+            await apiFetch('/api/v2/admin/developer/payments/config', {
+              method: 'PUT',
+              body: JSON.stringify({
+                enabled: panel.querySelector('#adm-midtrans-enabled').checked,
+                is_production: panel.querySelector('#adm-midtrans-mode').value === 'production',
+                min_amount_minor: Number(panel.querySelector('#adm-midtrans-min').value),
+                max_amount_minor: Number(panel.querySelector('#adm-midtrans-max').value),
+              }),
+            });
+            showToast('Pengaturan Midtrans berhasil disimpan.');
+            renderAdmin(panel);
+          } catch (err) {
+            showToast(err.message);
+            saveButton.disabled = false;
+          }
+        };
+      }
 
       const syncBtn = document.getElementById('btn-adm-hf-sync');
       if (syncBtn) {

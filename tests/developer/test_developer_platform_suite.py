@@ -572,6 +572,46 @@ def test_midtrans_topup_checkout_and_verified_notification(dev_env, monkeypatch)
     assert reversal_replay.status_code == 200
     assert reversal_replay.json()["status"] == "ALREADY_PROCESSED"
     assert c.get("/api/v2/developer/billing", headers=alice_headers).json()["balance_minor"] == remaining - 25000
+    assert c.put(
+        "/api/v2/admin/developer/payments/config",
+        headers=alice_headers,
+        json={
+            "enabled": False,
+            "is_production": True,
+            "min_amount_minor": 20000,
+            "max_amount_minor": 500000,
+        },
+    ).status_code == 403
+    updated_config = c.put(
+        "/api/v2/admin/developer/payments/config",
+        headers=admin_headers,
+        json={
+            "enabled": False,
+            "is_production": True,
+            "min_amount_minor": 20000,
+            "max_amount_minor": 500000,
+        },
+    )
+    assert updated_config.status_code == 200
+    assert updated_config.json()["enabled"] is False
+    assert updated_config.json()["mode"] == "production"
+    assert updated_config.json()["min_amount_minor"] == 20000
+    assert c.get("/api/v2/developer/payments/config").json()["midtrans"]["enabled"] is False
+    assert c.post(
+        "/api/v2/developer/payments/topup",
+        headers=alice_headers,
+        json={"amount_minor": 25000},
+    ).status_code == 503
+    assert c.put(
+        "/api/v2/admin/developer/payments/config",
+        headers=admin_headers,
+        json={
+            "enabled": True,
+            "is_production": False,
+            "min_amount_minor": 60000,
+            "max_amount_minor": 50000,
+        },
+    ).status_code == 422
 
 def test_7_migration_rollback_and_backward_compatibility(dev_env):
     c = dev_env["client"]

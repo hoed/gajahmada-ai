@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from gajahmada_ai.enrollment.storage import utc_now_iso
 from gajahmada_ai.developer import (
     BillingError,
     DeveloperAuthError,
@@ -100,6 +102,13 @@ class AdminUpsertDeploymentRequest(BaseModel):
 
 class AdminHFSyncRequest(BaseModel):
     namespace: Optional[str] = Field(default=None, max_length=64)
+
+
+class AdminUpdateMidtransSettingsRequest(BaseModel):
+    enabled: bool
+    is_production: bool
+    min_amount_minor: int = Field(ge=1000, le=1_000_000_000)
+    max_amount_minor: int = Field(ge=1000, le=1_000_000_000)
 
 
 def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRouter:
@@ -281,19 +290,83 @@ def create_developer_admin_router(ctx_getter: Callable[[], Dict[str, Any]]) -> A
         return {
             "provider": "midtrans",
             "enabled": bool(config["enabled"]),
+            "configured_enabled": bool(config["configured_enabled"]),
             "server_key_configured": server_key_configured,
             "client_key_configured": bool(config["client_key"]),
             "mode": "production" if config["is_production"] else "sandbox",
             "min_amount_minor": config["min_amount_minor"],
             "max_amount_minor": config["max_amount_minor"],
             "notification_url": "https://gajahmada.vercel.app/api/v2/developer/payments/webhook/midtrans",
-            "environment_variables": [
+            "secret_environment_variables": [
                 "GAJAHMADA_MIDTRANS_SERVER_KEY",
                 "GAJAHMADA_MIDTRANS_CLIENT_KEY",
-                "GAJAHMADA_MIDTRANS_IS_PRODUCTION",
-                "GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR",
-                "GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR",
             ],
+        }
+
+    @router.put("/payments/config")
+    def admin_update_payment_config(req: AdminUpdateMidtransSettingsRequest, request: Request):
+        svc, actor = _require_admin(request)
+        if req.max_amount_minor < req.min_amount_minor:
+            raise HTTPException(
+                status_code=422,
+                detail={"error": {"code": "INVALID_MIDTRANS_TOPUP_LIMITS", "message": "Batas maksimum harus sama dengan atau lebih besar dari batas minimum."}},
+            )
+        now = utc_now_iso()
+        settings = req.model_dump()
+        with svc.storage.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO developer_midtrans_settings (
+                    provider, enabled, is_production, min_amount_minor,
+                    max_amount_minor, updated_by, updated_at
+                ) VALUES ('midtrans', ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (provider) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    is_production = excluded.is_production,
+                    min_amount_minor = excluded.min_amount_minor,
+                    max_amount_minor = excluded.max_amount_minor,
+                    updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    int(settings["enabled"]),
+                    int(settings["is_production"]),
+                    settings["min_amount_minor"],
+                    settings["max_amount_minor"],
+                    actor["actor_id"],
+                    now,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO developer_admin_audit_logs (
+                    audit_id, actor_id, actor_role, action, target_type,
+                    target_id, details_json, created_at
+                ) VALUES (?, ?, ?, 'UPDATE', 'payment_provider', 'midtrans', ?, ?)
+                """,
+                (
+                    f"aud_{uuid.uuid4().hex[:16]}",
+                    actor["actor_id"],
+                    actor["actor_role"],
+                    json.dumps(settings, sort_keys=True),
+                    now,
+                ),
+            )
+        try:
+            config = svc.payments.midtrans_config()
+        except BillingError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"error": {"code": exc.code, "message": str(exc)}},
+            ) from exc
+        return {
+            "provider": "midtrans",
+            "enabled": bool(config["enabled"]),
+            "configured_enabled": bool(config["configured_enabled"]),
+            "mode": "production" if config["is_production"] else "sandbox",
+            "min_amount_minor": config["min_amount_minor"],
+            "max_amount_minor": config["max_amount_minor"],
+            "updated_at": now,
         }
 
     @router.get("/payments/orders")

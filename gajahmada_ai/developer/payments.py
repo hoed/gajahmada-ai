@@ -77,8 +77,7 @@ class PaymentWebhookProcessor:
             "xendit": SignedWebhookPaymentProvider(provider_name="xendit", secret_env="GAJAHMADA_XENDIT_WEBHOOK_SECRET"),
         }
 
-    @staticmethod
-    def midtrans_config() -> Dict[str, Any]:
+    def midtrans_config(self) -> Dict[str, Any]:
         server_key = os.environ.get("GAJAHMADA_MIDTRANS_SERVER_KEY", "").strip()
         client_key = os.environ.get("GAJAHMADA_MIDTRANS_CLIENT_KEY", "").strip()
         is_production = os.environ.get("GAJAHMADA_MIDTRANS_IS_PRODUCTION", "").strip().lower() in {
@@ -86,6 +85,17 @@ class PaymentWebhookProcessor:
         }
         min_amount = int(os.environ.get("GAJAHMADA_MIDTRANS_TOPUP_MIN_IDR", "10000"))
         max_amount = int(os.environ.get("GAJAHMADA_MIDTRANS_TOPUP_MAX_IDR", "10000000"))
+        configured_enabled = True
+        with self.storage.read_conn() as conn:
+            row = conn.execute(
+                "SELECT enabled, is_production, min_amount_minor, max_amount_minor "
+                "FROM developer_midtrans_settings WHERE provider = 'midtrans'"
+            ).fetchone()
+        if row:
+            configured_enabled = bool(row["enabled"])
+            is_production = bool(row["is_production"])
+            min_amount = int(row["min_amount_minor"])
+            max_amount = int(row["max_amount_minor"])
         if min_amount <= 0 or max_amount < min_amount:
             raise BillingError(
                 "Batas nominal top-up Midtrans tidak valid.",
@@ -93,7 +103,8 @@ class PaymentWebhookProcessor:
                 status_code=500,
             )
         return {
-            "enabled": bool(server_key and client_key),
+            "enabled": bool(configured_enabled and server_key and client_key),
+            "configured_enabled": configured_enabled,
             "client_key": client_key or None,
             "is_production": is_production,
             "min_amount_minor": min_amount,
@@ -205,6 +216,7 @@ class PaymentWebhookProcessor:
         return dict(row)
 
     def handle_midtrans_webhook(self, *, raw_body: bytes) -> Dict[str, Any]:
+        config = self.midtrans_config()
         server_key = os.environ.get("GAJAHMADA_MIDTRANS_SERVER_KEY", "").strip()
         if not server_key:
             raise BillingError(
@@ -261,9 +273,7 @@ class PaymentWebhookProcessor:
                 status_code=400,
             )
 
-        is_production = os.environ.get("GAJAHMADA_MIDTRANS_IS_PRODUCTION", "").strip().lower() in {
-            "1", "true", "yes",
-        }
+        is_production = bool(config["is_production"])
         status_base = (
             "https://api.midtrans.com"
             if is_production
