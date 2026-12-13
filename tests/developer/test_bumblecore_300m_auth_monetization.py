@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from gajahmada_ai.api import server
 from gajahmada_ai.developer import DeveloperPlatformService
+from gajahmada_ai.developer import metering as metering_module
 from gajahmada_ai.developer.bumblecore_adapter import (
     BumbleCoreGenerationResponse,
     BumbleCoreInferenceAdapter,
@@ -203,6 +204,7 @@ def test_300m_secret_isolation_and_direct_inference_server_auth(tmp_path, monkey
 
 def test_300m_payg_billing_accuracy_and_per_model_revenue(tmp_path, monkeypatch):
     c, svc, user_id, sess_hdr = _setup_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(metering_module, "_is_promo_free_active", lambda now=None: False)
 
     # Top up balance & activate DEVELOPER plan (payg_enabled=True) with 0 monthly token quota to trigger PAYG billing
     svc.billing.record_balance_transaction(
@@ -238,3 +240,33 @@ def test_300m_payg_billing_accuracy_and_per_model_revenue(tmp_path, monkeypatch)
     ana = svc.metering.get_admin_analytics()
     by_m = {m["model_id"]: m for m in ana["by_model"]}
     assert by_m["gnnm-bumblecore-300m"]["revenue_minor"] == 45
+
+
+def test_promo_free_payg_usage_needs_no_balance(tmp_path, monkeypatch):
+    monkeypatch.setattr(metering_module, "_is_promo_free_active", lambda now=None: True)
+    c, svc, user_id, sess_hdr = _setup_app(tmp_path, monkeypatch)
+    svc.billing.activate_subscription(
+        user_id=user_id,
+        plan_code="DEVELOPER",
+        actor_id="admin_test",
+        actor_role="admin",
+        custom_token_quota=1,
+        charge_balance=False,
+    )
+    key = c.post("/api/v2/developer/keys", headers=sess_hdr, json={"name": "Promo 300M"}).json()["api_key"]
+
+    response = c.post(
+        "/v1/models/gnnm-bumblecore-300m/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json={"messages": [{"role": "user", "content": "promo test"}]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["gajahmada"]["billing_status"] == "PROMO_FREE"
+    assert response.json()["gajahmada"]["cost_minor"] == 0
+    assert svc.billing.get_billing_summary(user_id)["balance_minor"] == 0
+
+
+def test_promo_free_period_includes_january_11_utc():
+    assert metering_module._is_promo_free_active(datetime(2027, 1, 11, 23, 59, tzinfo=timezone.utc))
+    assert not metering_module._is_promo_free_active(datetime(2027, 1, 12, 0, 0, tzinfo=timezone.utc))

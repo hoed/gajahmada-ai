@@ -13,11 +13,22 @@ from __future__ import annotations
 import hashlib
 import math
 import uuid
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from gajahmada_ai.developer.billing import BillingError, DeveloperBillingService
 from gajahmada_ai.developer.storage import DeveloperStorage
 from gajahmada_ai.enrollment.storage import utc_now_iso
+
+
+_PROMO_FREE_THROUGH = date(2027, 1, 11)
+
+
+def _is_promo_free_active(now: Optional[datetime] = None) -> bool:
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc).date() <= _PROMO_FREE_THROUGH
 
 
 class QuotaError(RuntimeError):
@@ -92,6 +103,7 @@ class UsageMeteringService:
         estimated_input_tokens: int = 0,
     ) -> Dict[str, Any]:
         """Validate model allowlist, subscription quota, per-key caps, and PAYG balance before inference."""
+        is_free_period = _is_promo_free_active()
         sub = self.billing.get_active_subscription(user_id)
         if not sub:
             raise QuotaError(
@@ -159,19 +171,22 @@ class UsageMeteringService:
                     code="PLAN_QUOTA_EXCEEDED",
                     status_code=429,
                 )
-            min_est_cost = self.billing.calculate_payg_cost_minor(
-                input_tokens=max(1, estimated_input_tokens),
-                output_tokens=1,
-                input_rate_per_1k=int(sub.get("payg_input_per_1k_minor") or 0),
-                output_rate_per_1k=int(sub.get("payg_output_per_1k_minor") or 0),
-            )
-            if int(key_info.get("balance_minor") or 0) < max(1, min_est_cost):
-                raise QuotaError(
-                    "Kuota paket habis dan saldo Pay-As-You-Go tidak mencukupi. Silakan top-up saldo.",
-                    code="INSUFFICIENT_PAYG_BALANCE",
-                    status_code=402,
+            if is_free_period:
+                will_use_payg = True
+            else:
+                min_est_cost = self.billing.calculate_payg_cost_minor(
+                    input_tokens=max(1, estimated_input_tokens),
+                    output_tokens=1,
+                    input_rate_per_1k=int(sub.get("payg_input_per_1k_minor") or 0),
+                    output_rate_per_1k=int(sub.get("payg_output_per_1k_minor") or 0),
                 )
-            will_use_payg = True
+                if int(key_info.get("balance_minor") or 0) < max(1, min_est_cost):
+                    raise QuotaError(
+                        "Kuota paket habis dan saldo Pay-As-You-Go tidak mencukupi. Silakan top-up saldo.",
+                        code="INSUFFICIENT_PAYG_BALANCE",
+                        status_code=402,
+                    )
+                will_use_payg = True
 
         return {
             "subscription": sub,
@@ -212,22 +227,25 @@ class UsageMeteringService:
         billing_status = "UNBILLED_ERROR"
         cost_minor = 0
         if status == "SUCCEEDED" and sub is not None:
-            within_quota = (
-                (sub["monthly_request_quota"] <= 0 or sub["period_requests_used"] < sub["monthly_request_quota"])
-                and (sub["monthly_token_quota"] <= 0 or (sub["period_tokens_used"] + total_tokens) <= sub["monthly_token_quota"])
-            )
-            if within_quota:
-                billing_status = "FREE" if sub["plan_code"] == "FREE" else "INCLUDED_IN_QUOTA"
-            elif sub.get("payg_enabled"):
-                cost_minor = self.billing.calculate_payg_cost_minor(
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    input_rate_per_1k=int(sub.get("payg_input_per_1k_minor") or 0),
-                    output_rate_per_1k=int(sub.get("payg_output_per_1k_minor") or 0),
-                )
-                billing_status = "BILLED_PAYG" if cost_minor > 0 else "INCLUDED_IN_QUOTA"
+            if _is_promo_free_active():
+                billing_status = "PROMO_FREE"
             else:
-                billing_status = "INCLUDED_IN_QUOTA"
+                within_quota = (
+                    (sub["monthly_request_quota"] <= 0 or sub["period_requests_used"] < sub["monthly_request_quota"])
+                    and (sub["monthly_token_quota"] <= 0 or (sub["period_tokens_used"] + total_tokens) <= sub["monthly_token_quota"])
+                )
+                if within_quota:
+                    billing_status = "FREE" if sub["plan_code"] == "FREE" else "INCLUDED_IN_QUOTA"
+                elif sub.get("payg_enabled"):
+                    cost_minor = self.billing.calculate_payg_cost_minor(
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        input_rate_per_1k=int(sub.get("payg_input_per_1k_minor") or 0),
+                        output_rate_per_1k=int(sub.get("payg_output_per_1k_minor") or 0),
+                    )
+                    billing_status = "BILLED_PAYG" if cost_minor > 0 else "INCLUDED_IN_QUOTA"
+                else:
+                    billing_status = "INCLUDED_IN_QUOTA"
 
         usage_id = f"usg_{uuid.uuid4().hex[:16]}"
         with self.storage.transaction() as conn:

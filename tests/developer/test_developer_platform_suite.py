@@ -312,14 +312,15 @@ def test_6_quota_payg_webhook_verification_and_admin_rbac(dev_env, monkeypatch):
     bill = c.get("/api/v2/developer/billing", headers=a_hdr).json()
     assert bill["balance_minor"] == 50000
 
-    # Run 2 completions: 1st included in quota, 2nd billed via PAYG
+    # During the promotion, both included and over-quota token usage are free.
     api_key = c.post("/api/v2/developer/keys", headers=a_hdr, json={"name": "PAYG Key"}).json()["api_key"]
     k_hdr = {"Authorization": f"Bearer {api_key}"}
     r1 = c.post("/v1/chat/completions", headers=k_hdr, json={"model": "gnnm-bumblecore-300m", "messages": [{"role": "user", "content": "q1"}]})
-    assert r1.status_code == 200 and r1.json()["gajahmada"]["billing_status"] == "INCLUDED_IN_QUOTA"
+    assert r1.status_code == 200 and r1.json()["gajahmada"]["billing_status"] == "PROMO_FREE"
     r2 = c.post("/v1/chat/completions", headers=k_hdr, json={"model": "gnnm-bumblecore-300m", "messages": [{"role": "user", "content": "q2"}]})
-    assert r2.status_code == 200 and r2.json()["gajahmada"]["billing_status"] == "BILLED_PAYG"
-    assert r2.json()["gajahmada"]["cost_minor"] > 0
+    assert r2.status_code == 200 and r2.json()["gajahmada"]["billing_status"] == "PROMO_FREE"
+    assert r1.json()["gajahmada"]["cost_minor"] == r2.json()["gajahmada"]["cost_minor"] == 0
+    assert c.get("/api/v2/developer/billing", headers=a_hdr).json()["balance_minor"] == 50000
 
     # Admin overview & audit logs & zero secret leakage in admin keys list
     adm_keys = c.get("/api/v2/admin/developer/keys", headers=adm_hdr).json()["keys"]
@@ -536,7 +537,8 @@ def test_midtrans_topup_checkout_and_verified_notification(dev_env, monkeypatch)
         json={"model": "gnnm-bumblecore-300m", "messages": [{"role": "user", "content": "PAYG setelah kuota FREE"}]},
     )
     assert usage.status_code == 200, usage.text
-    assert usage.json()["gajahmada"]["billing_status"] == "BILLED_PAYG"
+    assert usage.json()["gajahmada"]["billing_status"] == "PROMO_FREE"
+    assert usage.json()["gajahmada"]["cost_minor"] == 0
     usage_history = c.get("/api/v2/developer/usage?limit=100", headers=alice_headers)
     assert usage_history.status_code == 200
     assert usage_history.json()["succeeded_requests"] == 1

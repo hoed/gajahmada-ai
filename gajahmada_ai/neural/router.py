@@ -12,8 +12,8 @@ from gajahmada_ai.neural.pytorch_backend import PyTorchNativeBackend
 class ModelRouter:
     """
     Task-based neural model router and honest capability reporter.
-    Prioritizes native BumbleCore (`gajahmada-native` locally or `bumblecore-gateway`
-    for Vercel/control-plane nodes) ahead of optional legacy backends (`llama.cpp`, `onnx`).
+    Prioritizes native BumbleCore locally and the 300M gateway on Vercel ahead of
+    optional legacy backends (`llama.cpp`, `onnx`).
     When no neural weights or gateway are active, explicitly reports `neural_inference_active: False`.
     """
 
@@ -71,9 +71,9 @@ class ModelRouter:
             results["llama.cpp"] = self.llama_backend.load_model()
             results["onnx"] = self.onnx_backend.load_model()
 
-        # Priority: local native BumbleCore -> remote BumbleCore gateway -> remote 300M gateway -> optional ONNX/GGUF
+        # Prefer the 300M gateway on Vercel, with the 12M gateway as fallback.
         priority = (
-            ("bumblecore-gateway", "bumblecore-300m-gateway")
+            ("bumblecore-300m-gateway", "bumblecore-gateway")
             if is_vercel
             else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "onnx", "llama.cpp")
         )
@@ -87,7 +87,7 @@ class ModelRouter:
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
         allow_legacy = self._allow_external_or_gguf()
         allowed_names = (
-            ("bumblecore-gateway", "bumblecore-300m-gateway")
+            ("bumblecore-300m-gateway", "bumblecore-gateway")
             if is_vercel
             else (("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway"))
         )

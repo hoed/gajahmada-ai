@@ -56,6 +56,41 @@ def test_gateway_ssrf_and_secret_redaction_without_torch(monkeypatch) -> None:
     assert router.get_active_neural_backend() is None
 
 
+def test_vercel_prefers_300m_gateway_as_default_when_both_gateways_are_healthy(monkeypatch) -> None:
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_URL", "https://gateway-12m.example.test")
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_KEY", "gateway-12m-secret-key-123456")
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_URL_300M", "https://gateway-300m.example.test")
+    monkeypatch.setenv("GAJAHMADA_INFERENCE_KEY_300M", "gateway-300m-secret-key-123456")
+    auth_headers = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        auth_headers[request.url.host] = request.headers.get("Authorization")
+        model_id = "GNNM-BumbleCore-300M" if "300m" in request.url.host else "GNNM-01-12M"
+        return httpx.Response(
+            200,
+            json={
+                "model_loaded": True,
+                "node_id": f"node-{model_id}",
+                "model": {"id": model_id, "context_length": 2048, "precision": "fp32"},
+            },
+        )
+
+    import gajahmada_ai.neural.gateway_backend as gateway_module
+
+    monkeypatch.setattr(gateway_module, "validate_peer_url", lambda url, **kwargs: (True, url.rstrip("/")))
+    router = ModelRouter(gateway_transport=httpx.MockTransport(handler))
+    loaded = router.load_available_models()
+
+    assert loaded["bumblecore-gateway"] is True
+    assert loaded["bumblecore-300m-gateway"] is True
+    assert router.registry.active_model_id == "bumblecore-300m-gateway"
+    active = router.get_active_neural_backend()
+    assert active is not None
+    assert active.metadata.model_id == "GNNM-BumbleCore-300M"
+    assert auth_headers["gateway-300m.example.test"] == "Bearer gateway-300m-secret-key-123456"
+
+
 def _run_pytorch_vercel_gateway_e2e() -> None:
     assert HAS_TORCH and torch is not None
     secret_key = "gm-infer-e2e-vercel-secret-key-2026"
