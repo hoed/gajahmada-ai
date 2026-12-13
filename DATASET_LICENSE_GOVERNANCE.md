@@ -1,13 +1,14 @@
 # GAJAHMADA AI — DATASET LICENSE GOVERNANCE SPECIFICATION (`Phase 3`)
 
-**Modules:** `gajahmada_ai/gnnm/governance.py`, `gajahmada_ai/gnnm/data/huggingface/` (`license_validator.py`, `dataset_registry.py`, `dataset_manifest.py`, `dataset_mixer.py`), `gajahmada_ai/gnnm/gkds/`
+**Modules:** `gajahmada_ai/gnnm/governance.py`, `gajahmada_ai/gnnm/curated_sources.py`, `gajahmada_ai/gnnm/data/huggingface/` (`license_validator.py`, `dataset_registry.py`, `dataset_manifest.py`, `dataset_mixer.py`), `gajahmada_ai/gnnm/gkds/`
 
 ---
 
 ## 1. Central 22-Field Dataset Registry & Status Separation
 
-Every dataset source registered in `DatasetGovernanceRegistry` (`dataset_governance.db`, SQLite WAL) stores all 22 required metadata fields:
-`dataset_id`, `dataset_name`, `source_url`, `publisher_owner`, `version`, `download_timestamp`, `license_identifier`, `license_url`, `copyright_info`, `terms_of_use`, `attribution_requirements`, `commercial_use_permission`, `redistribution_permission`, `derivative_work_permission`, `data_processing_method`, `language`, `domain_category`, `dataset_hash`, `dataset_size_bytes`, `record_count`, `approval_status`, `reviewer`, `review_timestamp`.
+Every dataset source registered in `DatasetGovernanceRegistry` stores its source, licensing, fingerprint, legal status, technical status, review, and manifest metadata. BumbleCore production training uses the Supabase PostgreSQL registry; SQLite is reserved for isolated local tests.
+
+The fields include `dataset_id`, `dataset_name`, `source_url`, `publisher_owner`, `version`, `download_timestamp`, `license_identifier`, `license_url`, `copyright_info`, `terms_of_use`, `attribution_requirements`, `commercial_use_permission`, `redistribution_permission`, `derivative_work_permission`, `data_processing_method`, `language`, `domain_category`, `dataset_hash`, `dataset_size_bytes`, `record_count`, `approval_status`, `technical_status`, `reviewer`, `review_timestamp`, `manifest_version`, and pipeline evidence.
 
 ### Legal vs Technical Status Separation
 - **Legal Approval Status:** `UNKNOWN`, `LICENSE_PENDING`, `LICENSE_REVIEW_REQUIRED`, `LICENSE_REJECTED`, `LICENSE_REVIEWED`, `APPROVED_FOR_TRAINING`, `APPROVED_FOR_COMMERCIAL_USE`.
@@ -24,3 +25,17 @@ Every dataset source registered in `DatasetGovernanceRegistry` (`dataset_governa
 - **No Automated Legal Certainty:** Ambiguous or unverified licenses transition to `LICENSE_REVIEW_REQUIRED` / `UNKNOWN` and require an explicit human reviewer signature/decision (`human_approve()`).
 - **Immutable Audit Trail & Versioning:** Any change to `dataset_hash` automatically increments `manifest_version` and logs a hash-chained entry to `governance_audit_log`.
 - **Checkpoint Lineage:** `record_checkpoint_lineage()` binds every checkpoint SHA-256 to `dataset_ids`, `dataset_versions`, `dataset_hashes`, `training_manifest_sha256`, `preprocessing_version`, `training_config`, `node_contributors`, `global_step`, and `tokens_processed`.
+
+## 3. BumbleCore 300M Curated Candidate Sources
+
+The trainer defines per-license streams pinned to exact Hugging Face revisions for:
+
+- [`Hoedhud/datasets-tourism`](https://huggingface.co/datasets/Hoedhud/datasets-tourism)
+- [`Hoedhud/datasets-cybersecurity`](https://huggingface.co/datasets/Hoedhud/datasets-cybersecurity)
+- [`Hoedhud/bitcoin-bips`](https://huggingface.co/datasets/Hoedhud/bitcoin-bips)
+
+Each raw `license` field value is isolated into its own stream and registry record. These sources have a raw configured weight of `0.05` per repository (a combined `0.30` across the six existing/new Bitcoin, tourism, and cybersecurity/BIP slots). This is not a guaranteed effective share: the trainer filters against live registry approval and normalizes only over eligible streams.
+
+After applying `supabase/migrations/001_dataset_governance_registry.sql`, run `python scripts/register_bumblecore_curated_candidates.py`. The command fingerprints the pinned JSONL rows in memory and inserts missing records through `register_source()`, leaving every new entry at `UNKNOWN` / `TECHNICAL_UNVERIFIED`; it does not run technical validation or human approval. Exact pinned revision, file, row count, hash, and license-field checks are enforced at manifest creation. Review each slice through the normal approval pipeline before training.
+
+The registration command does not upload corpus files. Hugging Face `training-lock` stores concurrency lease metadata; the separate recovery repository stores resumable checkpoint state. Neither repository is a dataset destination.

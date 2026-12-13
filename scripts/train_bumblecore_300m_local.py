@@ -42,6 +42,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from gajahmada_ai.gnnm.data.huggingface.normalizer import TextNormalizer
+from gajahmada_ai.gnnm.curated_sources import CURATED_TOPIC_SOURCES, license_slug
 def clean_text(text: str) -> str:
     return unicodedata.normalize("NFC", text or "").strip()
 
@@ -400,6 +401,7 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "cc100_id": {
         "category": "indonesian_language",
         "weight": 0.03,
+        "dataset_id": "https://data.statmt.org/cc-100/id.txt.xz",
         "factory": stream_cc100_id,
     },
     "mc4_id": {
@@ -412,6 +414,7 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "id_newspapers": {
         "category": "indonesian_language",
         "weight": 0.07,
+        "dataset_id": "community-datasets/id_newspapers_2018",
         "factory": lambda: _stream_hf_text("community-datasets/id_newspapers_2018", None, "train", _extract_newspapers),
     },
     # 2. Multilingual EN & Nusantara (0.16)
@@ -461,6 +464,7 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "pentest_qa": {
         "category": "reasoning",
         "weight": 0.03,
+        "dataset_id": "theelderemo/pentesting-explanations",
         "factory": lambda: _stream_hf_text("theelderemo/pentesting-explanations", None, "train", _extract_pentest_qa),
     },
     # 4. Knowledge, Bitcoin, Blockchain, Cryptography, OSINT, CVE & Quantum (0.27)
@@ -488,31 +492,37 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "bitcoin_news": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "khaihernlow/bitcoin-news-articles-text-corpora",
         "factory": lambda: _stream_hf_text("khaihernlow/bitcoin-news-articles-text-corpora", None, "train", _extract_bitcoin_news),
     },
     "blockchain_qa": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "jinhyeook/Crypto_Blockchain_QA_SFT",
         "factory": lambda: _stream_hf_text("jinhyeook/Crypto_Blockchain_QA_SFT", None, "train", _extract_qa_pair("input", "output", "Domain: Crypto & Blockchain")),
     },
     "pq_crypto": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "AYI-NEDJIMI/post-quantum-crypto-en",
         "factory": lambda: _stream_hf_text("AYI-NEDJIMI/post-quantum-crypto-en", None, "train", _extract_qa_pair("question", "answer", "Domain: Post-Quantum Cryptography", "category")),
     },
     "quantum_crypto": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "Neura-parse/quantum-cryptography-and-post-quantum-security",
         "factory": lambda: _stream_hf_text("Neura-parse/quantum-cryptography-and-post-quantum-security", None, "train", _extract_neura_parse),
     },
     "quantum_tech": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "Neura-parse/quantum-computing",
         "factory": lambda: _stream_hf_text("Neura-parse/quantum-computing", None, "train", _extract_neura_parse),
     },
     "quantum_ftqc": {
         "category": "knowledge",
         "weight": 0.01,
+        "dataset_id": "Neura-parse/fault-tolerant-quantum-computing",
         "factory": lambda: _stream_hf_text("Neura-parse/fault-tolerant-quantum-computing", None, "train", _extract_neura_parse),
     },
     "quantum_web": {
@@ -524,21 +534,25 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "osint_qa": {
         "category": "knowledge",
         "weight": 0.02,
+        "dataset_id": "SZLHOLDINGS/killinchu-osint-sft-api-v1",
         "factory": lambda: _stream_hf_text("SZLHOLDINGS/killinchu-osint-sft-api-v1", None, "train", _extract_messages_doc),
     },
     "osint_tools": {
         "category": "knowledge",
         "weight": 0.01,
+        "dataset_id": "Ghongha007/ai-for-osint",
         "factory": lambda: _stream_hf_text("Ghongha007/ai-for-osint", None, "train", _extract_osint_tool),
     },
     "offsec_cve": {
         "category": "knowledge",
         "weight": 0.01,
+        "dataset_id": "PentesterFlow/OffsecCyber",
         "factory": lambda: _stream_hf_text("PentesterFlow/OffsecCyber", None, "train", _extract_messages_doc),
     },
     "cve_records": {
         "category": "knowledge",
         "weight": 0.01,
+        "dataset_id": "sarag9618/CVE_26052024",
         "factory": lambda: _stream_hf_text("sarag9618/CVE_26052024", None, "train", _extract_cve_record),
     },
     # 5. Programming & Code (0.10)
@@ -554,57 +568,181 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
         "dataset_id": "iamtarun/python_code_instructions_18k_alpaca",
         "factory": lambda: _stream_hf_text("iamtarun/python_code_instructions_18k_alpaca", None, "train", _extract_code_instruct),
     },
-    # --- Topic-expansion streams (owner decision 2026-12-11: bitcoin + tourism
-    # + cybersecurity together target ~30% of the mixture. Approved-weight sum
-    # without these is 0.71; 0.10 each -> 0.30/1.01 ~= 29.7% effective share.) ---
+    # --- Supplemental topic sources share a 30% raw-weight budget. ---
     "bitcoin_news_yahoo": {
         "category": "knowledge",
-        "weight": 0.10,
+        "weight": 0.05,
         "dataset_id": "edaschau/bitcoin_news",
         "factory": lambda: _stream_hf_text("edaschau/bitcoin_news", None, "train", _extract_bitcoin_yahoo_news),
     },
     "tourism_id": {
         "category": "tourism",
-        "weight": 0.10,
+        "weight": 0.05,
         "dataset_id": "LorthGyu/indonesian-tourism",
         "factory": lambda: _stream_hf_text("LorthGyu/indonesian-tourism", None, "train", _extract_tourism_destination),
     },
     "cyber_controls": {
         "category": "knowledge",
-        "weight": 0.10,
+        "weight": 0.05,
         "dataset_id": "nuhmanpk/cybersecurity-controls-instructions",
         "factory": lambda: _stream_hf_text("nuhmanpk/cybersecurity-controls-instructions", None, "train", _extract_messages_doc),
     },
 }
 
+def _stream_hf_jsonl_license(
+    repo_id: str,
+    revision: str,
+    file_path: str,
+    license_filter: str,
+) -> Iterator[str]:
+    import httpx
+
+    url = f"https://huggingface.co/datasets/{repo_id}/resolve/{revision}/{file_path}"
+    with httpx.stream(
+        "GET",
+        url,
+        timeout=httpx.Timeout(30.0, read=120.0),
+        follow_redirects=True,
+    ) as response:
+        response.raise_for_status()
+        for line in response.iter_lines():
+            if not line:
+                continue
+            row = json.loads(line)
+            if str(row.get("license") or "").strip() != license_filter:
+                continue
+            cleaned = _clean_doc(str(row.get("text") or ""), min_chars=80)
+            if cleaned:
+                yield cleaned
+
+
+for _source in CURATED_TOPIC_SOURCES:
+    _license_total = sum(group[1] for group in _source["license_groups"])
+    _assigned_weight = 0.0
+    for _index, (_license_filter, _row_count, _expected_license) in enumerate(_source["license_groups"]):
+        _repo_id = _source["repo_id"]
+        _revision = _source["revision"]
+        _file_path = "data/chunks_train.jsonl"
+        _source_url = f"https://huggingface.co/datasets/{_repo_id}/blob/{_revision}/{_file_path}"
+        _stream_key = f"{license_slug(_repo_id.split('/', 1)[1])}_{license_slug(_license_filter)}"
+        _weight = (
+            _source["slot_weight"] - _assigned_weight
+            if _index == len(_source["license_groups"]) - 1
+            else _source["slot_weight"] * _row_count / _license_total
+        )
+        _assigned_weight += _weight
+        _dataset_id = f"{_repo_id}#license={license_slug(_license_filter)}"
+        DATASET_STREAMS[_stream_key] = {
+            "category": _source["category"],
+            "weight": _weight,
+            "dataset_id": _dataset_id,
+            "hf_repo_id": _repo_id,
+            "revision": _revision,
+            "file_path": _file_path,
+            "source_url": _source_url,
+            "license_filter": _license_filter,
+            "expected_license_identifier": _expected_license,
+            "source_record_count": _row_count,
+            "config": f"license={_license_filter}",
+            "factory": lambda repo_id=_repo_id, revision=_revision, file_path=_file_path, license_filter=_license_filter: (
+                _stream_hf_jsonl_license(repo_id, revision, file_path, license_filter)
+            ),
+        }
+
 
 def get_approved_training_datasets(
+    stream_keys: List[str],
+    registry: Any,
     source_tokens: Optional[Dict[str, int]] = None,
 ) -> List[Dict[str, Any]]:
-    from gajahmada_ai.gnnm.governance import filter_approved_stream_keys
+    from gajahmada_ai.gnnm.governance import DatasetGovernanceError, filter_approved_stream_keys
 
-    approved_sources = filter_approved_stream_keys(list(DATASET_STREAMS))
+    stream_dataset_ids = {
+        key: str(metadata.get("dataset_id") or "")
+        for key, metadata in DATASET_STREAMS.items()
+    }
+    approved_sources = filter_approved_stream_keys(stream_keys, registry, stream_dataset_ids)
+    if approved_sources != stream_keys:
+        rejected = [key for key in stream_keys if key not in set(approved_sources)]
+        raise DatasetGovernanceError(
+            "TRAINING_MANIFEST_SOURCE_NOT_ELIGIBLE",
+            f"Cannot manifest streams that are not currently eligible: {rejected}",
+        )
+
+    total_weight = sum(float(DATASET_STREAMS[key]["weight"]) for key in stream_keys)
     datasets = []
-    for stream_key in approved_sources:
+    for stream_key in stream_keys:
         stream = DATASET_STREAMS[stream_key]
-        dataset_id = stream.get("dataset_id")
-        if not dataset_id:
-            continue
-        token_count = None
-        if source_tokens is not None:
-            token_count = int(source_tokens.get(stream_key, 0))
-            if token_count <= 0:
-                continue
+        dataset_id = stream_dataset_ids[stream_key]
+        source = registry.get_source(dataset_id)
+        if source is None:
+            raise DatasetGovernanceError(
+                "TRAINING_MANIFEST_SOURCE_MISSING",
+                f"Registry source '{dataset_id}' disappeared while building the training manifest.",
+            )
+        if stream.get("revision") and (
+            source["version"] != stream["revision"]
+            or int(source["record_count"]) != int(stream["source_record_count"])
+            or source["source_url"] != stream["source_url"]
+            or (
+                stream.get("expected_license_identifier")
+                and source["license_identifier"] != stream["expected_license_identifier"]
+            )
+        ):
+            raise DatasetGovernanceError(
+                "TRAINING_MANIFEST_SOURCE_SNAPSHOT_MISMATCH",
+                f"Registry record '{dataset_id}' does not match the pinned dataset revision/filter.",
+            )
         datasets.append({
             "stream": stream_key,
             "dataset_id": dataset_id,
+            "hf_repo_id": stream.get("hf_repo_id") or dataset_id,
+            "dataset_name": source["dataset_name"],
+            "source_url": source["source_url"],
+            "version": source["version"],
+            "manifest_version": int(source["manifest_version"]),
+            "file_path": stream.get("file_path"),
+            "license_filter": stream.get("license_filter"),
+            "source_record_count": int(source["record_count"]),
+            "dataset_hash": source["dataset_hash"],
+            "license_identifier": source["license_identifier"],
+            "approval_status": source["approval_status"],
+            "technical_status": source["technical_status"],
+            "approved_by": source["reviewer"],
+            "reviewed_at": source["review_timestamp"],
             "config": stream.get("config"),
             "split": "train",
             "category": stream["category"],
             "sampling_weight": float(stream["weight"]),
-            "tokens_processed": token_count,
+            "effective_sampling_weight": float(stream["weight"]) / total_weight,
+            "tokens_processed": int(source_tokens.get(stream_key, 0)) if source_tokens is not None else None,
         })
     return datasets
+
+
+def training_manifest_sha256(training_datasets: List[Dict[str, Any]]) -> str:
+    manifest_sources = [
+        {key: value for key, value in dataset.items() if key != "tokens_processed"}
+        for dataset in training_datasets
+    ]
+    canonical = json.dumps(manifest_sources, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def summarize_training_mix(stream_keys: List[str]) -> Dict[str, Any]:
+    raw_weight_total = sum(float(DATASET_STREAMS[key]["weight"]) for key in stream_keys)
+    category_weights: Dict[str, float] = {}
+    for key in stream_keys:
+        stream = DATASET_STREAMS[key]
+        category = str(stream["category"])
+        category_weights[category] = category_weights.get(category, 0.0) + float(stream["weight"])
+    return {
+        "raw_weight_total": raw_weight_total,
+        "category_shares": {
+            category: weight / raw_weight_total
+            for category, weight in sorted(category_weights.items())
+        } if raw_weight_total else {},
+    }
 
 
 class MultiCategoryStreamingMixer:
@@ -995,6 +1133,8 @@ def export_checkpoint(
     source_tokens: Dict[str, int],
     category_tokens: Dict[str, int],
     doc_counts: Dict[str, int],
+    selected_stream_keys: List[str],
+    dataset_registry: Any,
     optimizer: Optional[Any] = None,
     scaler: Optional[Any] = None,
     scheduler_state: Optional[Dict[str, Any]] = None,
@@ -1004,6 +1144,13 @@ def export_checkpoint(
     push: bool = False,
     export_inference: bool = True,
 ) -> Dict[str, Any]:
+    training_datasets = get_approved_training_datasets(
+        selected_stream_keys,
+        dataset_registry,
+        source_tokens,
+    )
+    training_manifest_hash = training_manifest_sha256(training_datasets)
+
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.bumblecore.export import (
         export_inference_artifact,
@@ -1045,7 +1192,7 @@ def export_checkpoint(
             "rng_states": capture_all_rng_states(),
             "architecture_fingerprint": arch_fp,
             "resolved_provenance": {
-                "dataset_manifest_sha256": val_manifest_sha256 or "STREAMING_MIX_5CAT",
+                "dataset_manifest_sha256": training_manifest_hash,
                 "base_checkpoint_sha256": base_checkpoint_sha256,
             },
         }
@@ -1066,8 +1213,11 @@ def export_checkpoint(
             "category_tokens": category_tokens,
             "source_tokens": source_tokens,
             "source_documents": doc_counts,
+            "effective_mix": summarize_training_mix(selected_stream_keys),
         },
-        "training_datasets": get_approved_training_datasets(source_tokens),
+        "training_datasets": training_datasets,
+        "training_manifest_sha256": training_manifest_hash,
+        "dataset_manifest_sha256": training_manifest_hash,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -1112,7 +1262,7 @@ def export_checkpoint(
         metrics=run_meta,
         item_completeness=item_flags,
         provenance={
-            "dataset_manifest_sha256": val_manifest_sha256 or "STREAMING_MIX_5CAT",
+            "dataset_manifest_sha256": training_manifest_hash,
             "base_checkpoint_sha256": base_checkpoint_sha256,
         },
         architecture_fingerprint=arch_fp,
@@ -1230,7 +1380,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--resume-dir", default=None, help="Explicit local checkpoint/export directory to resume from.")
     p.add_argument("--resume-local", action="store_true", help="Auto-resume from local work-dir or runs/bumblecore_id5/export_latest.")
     p.add_argument("--val-jsonl", default=None, help="Optional held-out validation JSONL path (strictly disjoint from training mixer).")
-    p.add_argument("--allow-unapproved-streams", action="store_true", help="Allow unreviewed HF streams for non-production research only.")
     p.add_argument("--target-tokens", type=int, default=2_000_000)
     p.add_argument(
         "--until-total-tokens",
@@ -1282,13 +1431,6 @@ def assert_windows_host() -> None:
 def main() -> int:
     assert_windows_host()
     args = parse_args()
-    if args.dry_run_check:
-        cat_totals: Dict[str, float] = {}
-        for meta in DATASET_STREAMS.values():
-            cat_totals[meta["category"]] = round(cat_totals.get(meta["category"], 0.0) + meta["weight"], 4)
-        print(f"[DRY-RUN] {len(DATASET_STREAMS)} streams ready across 5 categories: {cat_totals}", flush=True)
-        return 0
-
     if args.probe_streams:
         failures = []
         for name, meta in DATASET_STREAMS.items():
@@ -1306,6 +1448,33 @@ def main() -> int:
         if failures:
             print(f"[PROBE] {len(failures)} stream(s) failed: {', '.join(failures)}", flush=True)
             return 2
+        return 0
+
+    from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, filter_approved_stream_keys
+
+    dataset_registry = DatasetGovernanceRegistry(require_postgres=True)
+    stream_dataset_ids = {
+        key: str(metadata.get("dataset_id") or "")
+        for key, metadata in DATASET_STREAMS.items()
+    }
+    selected_sources = filter_approved_stream_keys(
+        list(DATASET_STREAMS),
+        dataset_registry,
+        stream_dataset_ids,
+    )
+    if not selected_sources:
+        raise RuntimeError("The Supabase dataset governance registry approved no training streams.")
+    mix_summary = summarize_training_mix(selected_sources)
+    if args.dry_run_check:
+        print(
+            f"[DRY-RUN] PostgreSQL registry approved {len(selected_sources)}/{len(DATASET_STREAMS)} streams.",
+            flush=True,
+        )
+        print(
+            f"[DRY-RUN] Effective category shares: "
+            f"{ {key: round(value, 4) for key, value in mix_summary['category_shares'].items()} }",
+            flush=True,
+        )
         return 0
 
     training_lease = None
@@ -1420,20 +1589,6 @@ def main() -> int:
     val_seqs, forbidden_val_hashes, val_manifest_sha256 = build_disjoint_validation_sequences(
         tokenizer, seq_len=args.seq_len, val_seqs_count=args.val_seqs, val_jsonl_path=args.val_jsonl
     )
-
-    selected_sources = list(DATASET_STREAMS.keys())
-    if not args.allow_unapproved_streams:
-        try:
-            from gajahmada_ai.gnnm.governance import filter_approved_stream_keys
-
-            selected_sources = filter_approved_stream_keys(selected_sources)
-        except Exception as exc:
-            raise RuntimeError(
-                "Dataset governance could not verify the training streams; refusing to train "
-                "with an unfiltered dataset mixture."
-            ) from exc
-        if not selected_sources:
-            raise RuntimeError("Dataset governance approved no training streams.")
 
     mixer = MultiCategoryStreamingMixer(
         seed=42,
@@ -1563,6 +1718,8 @@ def main() -> int:
                     source_tokens=dict(packer.source_tokens),
                     category_tokens=dict(packer.category_tokens),
                     doc_counts=dict(mixer.doc_counts),
+                    selected_stream_keys=selected_sources,
+                    dataset_registry=dataset_registry,
                     optimizer=optimizer,
                     scaler=scaler,
                     scheduler_state={
@@ -1612,6 +1769,8 @@ def main() -> int:
             source_tokens=dict(packer.source_tokens),
             category_tokens=dict(packer.category_tokens),
             doc_counts=dict(mixer.doc_counts),
+            selected_stream_keys=selected_sources,
+            dataset_registry=dataset_registry,
             optimizer=optimizer,
             scaler=scaler,
             scheduler_state={

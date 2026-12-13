@@ -6,10 +6,48 @@ from types import ModuleType, SimpleNamespace
 import pytest
 
 from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_smoke_config
+from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, DatasetSourceRecord
 from gajahmada_ai.gnnm.model import HAS_TORCH, GNNMTransformer, torch
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 from scripts.colab_train_bumblecore_300m import _pull_checkpoint_from_hf
-from scripts.train_bumblecore_300m_local import _checkpoint_progress, export_checkpoint
+from scripts.train_bumblecore_300m_local import DATASET_STREAMS, _checkpoint_progress, export_checkpoint
+
+
+def _approved_training_registry(tmp_path):
+    stream = DATASET_STREAMS["fineweb2_id"]
+    dataset_id = stream["dataset_id"]
+    registry = DatasetGovernanceRegistry(db_path=str(tmp_path / "training-gov.db"))
+    registry.register_source(
+        DatasetSourceRecord(
+            dataset_id=dataset_id,
+            dataset_name="FineWeb test source",
+            source_url=f"https://huggingface.co/datasets/{dataset_id}",
+            publisher_owner="example-org",
+            version="1",
+            download_timestamp="2026-12-06T00:00:00Z",
+            license_identifier="MIT",
+            license_url="https://opensource.org/licenses/MIT",
+            copyright_info="Example",
+            terms_of_use="Open",
+            attribution_requirements="Attribution",
+            commercial_use_permission="ALLOWED",
+            redistribution_permission="ALLOWED",
+            derivative_work_permission="ALLOWED",
+            data_processing_method="normalized",
+            language="id",
+            domain_category="indonesian_language",
+            dataset_hash="a" * 64,
+            dataset_size_bytes=1000,
+            record_count=100,
+        )
+    )
+    registry.run_approval_pipeline(dataset_id)
+    registry.human_approve(
+        dataset_id,
+        reviewer="test-reviewer",
+        target_status="APPROVED_FOR_TRAINING",
+    )
+    return registry
 
 
 def test_missing_recovery_repo_is_created_private_for_fresh_colab_run(monkeypatch, tmp_path):
@@ -73,6 +111,7 @@ def test_colab_snapshot_only_checkpoint_export(tmp_path, monkeypatch, export_inf
     )
     cfg = build_bumblecore_smoke_config(vocab_size=tokenizer.vocab_size)
     model = GNNMTransformer(cfg)
+    registry = _approved_training_registry(tmp_path)
 
     result = export_checkpoint(
         model=model,
@@ -87,6 +126,8 @@ def test_colab_snapshot_only_checkpoint_export(tmp_path, monkeypatch, export_inf
         source_tokens={},
         category_tokens={},
         doc_counts={},
+        selected_stream_keys=["fineweb2_id"],
+        dataset_registry=registry,
         export_inference=export_inference,
     )
 
@@ -141,6 +182,7 @@ def test_full_recovery_checkpoint_upload_precedes_inference_export(tmp_path, mon
     )
     cfg = build_bumblecore_smoke_config(vocab_size=tokenizer.vocab_size)
     model = GNNMTransformer(cfg)
+    registry = _approved_training_registry(tmp_path)
 
     export_checkpoint(
         model=model,
@@ -155,6 +197,8 @@ def test_full_recovery_checkpoint_upload_precedes_inference_export(tmp_path, mon
         source_tokens={},
         category_tokens={},
         doc_counts={},
+        selected_stream_keys=["fineweb2_id"],
+        dataset_registry=registry,
         push=True,
     )
 

@@ -111,34 +111,39 @@ def generate_hf_model_card_charts(
 </svg>
 """
 
-    corpus_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="760" height="220" viewBox="0 0 760 220">
-  <rect width="760" height="220" rx="14" fill="#07111a" stroke="#1e3a5f" stroke-width="1.5"/>
-  <text x="28" y="34" fill="#e0f7ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">Target Pretraining Corpus Mix (3.2768B Tokens · 55% Source Cap)</text>
+    corpus_svg = """<svg xmlns="http://www.w3.org/2000/svg" width="760" height="252" viewBox="0 0 760 252">
+  <rect width="760" height="252" rx="14" fill="#07111a" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="28" y="34" fill="#e0f7ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="15" font-weight="700">Configured raw weights (normalized only across eligible streams)</text>
 
-  <text x="28" y="72" fill="#e2e8f0" font-family="sans-serif" font-size="13">Indonesian (id)</text>
-  <rect x="270" y="58" width="420" height="18" rx="4" fill="#0f172a"/>
-  <rect x="270" y="58" width="168" height="18" rx="4" fill="#06b6d4"/>
-  <text x="448" y="72" fill="#67e8f9" font-family="ui-monospace,monospace" font-size="12" font-weight="700">40%</text>
+  <text x="28" y="70" fill="#e2e8f0" font-family="sans-serif" font-size="12">Indonesian</text>
+  <rect x="270" y="56" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="56" width="110" height="16" rx="4" fill="#06b6d4"/>
+  <text x="386" y="69" fill="#67e8f9" font-family="ui-monospace,monospace" font-size="11" font-weight="700">26.2%</text>
 
-  <text x="28" y="104" fill="#e2e8f0" font-family="sans-serif" font-size="13">Multilingual (EN / MS / JV / SU)</text>
-  <rect x="270" y="90" width="420" height="18" rx="4" fill="#0f172a"/>
-  <rect x="270" y="90" width="84" height="18" rx="4" fill="#38bdf8"/>
-  <text x="364" y="104" fill="#7dd3fc" font-family="ui-monospace,monospace" font-size="12" font-weight="700">20%</text>
+  <text x="28" y="99" fill="#e2e8f0" font-family="sans-serif" font-size="12">Multilingual</text>
+  <rect x="270" y="85" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="85" width="52" height="16" rx="4" fill="#38bdf8"/>
+  <text x="328" y="98" fill="#7dd3fc" font-family="ui-monospace,monospace" font-size="11" font-weight="700">12.3%</text>
 
-  <text x="28" y="136" fill="#e2e8f0" font-family="sans-serif" font-size="13">Logical &amp; Math Reasoning</text>
-  <rect x="270" y="122" width="420" height="18" rx="4" fill="#0f172a"/>
-  <rect x="270" y="122" width="63" height="18" rx="4" fill="#818cf8"/>
-  <text x="343" y="136" fill="#a5b4fc" font-family="ui-monospace,monospace" font-size="12" font-weight="700">15%</text>
+  <text x="28" y="128" fill="#e2e8f0" font-family="sans-serif" font-size="12">Reasoning</text>
+  <rect x="270" y="114" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="114" width="42" height="16" rx="4" fill="#818cf8"/>
+  <text x="318" y="127" fill="#a5b4fc" font-family="ui-monospace,monospace" font-size="11" font-weight="700">10.0%</text>
 
-  <text x="28" y="168" fill="#e2e8f0" font-family="sans-serif" font-size="13">Encyclopedia &amp; Factual</text>
-  <rect x="270" y="154" width="420" height="18" rx="4" fill="#0f172a"/>
-  <rect x="270" y="154" width="63" height="18" rx="4" fill="#10b981"/>
-  <text x="343" y="168" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="12" font-weight="700">15%</text>
+  <text x="28" y="157" fill="#e2e8f0" font-family="sans-serif" font-size="12">Knowledge</text>
+  <rect x="270" y="143" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="143" width="152" height="16" rx="4" fill="#10b981"/>
+  <text x="428" y="156" fill="#6ee7b7" font-family="ui-monospace,monospace" font-size="11" font-weight="700">36.2%</text>
 
-  <text x="28" y="200" fill="#e2e8f0" font-family="sans-serif" font-size="13">Programming &amp; Code</text>
-  <rect x="270" y="186" width="420" height="18" rx="4" fill="#0f172a"/>
-  <rect x="270" y="186" width="42" height="18" rx="4" fill="#f59e0b"/>
-  <text x="322" y="200" fill="#fcd34d" font-family="ui-monospace,monospace" font-size="12" font-weight="700">10%</text>
+  <text x="28" y="186" fill="#e2e8f0" font-family="sans-serif" font-size="12">Programming</text>
+  <rect x="270" y="172" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="172" width="32" height="16" rx="4" fill="#f59e0b"/>
+  <text x="308" y="185" fill="#fcd34d" font-family="ui-monospace,monospace" font-size="11" font-weight="700">7.7%</text>
+
+  <text x="28" y="215" fill="#e2e8f0" font-family="sans-serif" font-size="12">Tourism</text>
+  <rect x="270" y="201" width="420" height="16" rx="4" fill="#0f172a"/>
+  <rect x="270" y="201" width="32" height="16" rx="4" fill="#e879f9"/>
+  <text x="308" y="214" fill="#f0abfc" font-family="ui-monospace,monospace" font-size="11" font-weight="700">7.7%</text>
 </svg>
 """
 
@@ -222,9 +227,10 @@ def generate_hf_model_card(
     training_datasets = (training_metadata or {}).get("training_datasets") or []
     dataset_section = ""
     dataset_ids = list(dict.fromkeys(
-        str(dataset.get("dataset_id") or "").strip()
+        str(dataset.get("hf_repo_id") or dataset.get("dataset_id") or "").strip()
         for dataset in training_datasets
-        if str(dataset.get("dataset_id") or "").strip()
+        if str(dataset.get("hf_repo_id") or dataset.get("dataset_id") or "").strip()
+        and str(dataset.get("source_url") or "").startswith("https://huggingface.co/datasets/")
     ))
     dataset_frontmatter = (
         "datasets:\n" + "".join(f"- {dataset_id}\n" for dataset_id in dataset_ids)
@@ -234,31 +240,44 @@ def generate_hf_model_card(
     if training_status == "TRAINED_WITH_PROVENANCE" and training_datasets:
         dataset_rows = []
         for dataset in training_datasets:
-            dataset_id = str(dataset.get("dataset_id") or "").strip()
+            dataset_id = str(dataset.get("hf_repo_id") or dataset.get("dataset_id") or "").strip()
             if not dataset_id:
                 continue
             config = str(dataset.get("config") or "default")
             tokens = dataset.get("tokens_processed")
             tokens_display = f"{int(tokens):,}" if tokens is not None else "Not recorded"
             weight = float(dataset.get("sampling_weight") or 0.0)
+            effective_weight = float(dataset.get("effective_sampling_weight") or 0.0)
             category = str(dataset.get("category") or "other").replace("_", " ").title()
             stream = str(dataset.get("stream") or dataset_id)
-            dataset_url = f"https://huggingface.co/datasets/{dataset_id}"
+            dataset_url = str(dataset.get("source_url") or f"https://huggingface.co/datasets/{dataset_id}")
             dataset_rows.append(
                 f"| {category} | [`{dataset_id}`]({dataset_url}) | `{config}` | "
-                f"`{weight:.2f}` | {tokens_display} | `{stream}` |"
+                f"`{weight:.2f}` | `{effective_weight:.1%}` | {tokens_display} | `{stream}` |"
             )
         if dataset_rows:
             dataset_section = (
                 "\n### Training Datasets Used\n\n"
-                "Sources below are the governance-approved pretraining streams. Sampling weights are "
-                "relative mixer weights, not percentages. Per-source token counts are shown only when "
+                "Sources below are the registry-approved pretraining streams used by the training mixer. "
+                "Effective share is normalized across approved streams. Per-source token counts are shown only when "
                 "the checkpoint provenance records them.\n\n"
-                "| Category | Dataset | Subset | Relative weight | Tokens processed | Stream |\n"
-                "| :--- | :--- | :--- | ---: | ---: | :--- |\n"
+                "| Category | Dataset | Subset | Raw weight | Effective share | Tokens processed | Stream |\n"
+                "| :--- | :--- | :--- | ---: | ---: | ---: | :--- |\n"
                 + "\n".join(dataset_rows)
                 + "\n"
             )
+
+    candidate_sources_section = """### Candidate Datasets Under Governance Review
+
+These are configured candidate sources, **not sources used for the published checkpoint above**. Every license slice remains blocked from training until its registry record passes technical validation and receives documented human approval. The raw candidate slot is `0.05` per repository; runtime shares depend on which streams are approved.
+
+| Candidate source | Pinned revision | Scope / license evidence |
+| :--- | :--- | :--- |
+| [Hoedhud/datasets-tourism](https://huggingface.co/datasets/Hoedhud/datasets-tourism) | `90d82ef05f0c048d5d43838b5d0623ba16a68d7c` | Row-level `CC-BY-4.0` and `CC-BY-SA-4.0 (Wikivoyage Contributors)` slices; pending registry review |
+| [Hoedhud/datasets-cybersecurity](https://huggingface.co/datasets/Hoedhud/datasets-cybersecurity) | `ad1a50ddf6de80f60473324db57f9bc705533377` | Mixed reference-framework / MITRE ATT&CK terms; each row-license slice requires review |
+| [Hoedhud/bitcoin-bips](https://huggingface.co/datasets/Hoedhud/bitcoin-bips) | `9441b98d1ebcf452f8c6b7a97a3f4641511bd3fd` | Per-BIP license slices; compound, public-domain, and unspecified labels require source-level review |
+
+"""
 
     return f"""---
 language:
@@ -403,17 +422,23 @@ flowchart LR
     H --> I["Auto-synced Model Card / HF release"]
 ```
 
-### Target Corpus Mix
+### Configured Raw Stream Weights
 {corpus_chart_block}
-| Corpus category | Target share |
-| :--- | ---: |
-| Indonesian (`id`) | 40% |
-| Multilingual (`en` / `ms` / `jv` / `su`) | 20% |
-| Logical and mathematical reasoning | 15% |
-| Encyclopedia and factual knowledge | 15% |
-| Programming (`python` / `js` / `ts` / `c++` / `sql`) | 10% |
-| **Total (3.2768B token budget, 55% source cap)** | **100%** |
+Raw weights are sampling weights, not percentages of batches. The stream mixer normalizes weights over eligible streams only.
 
+| Corpus category | Raw weight | Normalized share if all configured streams are eligible |
+| :--- | ---: | ---: |
+| Indonesian (`id`) | 0.34 | 26.2% |
+| Multilingual (`en` / `ms` / `jv` / `su`) | 0.16 | 12.3% |
+| Logical and mathematical reasoning | 0.13 | 10.0% |
+| Knowledge, including Bitcoin and cybersecurity | 0.47 | 36.2% |
+| Programming (`python` / `js` / `ts` / `c++` / `sql`) | 0.10 | 7.7% |
+| Tourism | 0.10 | 7.7% |
+| **Total configured weight** | **1.30** | **100%** |
+
+The six Bitcoin, tourism, and cybersecurity/BIP source slots together have a raw weight of `0.30` (23.1% if every configured stream is eligible). The actual effective mix is determined by registry-approved streams and recorded in each checkpoint's provenance; this current configuration does not retroactively describe the published checkpoint.
+
+{candidate_sources_section}
 {dataset_section}
 ## Limitations
 

@@ -3,8 +3,11 @@ Phase 3 Tests — Dataset License Governance, 12-Step Approval Pipeline & Checkp
 """
 from __future__ import annotations
 
+import sqlite3
+import sys
+from types import ModuleType
+
 from gajahmada_ai.gnnm.governance import (
-    STREAM_SOURCE_LICENSES,
     DatasetGovernanceError,
     DatasetGovernanceRegistry,
     DatasetSourceRecord,
@@ -109,8 +112,105 @@ def test_unknown_noncommercial_and_rejected_sources_blocked(tmp_path):
         except DatasetGovernanceError as exc:
             assert exc.code == "TRAINING_ELIGIBILITY_FAILED"
 
-    # Verify stream filter blocks offsec_cve & unreviewed community streams
-    filtered = filter_approved_stream_keys(list(STREAM_SOURCE_LICENSES.keys()))
-    assert "offsec_cve" not in filtered
-    assert "gsm8k" in filtered and "tydiqa" in filtered
+    approved = _sample_record("ds-approved", "MIT", "ALLOWED")
+    reg.register_source(approved)
+    reg.run_approval_pipeline("ds-approved")
+    reg.human_approve(
+        "ds-approved",
+        reviewer="lead-operator",
+        target_status="APPROVED_FOR_TRAINING",
+    )
+
+    technically_invalid = _sample_record("ds-invalid", "MIT", "ALLOWED")
+    reg.register_source(technically_invalid)
+    reg.run_approval_pipeline("ds-invalid", quality_passed=False)
+
+    filtered = filter_approved_stream_keys(
+        ["gsm8k", "community", "not_registered"],
+        reg,
+        {
+            "gsm8k": "ds-approved",
+            "community": "ds-invalid",
+            "not_registered": "ds-missing",
+        },
+    )
+    assert filtered == ["gsm8k"]
+    with reg._connect() as conn:
+        conn.execute(
+            "UPDATE dataset_sources SET dataset_hash = ? WHERE dataset_id = ?",
+            ("b" * 64, "ds-approved"),
+        )
+    assert filter_approved_stream_keys(
+        ["gsm8k"], reg, {"gsm8k": "ds-approved"}
+    ) == []
+
+    try:
+        filter_approved_stream_keys(["unmapped"], reg, {})
+        raise AssertionError("Expected missing stream dataset ID to block filtering")
+    except DatasetGovernanceError as exc:
+        assert exc.code == "STREAM_DATASET_ID_MISSING"
+
+    try:
+        with reg._connect() as conn:
+            conn.execute("UPDATE governance_audit_log SET action = 'TAMPERED'")
+        raise AssertionError("Expected the audit log to be append-only")
+    except sqlite3.IntegrityError as exc:
+        assert "append-only" in str(exc)
+
     assert len(reg.list_audit_log()) >= 4
+
+
+def test_training_eligibility_requires_postgres_registry_url(monkeypatch):
+    monkeypatch.delenv("GAJAHMADA_REGISTRY_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    try:
+        DatasetGovernanceRegistry(require_postgres=True)
+        raise AssertionError("Expected training to require the canonical PostgreSQL registry")
+    except DatasetGovernanceError as exc:
+        assert exc.code == "POSTGRES_REGISTRY_REQUIRED"
+
+
+def test_postgres_registry_requires_preapplied_supabase_schema(monkeypatch):
+    executed = []
+
+    class _Cursor:
+        def fetchone(self):
+            return {
+                "dataset_sources": "dataset_sources",
+                "dataset_manifests": None,
+                "checkpoint_lineage": "checkpoint_lineage",
+                "governance_audit_log": "governance_audit_log",
+            }
+
+    class _Connection:
+        def execute(self, query, _params=()):
+            executed.append(query)
+            return _Cursor()
+
+        def commit(self):
+            pass
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    fake_psycopg = ModuleType("psycopg")
+    fake_psycopg.__path__ = []
+    fake_psycopg.connect = lambda *_args, **_kwargs: _Connection()
+    fake_rows = ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    try:
+        DatasetGovernanceRegistry(
+            db_url="postgresql://registry.invalid/test",
+            require_postgres=True,
+        )
+        raise AssertionError("Expected missing PostgreSQL schema to block registry startup")
+    except DatasetGovernanceError as exc:
+        assert exc.code == "GOVERNANCE_SCHEMA_MISSING"
+    assert not any("CREATE TABLE" in query.upper() for query in executed)

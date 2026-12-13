@@ -97,7 +97,7 @@ gajahmada/
 │   │   ├── gkds/                        # GKDS 9-state registry, quality gate, mixture compliance, expansion & 3-suite benchmarks
 │   │   ├── data/huggingface/            # 13-module HF discovery, license validator, registry, quality/dedup, & mixer
 │   │   ├── recovery.py                  # 20-item atomic checkpointing & exact/best-effort/weights-only resume
-│   │   ├── governance.py                # 22-field source-level DatasetGovernanceRegistry & 12-step approval pipeline
+│   │   ├── governance.py                # Supabase PostgreSQL canonical registry, SQLite tests, 12-step approval pipeline
 │   │   └── quality.py                   # 12-point Quality Gate, 7-dim regression comparator, & 11-stage release lifecycle
 │   ├── integration/                     # UnifiedTrainingSurvivalCore, ModelTrainingAdapterRegistry, & BitcoinIntegrationBridge
 │   ├── inference_server/                # Standalone authenticated BumbleCore Native Inference FastAPI service

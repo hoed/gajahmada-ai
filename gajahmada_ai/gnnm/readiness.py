@@ -11,8 +11,9 @@ import os
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .governance import (
-    ELIGIBLE_TRAINING_STATUSES,
-    STREAM_SOURCE_LICENSES,
+    DatasetGovernanceError,
+    DatasetGovernanceRegistry,
+    filter_approved_stream_keys,
 )
 
 __all__ = [
@@ -34,29 +35,39 @@ class ReadinessError(ValueError):
         self.details = details or {}
 
 
-def resolve_training_streams(stream_keys: Sequence[str], *, fail_closed: bool = True) -> Dict[str, List[str]]:
-    """Split stream keys into approved and rejected by governance license status.
+def resolve_training_streams(
+    stream_keys: Sequence[str],
+    *,
+    registry: DatasetGovernanceRegistry,
+    stream_dataset_ids: Mapping[str, str],
+    fail_closed: bool = True,
+) -> Dict[str, List[str]]:
+    """Split streams using live dataset records and their technical/legal evidence."""
+    mapped_keys = [key for key in stream_keys if str(stream_dataset_ids.get(key, "")).strip()]
+    missing_keys = [key for key in stream_keys if key not in mapped_keys]
+    try:
+        approved = filter_approved_stream_keys(mapped_keys, registry, stream_dataset_ids)
+    except DatasetGovernanceError as exc:
+        raise ReadinessError(exc.code, str(exc), exc.details) from exc
 
-    With ``fail_closed=True`` a stream key that is not present in
-    ``STREAM_SOURCE_LICENSES`` (i.e. unknown provenance) is treated as rejected
-    rather than silently approved.
-    """
-    approved: List[str] = []
-    rejected: List[Dict[str, str]] = []
-    for key in stream_keys:
-        entry = STREAM_SOURCE_LICENSES.get(key)
-        if entry is None:
-            rejected.append({"key": key, "status": "UNKNOWN", "reason": "NO_LICENSE_RECORD"})
+    rejected: List[Dict[str, str]] = [
+        {"key": key, "status": "UNKNOWN", "reason": "NO_DATASET_ID"}
+        for key in missing_keys
+    ]
+    for key in mapped_keys:
+        if key in approved:
             continue
-        license_id, status = entry
-        if status in ELIGIBLE_TRAINING_STATUSES:
-            approved.append(key)
-        else:
-            rejected.append({"key": key, "status": status, "reason": "LICENSE_NOT_APPROVED"})
+        dataset_id = stream_dataset_ids[key]
+        source = registry.get_source(dataset_id)
+        rejected.append({
+            "key": key,
+            "status": str(source["approval_status"]) if source else "UNREGISTERED",
+            "reason": str(source["technical_status"]) if source else "NO_REGISTRY_RECORD",
+        })
     if fail_closed and not approved:
         raise ReadinessError(
             "NO_APPROVED_STREAMS",
-            "No dataset stream is approved for training; refusing to proceed.",
+            "No dataset stream passes the registry training gate; refusing to proceed.",
             {"rejected": rejected},
         )
     return {"approved": approved, "rejected": rejected}
@@ -206,6 +217,8 @@ def assert_publication_ready(
 def evaluate_readiness(
     stream_keys: Iterable[str],
     *,
+    registry: Optional[DatasetGovernanceRegistry] = None,
+    stream_dataset_ids: Optional[Mapping[str, str]] = None,
     env: Optional[Mapping[str, str]] = None,
     worker_count: int = 1,
     release: Optional[str] = None,
@@ -221,7 +234,16 @@ def evaluate_readiness(
     checks: Dict[str, Any] = {}
 
     try:
-        checks["governance"] = resolve_training_streams(list(stream_keys))
+        if registry is None or stream_dataset_ids is None:
+            raise ReadinessError(
+                "GOVERNANCE_REGISTRY_REQUIRED",
+                "A live DatasetGovernanceRegistry and stream-to-dataset mapping are required.",
+            )
+        checks["governance"] = resolve_training_streams(
+            list(stream_keys),
+            registry=registry,
+            stream_dataset_ids=stream_dataset_ids,
+        )
     except ReadinessError as exc:
         checks["governance"] = {"failed": exc.code, "details": exc.details}
 

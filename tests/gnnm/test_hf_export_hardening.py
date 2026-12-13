@@ -29,9 +29,53 @@ from gajahmada_ai.gnnm.bumblecore.export import (
     validate_hf_model_card,
     verify_export_import_parity,
 )
+from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, DatasetSourceRecord
 from gajahmada_ai.gnnm.model import HAS_TORCH, torch
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
-from scripts.train_bumblecore_300m_local import get_approved_training_datasets
+from scripts.train_bumblecore_300m_local import DATASET_STREAMS, get_approved_training_datasets
+
+
+def _approved_stream_registry(tmp_path, stream_keys):
+    registry = DatasetGovernanceRegistry(db_path=str(tmp_path / "training-gov.db"))
+    for index, key in enumerate(stream_keys):
+        stream = DATASET_STREAMS[key]
+        dataset_id = stream["dataset_id"]
+        source_url = (
+            dataset_id
+            if dataset_id.startswith("https://")
+            else f"https://huggingface.co/datasets/{dataset_id}"
+        )
+        registry.register_source(
+            DatasetSourceRecord(
+                dataset_id=dataset_id,
+                dataset_name=key,
+                source_url=source_url,
+                publisher_owner="example-org",
+                version="1.0",
+                download_timestamp="2026-12-06T00:00:00Z",
+                license_identifier="MIT",
+                license_url="https://opensource.org/licenses/MIT",
+                copyright_info="Example source",
+                terms_of_use="Open license",
+                attribution_requirements="Retain attribution",
+                commercial_use_permission="ALLOWED",
+                redistribution_permission="ALLOWED",
+                derivative_work_permission="ALLOWED",
+                data_processing_method="normalized",
+                language="id",
+                domain_category=stream["category"],
+                dataset_hash=f"{index + 1:064x}",
+                dataset_size_bytes=1000,
+                record_count=100,
+            )
+        )
+        registry.run_approval_pipeline(dataset_id)
+        registry.human_approve(
+            dataset_id,
+            reviewer="test-reviewer",
+            target_status="APPROVED_FOR_TRAINING",
+        )
+    return registry
 
 
 def test_model_card_validation_and_honest_untrained_labeling():
@@ -61,26 +105,35 @@ def test_model_card_validation_and_honest_untrained_labeling():
     assert "MODEL_CARD_FALSE_PRETRAINED_CLAIM" in res_forged["issues"]
 
 
-def test_model_card_includes_governance_approved_training_datasets():
+def test_model_card_manifest_uses_registry_and_includes_non_hf_sources(tmp_path):
     cfg = build_bumblecore_smoke_config(vocab_size=260)
-    datasets = get_approved_training_datasets()
+    stream_keys = ["fineweb2_id", "cc100_id"]
+    registry = _approved_stream_registry(tmp_path, stream_keys)
+    datasets = get_approved_training_datasets(stream_keys, registry)
     stream_names = {item["stream"] for item in datasets}
 
-    assert len(datasets) == 17
-    assert {"fineweb2_id", "mc4_id", "gsm8k", "codeparrot", "tourism_id"} <= stream_names
-    assert {"cc100_id", "offsec_cve", "pentest_qa", "id_newspapers"}.isdisjoint(stream_names)
+    assert stream_names == set(stream_keys)
+    assert all(stream.get("dataset_id") for stream in DATASET_STREAMS.values())
 
     card = generate_hf_model_card(
         cfg,
         training_metadata={
             "actual_steps": 1,
             "actual_tokens_processed": 100,
-            "training_datasets": get_approved_training_datasets({"fineweb2_id": 100}),
+            "training_datasets": get_approved_training_datasets(
+                stream_keys,
+                registry,
+                {"fineweb2_id": 100, "cc100_id": 10},
+            ),
         },
     )
     assert "### Training Datasets Used" in card
     assert "datasets:\n- HuggingFaceFW/fineweb-2\n" in card
     assert "[`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2)" in card
+    assert "https://data.statmt.org/cc-100/id.txt.xz" in card
+    assert "### Candidate Datasets Under Governance Review" in card
+    assert "not sources used for the published checkpoint" in card
+    assert "| **Total configured weight** | **1.30** | **100%** |" in card
     assert "100" in card
     assert "offsec_cve" not in card
     result = validate_hf_model_card(
@@ -89,6 +142,84 @@ def test_model_card_includes_governance_approved_training_datasets():
         expected_training_status="TRAINED_WITH_PROVENANCE",
     )
     assert result["valid"] is True, result["issues"]
+
+
+def test_curated_topic_sources_are_pinned_and_fit_the_raw_weight_budget():
+    candidates = [
+        stream for stream in DATASET_STREAMS.values()
+        if stream.get("hf_repo_id") in {
+            "Hoedhud/datasets-tourism",
+            "Hoedhud/datasets-cybersecurity",
+            "Hoedhud/bitcoin-bips",
+        }
+    ]
+    assert len(candidates) == 18
+    assert abs(sum(float(stream["weight"]) for stream in candidates) - 0.15) < 1e-12
+    for repo_id in {
+        "Hoedhud/datasets-tourism",
+        "Hoedhud/datasets-cybersecurity",
+        "Hoedhud/bitcoin-bips",
+    }:
+        repo_streams = [stream for stream in candidates if stream["hf_repo_id"] == repo_id]
+        assert len(repo_streams) > 0
+        assert abs(sum(float(stream["weight"]) for stream in repo_streams) - 0.05) < 1e-12
+        assert all(len(stream["revision"]) == 40 for stream in repo_streams)
+        assert all(stream["file_path"] == "data/chunks_train.jsonl" for stream in repo_streams)
+        assert all(stream["license_filter"] for stream in repo_streams)
+    assert abs(sum(float(stream["weight"]) for stream in DATASET_STREAMS.values()) - 1.30) < 1e-12
+
+
+def test_curated_candidate_manifest_enforces_registry_snapshot_and_license(tmp_path):
+    stream_key = "datasets_tourism_cc_by_4_0"
+    stream = DATASET_STREAMS[stream_key]
+    registry = DatasetGovernanceRegistry(db_path=str(tmp_path / "curated-gov.db"))
+    registry.register_source(
+        DatasetSourceRecord(
+            dataset_id=stream["dataset_id"],
+            dataset_name="Tourism CC-BY candidate",
+            source_url=stream["source_url"],
+            publisher_owner="Hoedhud",
+            version=stream["revision"],
+            download_timestamp="2026-12-11T00:00:00Z",
+            license_identifier=stream["expected_license_identifier"],
+            license_url="https://creativecommons.org/licenses/by/4.0/",
+            copyright_info="Upstream attribution verification pending",
+            terms_of_use="Pending review",
+            attribution_requirements="Attribution review pending",
+            commercial_use_permission="UNKNOWN",
+            redistribution_permission="UNKNOWN",
+            derivative_work_permission="UNKNOWN",
+            data_processing_method="Exact row-level license filter",
+            language="id",
+            domain_category="tourism",
+            dataset_hash="f" * 64,
+            dataset_size_bytes=4772,
+            record_count=5,
+        )
+    )
+    registry.run_approval_pipeline(stream["dataset_id"])
+    registry.human_approve(
+        stream["dataset_id"],
+        reviewer="test-reviewer",
+        target_status="APPROVED_FOR_TRAINING",
+    )
+
+    manifest = get_approved_training_datasets([stream_key], registry)[0]
+    assert manifest["hf_repo_id"] == "Hoedhud/datasets-tourism"
+    assert manifest["file_path"] == "data/chunks_train.jsonl"
+    assert manifest["license_filter"] == "CC-BY-4.0"
+    assert manifest["source_record_count"] == 5
+
+    with registry._connect() as conn:
+        conn.execute(
+            "UPDATE dataset_sources SET version = ? WHERE dataset_id = ?",
+            ("different-revision", stream["dataset_id"]),
+        )
+    try:
+        get_approved_training_datasets([stream_key], registry)
+        raise AssertionError("Expected mismatched registry snapshot to fail closed")
+    except ValueError as exc:
+        assert "TRAINING_MANIFEST_SOURCE_SNAPSHOT_MISMATCH" in str(exc)
 
 
 def test_validate_export_bundle_catches_tampering_and_vocab_mismatch(tmp_path):
