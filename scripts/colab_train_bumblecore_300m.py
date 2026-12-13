@@ -23,6 +23,7 @@ long as that account's Colab Secrets has the same HF_TOKEN.
 """
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 from pathlib import Path
@@ -43,8 +44,10 @@ def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> boo
     not an error. Any file that IS downloaded but fails validation downstream
     still raises, same "no silent weights-only fallback" policy as before.
     """
-    from huggingface_hub import HfApi, snapshot_download
-    from huggingface_hub.errors import RepositoryNotFoundError
+    _hub_mod = importlib.import_module("huggingface_hub")
+    HfApi = _hub_mod.HfApi
+    snapshot_download = _hub_mod.snapshot_download
+    RepositoryNotFoundError = importlib.import_module("huggingface_hub.errors").RepositoryNotFoundError
 
     print(f"[RECOVERY] Checking HF for a full recovery checkpoint at {recovery_repo_id} ...", flush=True)
     t0 = time.time()
@@ -84,12 +87,36 @@ def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> boo
         )
         return False
     try:
-        snapshot_download(
-            repo_id=recovery_repo_id,
-            repo_type="dataset",
-            local_dir=str(local_ckpt_dir),
-            token=token,
-        )
+        import json as _json
+
+        dl_kwargs: dict[str, Any] = {
+            "repo_id": recovery_repo_id,
+            "repo_type": "dataset",
+            "local_dir": str(local_ckpt_dir),
+            "token": token,
+        }
+        hf_hub_download = getattr(_hub_mod, "hf_hub_download", None)
+        if callable(hf_hub_download) and "latest_checkpoint.json" in files:
+            try:
+                ptr_file = hf_hub_download(
+                    repo_id=recovery_repo_id,
+                    filename="latest_checkpoint.json",
+                    repo_type="dataset",
+                    local_dir=str(local_ckpt_dir),
+                    token=token,
+                )
+                remote_ptr = _json.loads(Path(ptr_file).read_text(encoding="utf-8")) or {}
+                snap_rel = str(remote_ptr.get("snapshot_relpath") or "").replace("\\", "/").strip("/")
+                if snap_rel and any(f.startswith(f"{snap_rel}/") for f in files):
+                    dl_kwargs["allow_patterns"] = [
+                        "latest_checkpoint.json",
+                        "run_metadata.json",
+                        "checkpoint_manifest.json",
+                        f"{snap_rel}/*",
+                    ]
+            except Exception:
+                pass
+        snapshot_download(**dl_kwargs)
     except Exception as exc:  # noqa: BLE001 - repo-not-found varies by hub version
         raise RuntimeError(
             f"Could not download an existing recovery checkpoint from {recovery_repo_id}; "
@@ -157,7 +184,7 @@ def _ensure_token(required: bool) -> None:
     if os.environ.get("HF_TOKEN"):
         return
     try:
-        from google.colab import userdata
+        userdata = importlib.import_module("google.colab.userdata")
         token = userdata.get("HF_TOKEN")
     except Exception:
         token = None

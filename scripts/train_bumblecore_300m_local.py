@@ -103,13 +103,24 @@ def _clean_doc(text: str, is_code: bool = False, min_chars: int = 80) -> Optiona
     return cleaned
 
 
+def _import_hf_load_dataset():
+    mod = importlib.import_module("datasets")
+    fn = getattr(mod, "load_dataset", None)
+    if callable(fn):
+        return fn
+    raise ImportError(
+        "Hugging Face 'datasets' package is not installed in this Python environment "
+        "(resolved local './datasets/' directory instead). Install with: pip install 'datasets>=3.0.0'"
+    )
+
+
 def _stream_hf_text(
     repo: str,
     config_name: Optional[str],
     split: str,
     extractor: Callable[[Dict[str, Any]], Optional[str]],
 ) -> Iterator[str]:
-    load_dataset = importlib.import_module("datasets").load_dataset
+    load_dataset = _import_hf_load_dataset()
     ds = (
         load_dataset(repo, config_name, split=split, streaming=True)
         if config_name
@@ -140,7 +151,7 @@ def _extract_newspapers(row: Dict[str, Any]) -> Optional[str]:
 
 
 def stream_opus_id() -> Iterator[str]:
-    load_dataset = importlib.import_module("datasets").load_dataset
+    load_dataset = _import_hf_load_dataset()
     ds = load_dataset("Helsinki-NLP/opus-100", "en-id", split="train", streaming=True)
     block: List[str] = []
     flip = False
@@ -1018,30 +1029,79 @@ def _checkpoint_progress(src_dir: str) -> Tuple[int, int]:
     return prev_global_step, prev_tokens
 
 
-def resolve_checkpoint_source(args: argparse.Namespace) -> str:
-    """Resolve local resume directory or download minimal checkpoint from Hugging Face Hub."""
-    candidates: List[str] = []
-    if args.resume_dir:
-        candidates.append(args.resume_dir)
-    if args.resume_local:
-        candidates.extend(
-            [
-                os.path.join(args.work_dir, "checkpoint_latest"),
-                os.path.join(args.work_dir, "export_latest"),
-                os.path.join("runs", "bumblecore_id5", "export_latest"),
-            ]
-        )
-    for cand in candidates:
-        has_weights = os.path.isfile(os.path.join(cand, "model.safetensors")) or os.path.isfile(os.path.join(cand, "model.pt"))
-        if os.path.isfile(os.path.join(cand, "config.json")) and has_weights:
-            print(f"[INIT] Resuming from local checkpoint directory: {cand}", flush=True)
-            return cand
+def _resolve_hf_write_token() -> Optional[str]:
+    """Return HF_TOKEN env var or cached huggingface_hub login token."""
+    env_tok = os.environ.get("HF_TOKEN", "").strip()
+    if env_tok:
+        return env_tok
+    try:
+        get_token = getattr(importlib.import_module("huggingface_hub"), "get_token", None)
+        cached = (get_token() or "").strip() if callable(get_token) else ""
+        return cached or None
+    except Exception:
+        return None
 
+
+def _resolve_local_candidate_dir(cand: str) -> Optional[Tuple[str, int, bool]]:
+    """Resolve a flat or snapshot-only local checkpoint directory into `(resolved_dir, global_step, exact_resumable)`."""
+    if not cand or not os.path.isdir(cand):
+        return None
+    if (
+        os.path.isfile(os.path.join(cand, "latest_checkpoint.json"))
+        or os.path.isfile(os.path.join(cand, "checkpoint_manifest.json"))
+        or os.path.isdir(os.path.join(cand, "_snapshots"))
+    ):
+        try:
+            from gajahmada_ai.gnnm.recovery import AtomicCheckpointManager
+
+            resolved = AtomicCheckpointManager(cand).resolve_recoverable_checkpoint(allow_fallback=True)
+            r_dir = str(resolved["resolved_dir"])
+            manifest = resolved.get("manifest") or {}
+            step, _ = _checkpoint_progress(r_dir)
+            step = max(step, int(manifest.get("global_step") or 0))
+            exact = bool(
+                manifest.get("exact_resumable")
+                and os.path.isfile(os.path.join(r_dir, "trainer_state.pt"))
+                and os.path.isfile(os.path.join(r_dir, "stream_state.json"))
+            )
+            return r_dir, step, exact
+        except Exception:
+            pass
+    has_weights = os.path.isfile(os.path.join(cand, "model.safetensors")) or os.path.isfile(os.path.join(cand, "model.pt"))
+    if os.path.isfile(os.path.join(cand, "config.json")) and has_weights:
+        step, _ = _checkpoint_progress(cand)
+        exact = os.path.isfile(os.path.join(cand, "trainer_state.pt")) and os.path.isfile(os.path.join(cand, "stream_state.json"))
+        return cand, step, exact
+    return None
+
+
+def resolve_checkpoint_source(args: argparse.Namespace) -> str:
+    """Resolve local resume directory or download latest recovery/base checkpoint from Hugging Face Hub."""
+    if args.resume_dir:
+        explicit = _resolve_local_candidate_dir(args.resume_dir)
+        if explicit is not None:
+            print(f"[INIT] Resuming from explicit checkpoint directory: {explicit[0]} (step={explicit[1]:,})", flush=True)
+            return explicit[0]
+
+    local_best: Optional[Tuple[str, int, bool]] = None
     if args.resume_local:
-        token = os.environ.get("HF_TOKEN", "").strip()
+        for cand in (
+            os.path.join(args.work_dir, "checkpoint_latest"),
+            os.path.join(args.work_dir, "export_latest"),
+            os.path.join("runs", "bumblecore_id5", "export_latest"),
+        ):
+            resolved_cand = _resolve_local_candidate_dir(cand)
+            if resolved_cand is not None:
+                if local_best is None or (resolved_cand[2], resolved_cand[1]) > (local_best[2], local_best[1]):
+                    local_best = resolved_cand
+
+        token = _resolve_hf_write_token() if getattr(args, "push", True) else None
         if token:
-            from huggingface_hub import HfApi, snapshot_download
-            from huggingface_hub.errors import RepositoryNotFoundError
+            _hub_mod = importlib.import_module("huggingface_hub")
+            HfApi = _hub_mod.HfApi
+            hf_hub_download = getattr(_hub_mod, "hf_hub_download", None)
+            snapshot_download = _hub_mod.snapshot_download
+            RepositoryNotFoundError = importlib.import_module("huggingface_hub.errors").RepositoryNotFoundError
             from gajahmada_ai.gnnm.recovery import AtomicCheckpointManager
 
             recovery_repo_id = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip() or f"{args.repo_id}-recovery"
@@ -1078,13 +1138,59 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
             )
             if has_recovery:
                 recovery_dir = os.path.join(args.work_dir, "hf_recovery")
-                print(f"[RECOVERY] Downloading full checkpoint from {recovery_repo_id} ...", flush=True)
-                snapshot_download(
-                    repo_id=recovery_repo_id,
-                    repo_type="dataset",
-                    local_dir=recovery_dir,
-                    token=token,
-                )
+                remote_ptr: Dict[str, Any] = {}
+                if callable(hf_hub_download) and "latest_checkpoint.json" in files:
+                    try:
+                        ptr_path = hf_hub_download(
+                            repo_id=recovery_repo_id,
+                            filename="latest_checkpoint.json",
+                            repo_type="dataset",
+                            local_dir=recovery_dir,
+                            token=token,
+                        )
+                        with open(ptr_path, "r", encoding="utf-8") as pf:
+                            remote_ptr = json.load(pf) or {}
+                    except Exception:
+                        remote_ptr = {}
+
+                remote_step = int(remote_ptr.get("global_step") or 0)
+                if (
+                    local_best is not None
+                    and local_best[2]
+                    and remote_step > 0
+                    and local_best[1] >= remote_step
+                ):
+                    print(
+                        f"[INIT] Local exact checkpoint (step={local_best[1]:,}) >= HF recovery "
+                        f"(step={remote_step:,}); resuming from {local_best[0]}",
+                        flush=True,
+                    )
+                    return local_best[0]
+
+                if local_best is not None and remote_step > local_best[1]:
+                    print(
+                        f"[RECOVERY] HF recovery (step={remote_step:,}) is newer than local checkpoint "
+                        f"(step={local_best[1]:,}); syncing latest progress from {recovery_repo_id} ...",
+                        flush=True,
+                    )
+                else:
+                    print(f"[RECOVERY] Downloading full checkpoint from {recovery_repo_id} ...", flush=True)
+
+                snap_rel = str(remote_ptr.get("snapshot_relpath") or "").replace("\\", "/").strip("/")
+                dl_kwargs: Dict[str, Any] = {
+                    "repo_id": recovery_repo_id,
+                    "repo_type": "dataset",
+                    "local_dir": recovery_dir,
+                    "token": token,
+                }
+                if snap_rel and any(f.startswith(f"{snap_rel}/") for f in files):
+                    dl_kwargs["allow_patterns"] = [
+                        "latest_checkpoint.json",
+                        "run_metadata.json",
+                        "checkpoint_manifest.json",
+                        f"{snap_rel}/*",
+                    ]
+                snapshot_download(**dl_kwargs)
                 resolved = AtomicCheckpointManager(recovery_dir).resolve_recoverable_checkpoint(
                     allow_fallback=True
                 )
@@ -1100,20 +1206,25 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
                 )
                 return str(resolved["resolved_dir"])
 
+        if local_best is not None:
+            print(f"[INIT] Resuming from local checkpoint directory: {local_best[0]} (step={local_best[1]:,})", flush=True)
+            return local_best[0]
+
     snapshot_download = importlib.import_module("huggingface_hub").snapshot_download
     src_dir = os.path.join(args.work_dir, "hf_source")
+    hf_tok = _resolve_hf_write_token()
     print(f"[INIT] Downloading base checkpoint from {args.repo_id} ...", flush=True)
     snapshot_download(
         repo_id=args.repo_id,
         local_dir=src_dir,
-        token=os.environ.get("HF_TOKEN"),
+        token=hf_tok,
         allow_patterns=["config.json", "tokenizer.json", "artifact_manifest.json", "model.safetensors"],
     )
     if not os.path.isfile(os.path.join(src_dir, "model.safetensors")):
         snapshot_download(
             repo_id=args.repo_id,
             local_dir=src_dir,
-            token=os.environ.get("HF_TOKEN"),
+            token=hf_tok,
             allow_patterns=["model.pt"],
         )
     return src_dir
@@ -1280,7 +1391,7 @@ def export_checkpoint(
     api = None
     if push:
         HfApi = importlib.import_module("huggingface_hub").HfApi
-        api = HfApi(token=os.environ.get("HF_TOKEN"))
+        api = HfApi(token=_resolve_hf_write_token())
         recovery_repo_id = (
             os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
             or f"{repo_id}-recovery"
@@ -1297,14 +1408,39 @@ def export_checkpoint(
                 exist_ok=True,
                 private=True,
             )
+            snaps_root = os.path.join(ckpt_dir, "_snapshots")
+            retained_snaps = (
+                {name for name in os.listdir(snaps_root) if name.startswith("step_")}
+                if os.path.isdir(snaps_root)
+                else set()
+            )
+            stale_patterns: List[str] = []
+            if hasattr(api, "list_repo_files") and retained_snaps:
+                try:
+                    remote_files = api.list_repo_files(repo_id=recovery_repo_id, repo_type="dataset")
+                    stale_snaps = {
+                        parts[1]
+                        for rf in remote_files
+                        if rf.startswith("_snapshots/step_")
+                        and len((parts := rf.split("/"))) >= 3
+                        and parts[1] not in retained_snaps
+                    }
+                    stale_patterns = [f"_snapshots/{snap}/*" for snap in sorted(stale_snaps)]
+                except Exception:
+                    stale_patterns = []
+
+            upload_kwargs: Dict[str, Any] = {
+                "repo_id": recovery_repo_id,
+                "repo_type": "dataset",
+                "folder_path": ckpt_dir,
+                "commit_message": f"Full recovery checkpoint (step {global_step:,})",
+            }
+            if stale_patterns:
+                upload_kwargs["delete_patterns"] = stale_patterns
+
             for attempt in range(1, 4):
                 try:
-                    api.upload_folder(
-                        repo_id=recovery_repo_id,
-                        repo_type="dataset",
-                        folder_path=ckpt_dir,
-                        commit_message=f"Full recovery checkpoint (step {global_step:,})",
-                    )
+                    api.upload_folder(**upload_kwargs)
                     print(f"[RECOVERY][HUB] Full checkpoint uploaded to {recovery_repo_id}.", flush=True)
                     break
                 except Exception as exc:
@@ -1402,7 +1538,7 @@ def parse_args() -> argparse.Namespace:
         dest="push",
         action="store_true",
         default=True,
-        help="Push checkpoints to --repo-id every --push-every-steps steps and at each 10%-of-target milestone (default ON per 2026-12-11 policy; requires HF_TOKEN).",
+        help="Push checkpoints to --repo-id every --push-every-steps steps and at each 10%%-of-target milestone (default ON per 2026-12-11 policy; requires HF_TOKEN).",
     )
     p.add_argument("--no-push", dest="push", action="store_false", help="Disable HF uploads (offline runs only).")
     p.add_argument("--push-every-steps", type=int, default=25, help="Upload interval in steps (policy: 25).")
@@ -1492,10 +1628,9 @@ def main() -> int:
     if args.push:
         import atexit
 
-        from huggingface_hub import get_token
         from scripts.hf_training_lease import HuggingFaceTrainingLease
 
-        token = os.environ.get("HF_TOKEN", "").strip() or get_token()
+        token = _resolve_hf_write_token()
         if not token:
             raise RuntimeError(
                 "HF_TOKEN or a cached Hugging Face write token is required. "

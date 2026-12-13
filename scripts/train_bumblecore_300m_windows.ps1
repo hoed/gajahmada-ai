@@ -70,7 +70,7 @@ if (-not (Test-Path $venvPython)) {
 Write-Host "[SETUP] Memastikan dependencies (torch CUDA, datasets, hub, safetensors, httpx) ..."
 & $venvPython -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cu124
 if ($LASTEXITCODE -ne 0) { throw "Instalasi PyTorch CUDA gagal." }
-& $venvPython -m pip install --quiet "datasets>=3.0.0,<5.0.0" "safetensors>=0.4.3" "huggingface_hub>=0.25.0,<3.0.0" "httpx>=0.27.0"
+& $venvPython -m pip install --quiet "datasets>=3.0.0,<5.0.0" "safetensors>=0.4.3" "huggingface_hub>=0.25.0,<3.0.0" "httpx>=0.27.0" "psycopg[binary]>=3.1.18"
 if ($LASTEXITCODE -ne 0) { throw "Instalasi dependency training gagal." }
 $torchVer = & $venvPython -c "import torch; print(torch.__version__, 'cuda=', torch.cuda.is_available())"
 Write-Host "[OK] torch: $torchVer"
@@ -93,6 +93,26 @@ if (-not $env:HF_TOKEN -and -not ($TrainerArgs -contains "--no-push")) {
     if (-not $tok) { throw "HF_TOKEN wajib: kebijakan training mengharuskan upload ke HF tiap 25 step / 10% milestone." }
     $env:HF_TOKEN = $tok.Trim()
     }
+}
+
+# --- 6b. GAJAHMADA_REGISTRY_DATABASE_URL (Supabase PostgreSQL Governance) ----
+if (-not ($TrainerArgs -contains "--probe-streams")) {
+    if (-not $env:GAJAHMADA_REGISTRY_DATABASE_URL) {
+        Write-Host "[GOVERNANCE] GAJAHMADA_REGISTRY_DATABASE_URL belum diset." -ForegroundColor Yellow
+        $regUrl = Read-Host "Tempel GAJAHMADA_REGISTRY_DATABASE_URL (Supabase PostgreSQL pooler URI)"
+        if (-not $regUrl) {
+            throw "GAJAHMADA_REGISTRY_DATABASE_URL wajib untuk memeriksa/mencatat governance dataset di Supabase PostgreSQL."
+        }
+        $env:GAJAHMADA_REGISTRY_DATABASE_URL = $regUrl.Trim()
+    }
+    $regCheck = & $venvPython -c "import os; from urllib.parse import urlsplit; u = os.environ.get('GAJAHMADA_REGISTRY_DATABASE_URL',''); p = urlsplit(u); print('FRAGMENT' if p.fragment else ('BAD_SCHEME' if p.scheme not in ('postgres','postgresql') or not p.hostname else 'OK'))"
+    if ($regCheck -eq "FRAGMENT") {
+        throw "GAJAHMADA_REGISTRY_DATABASE_URL mengandung karakter '#' yang belum di-URL-encode (ubah '#' pada password menjadi '%23')."
+    }
+    if ($regCheck -ne "OK") {
+        throw "GAJAHMADA_REGISTRY_DATABASE_URL harus berupa PostgreSQL URI yang valid (postgresql://...)."
+    }
+    Write-Host "[OK] GAJAHMADA_REGISTRY_DATABASE_URL tervalidasi."
 }
 
 # --- 7. Launch training -------------------------------------------------------

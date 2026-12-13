@@ -204,3 +204,133 @@ def test_full_recovery_checkpoint_upload_precedes_inference_export(tmp_path, mon
 
     assert events.index("recovery_upload") < events.index("inference_export")
     assert events.index("inference_export") < events.index("inference_upload")
+
+
+def test_resolve_checkpoint_source_prefers_newer_hf_recovery_over_stale_local(tmp_path, monkeypatch):
+    from pathlib import Path
+    from scripts.train_bumblecore_300m_local import resolve_checkpoint_source
+
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    local_ckpt = tmp_path / "work" / "checkpoint_latest"
+    local_ckpt.mkdir(parents=True)
+    for fn, body in (
+        ("config.json", "{}"),
+        ("model.pt", "w"),
+        ("trainer_state.pt", "t"),
+        ("stream_state.json", "{}"),
+        ("run_metadata.json", '{"global_step": 7750, "actual_tokens_processed": 1000}'),
+    ):
+        (local_ckpt / fn).write_text(body, encoding="utf-8")
+
+    downloaded_calls = []
+
+    class _FakeApi:
+        def __init__(self, token=None):
+            assert token == "hf_cached_win_token"
+
+        def list_repo_files(self, **_kwargs):
+            return ["latest_checkpoint.json", "_snapshots/step_00008100/model.pt"]
+
+        def repo_info(self, **_kwargs):
+            return SimpleNamespace(private=True)
+
+    def fake_hf_hub_download(*, local_dir, filename, **_kwargs):
+        p = Path(local_dir) / filename
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('{"global_step": 8100, "snapshot_relpath": "_snapshots/step_00008100"}', encoding="utf-8")
+        return str(p)
+
+    def fake_snapshot_download(**kwargs):
+        downloaded_calls.append(kwargs)
+        snap = Path(kwargs["local_dir"]) / "_snapshots" / "step_00008100"
+        snap.mkdir(parents=True, exist_ok=True)
+        (snap / "model.pt").write_text("new", encoding="utf-8")
+
+    hub = ModuleType("huggingface_hub")
+    hub.HfApi = _FakeApi
+    hub.get_token = lambda: "hf_cached_win_token"
+    hub.hf_hub_download = fake_hf_hub_download
+    hub.snapshot_download = fake_snapshot_download
+    errors = ModuleType("huggingface_hub.errors")
+    errors.RepositoryNotFoundError = Exception
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.errors", errors)
+
+    import gajahmada_ai.gnnm.recovery as rec_mod
+
+    monkeypatch.setattr(
+        rec_mod.AtomicCheckpointManager,
+        "resolve_recoverable_checkpoint",
+        lambda self, allow_fallback=True: {
+            "resolved_dir": str(Path(self.root_dir) / "_snapshots" / "step_00008100"),
+            "manifest": {"global_step": 8100, "exact_resumable": True},
+        },
+    )
+
+    args = SimpleNamespace(
+        resume_dir=None,
+        resume_local=True,
+        work_dir=str(tmp_path / "work"),
+        repo_id="Hoedhud/GNNM_bumblecore_300m",
+        push=True,
+    )
+    resolved = resolve_checkpoint_source(args)
+    assert resolved.endswith("step_00008100")
+    assert len(downloaded_calls) == 1
+    assert "_snapshots/step_00008100/*" in downloaded_calls[0]["allow_patterns"]
+
+
+def test_resolve_checkpoint_source_keeps_local_when_up_to_date_vs_hf_recovery(tmp_path, monkeypatch):
+    from pathlib import Path
+    from scripts.train_bumblecore_300m_local import resolve_checkpoint_source
+
+    monkeypatch.setenv("HF_TOKEN", "hf_test_tok")
+    local_ckpt = tmp_path / "work" / "checkpoint_latest"
+    local_ckpt.mkdir(parents=True)
+    for fn, body in (
+        ("config.json", "{}"),
+        ("model.pt", "w"),
+        ("trainer_state.pt", "t"),
+        ("stream_state.json", "{}"),
+        ("run_metadata.json", '{"global_step": 8125, "actual_tokens_processed": 2000}'),
+    ):
+        (local_ckpt / fn).write_text(body, encoding="utf-8")
+
+    class _FakeApi:
+        def __init__(self, token=None):
+            pass
+
+        def list_repo_files(self, **_kwargs):
+            return ["latest_checkpoint.json", "_snapshots/step_00008100/model.pt"]
+
+        def repo_info(self, **_kwargs):
+            return SimpleNamespace(private=True)
+
+    def fake_hf_hub_download(*, local_dir, filename, **_kwargs):
+        p = Path(local_dir) / filename
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('{"global_step": 8100, "snapshot_relpath": "_snapshots/step_00008100"}', encoding="utf-8")
+        return str(p)
+
+    def fail_if_downloaded(**_kwargs):
+        raise AssertionError("Should not download full snapshot when local exact checkpoint is >= HF recovery")
+
+    hub = ModuleType("huggingface_hub")
+    hub.HfApi = _FakeApi
+    hub.get_token = lambda: "hf_test_tok"
+    hub.hf_hub_download = fake_hf_hub_download
+    hub.snapshot_download = fail_if_downloaded
+    errors = ModuleType("huggingface_hub.errors")
+    errors.RepositoryNotFoundError = Exception
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.errors", errors)
+
+    args = SimpleNamespace(
+        resume_dir=None,
+        resume_local=True,
+        work_dir=str(tmp_path / "work"),
+        repo_id="Hoedhud/GNNM_bumblecore_300m",
+        push=True,
+    )
+    resolved = resolve_checkpoint_source(args)
+    assert resolved == str(local_ckpt)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import importlib
 import json
 import os
 import socket
@@ -31,7 +32,7 @@ class HuggingFaceTrainingLease:
         if lease_seconds < 3 * renew_interval:
             raise ValueError("lease_seconds must be at least three times renew_interval.")
 
-        from huggingface_hub import HfApi
+        HfApi = importlib.import_module("huggingface_hub").HfApi
 
         self.repo_id = repo_id
         self.lease_repo_id = lease_repo_id or os.environ.get(
@@ -70,7 +71,7 @@ class HuggingFaceTrainingLease:
             )
 
     def _read_current_lease(self, revision: str) -> Optional[dict[str, Any]]:
-        from huggingface_hub import hf_hub_download
+        hf_hub_download = importlib.import_module("huggingface_hub").hf_hub_download
 
         files = self.api.list_repo_files(
             repo_id=self.lease_repo_id, repo_type="dataset", revision=revision
@@ -91,7 +92,9 @@ class HuggingFaceTrainingLease:
         return current
 
     def _commit_lease(self, *, acquire: bool = False, release: bool = False) -> None:
-        from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+        _hub_mod = importlib.import_module("huggingface_hub")
+        CommitOperationAdd = _hub_mod.CommitOperationAdd
+        CommitOperationDelete = _hub_mod.CommitOperationDelete
 
         info = self.api.repo_info(repo_id=self.lease_repo_id, repo_type="dataset")
         current = self._read_current_lease(info.sha)

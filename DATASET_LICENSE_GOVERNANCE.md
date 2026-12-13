@@ -39,3 +39,13 @@ Each raw `license` field value is isolated into its own stream and registry reco
 After applying `supabase/migrations/001_dataset_governance_registry.sql`, run `python scripts/register_bumblecore_curated_candidates.py`. The command fingerprints the pinned JSONL rows in memory and inserts missing records through `register_source()`, leaving every new entry at `UNKNOWN` / `TECHNICAL_UNVERIFIED`; it does not run technical validation or human approval. Exact pinned revision, file, row count, hash, and license-field checks are enforced at manifest creation. Review each slice through the normal approval pipeline before training.
 
 The registration command does not upload corpus files. Hugging Face `training-lock` stores concurrency lease metadata; the separate recovery repository stores resumable checkpoint state. Neither repository is a dataset destination.
+
+## 4. Operator Governance CLI (`scripts/manage_bumblecore_governance.py`)
+
+Use `python scripts/manage_bumblecore_governance.py` with `GAJAHMADA_REGISTRY_DATABASE_URL` configured to inspect and advance sources through the 12-step pipeline:
+
+- `status`: display each stream's `technical_status`, `approval_status`, `license_identifier`, and blocking reason.
+- `register-baseline`: inspect upstream HF/HTTP metadata (and optional 1-doc stream sample probe) for baseline streams and register them as `UNKNOWN` / `TECHNICAL_UNVERIFIED` without auto-approving.
+- `set-license`: record a verified SPDX license identifier and URL for a registered source whose upstream tag was missing or ambiguous (`UNKNOWN`), resetting status for re-validation.
+- `validate`: execute Steps 1–9 (`run_approval_pipeline`).
+- `approve`: execute Step 10 (`human_approve`) and Step 11 (`generate_dataset_manifest`) for explicitly chosen `--stream` or `--dataset-id` targets with `--reviewer` and `--notes`.
