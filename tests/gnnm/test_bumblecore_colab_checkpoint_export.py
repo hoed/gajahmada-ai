@@ -98,3 +98,65 @@ def test_colab_snapshot_only_checkpoint_export(tmp_path, monkeypatch, export_inf
         assert (tmp_path / "inference" / "model.pt").is_file()
     else:
         assert result["global_step"] == 1
+
+
+@pytest.mark.skipif(not HAS_TORCH, reason="PyTorch required for checkpoint export")
+def test_full_recovery_checkpoint_upload_precedes_inference_export(tmp_path, monkeypatch):
+    assert torch is not None
+    events = []
+
+    class _FakeApi:
+        def __init__(self, token=None):
+            pass
+
+        def create_repo(self, **_kwargs):
+            events.append("create_recovery_repo")
+
+        def upload_folder(self, *, repo_type, **_kwargs):
+            events.append("recovery_upload" if repo_type == "dataset" else "inference_upload")
+
+    hub = ModuleType("huggingface_hub")
+    hub.HfApi = _FakeApi
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setenv("BUMBLECORE_SYNC_ROOT", "0")
+    monkeypatch.setenv("BUMBLECORE_EXPORT_DIR", str(tmp_path / "inference"))
+
+    from gajahmada_ai.gnnm.bumblecore import export as export_module
+
+    def fake_export(*_args, **_kwargs):
+        events.append("inference_export")
+        return {"training_status": "TRAINED_WITH_PROVENANCE"}
+
+    def fake_parity(*_args, **_kwargs):
+        events.append("inference_parity")
+        return {"parity_verified": True}
+
+    monkeypatch.setattr(export_module, "export_inference_artifact", fake_export)
+    monkeypatch.setattr(export_module, "verify_export_tensor_parity_lowmem", fake_parity)
+
+    tokenizer = GNNMBPETokenizer()
+    tokenizer.train(
+        ["GajahMada BumbleCore adalah model bahasa Indonesia."] * 4,
+        target_vocab_size=320,
+    )
+    cfg = build_bumblecore_smoke_config(vocab_size=tokenizer.vocab_size)
+    model = GNNMTransformer(cfg)
+
+    export_checkpoint(
+        model=model,
+        cfg=cfg,
+        tokenizer=tokenizer,
+        repo_id="test/bumblecore",
+        work_dir=str(tmp_path / "work"),
+        global_step=1,
+        session_steps=1,
+        total_tokens_processed=2048,
+        val_loss=1.0,
+        source_tokens={},
+        category_tokens={},
+        doc_counts={},
+        push=True,
+    )
+
+    assert events.index("recovery_upload") < events.index("inference_export")
+    assert events.index("inference_export") < events.index("inference_upload")

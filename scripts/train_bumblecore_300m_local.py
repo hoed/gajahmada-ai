@@ -1127,54 +1127,18 @@ def export_checkpoint(
 
     atomic_write_json(os.path.join(ckpt_dir, "run_metadata.json"), run_meta)
 
-    if not export_inference:
-        return ckpt_manifest
-
-    export_source_dir = ckpt_dir
-    if not sync_root:
-        resolved_ckpt = mgr.resolve_recoverable_checkpoint(allow_fallback=True)
-        export_source_dir = resolved_ckpt["resolved_dir"]
-
-    print("[CKPT] Building inference artifact from the committed snapshot ...", flush=True)
-    manifest = export_inference_artifact(
-        source_checkpoint_dir=export_source_dir,
-        export_dir=export_dir,
-        repo_id=repo_id,
-        training_metadata=run_meta,
-        require_trained=True,
-    )
-    print("[CKPT] Verifying inference artifact tensor parity ...", flush=True)
-    if os.environ.get("BUMBLECORE_FULL_PARITY", "0").strip() == "1":
-        parity = verify_export_import_parity(export_source_dir, export_dir)
-    else:
-        parity = verify_export_tensor_parity_lowmem(export_source_dir, export_dir)
-    gc.collect()
-    if not parity.get("parity_verified"):
-        raise RuntimeError(f"Export parity verification failed: {parity}")
-
+    api = None
     if push:
         HfApi = importlib.import_module("huggingface_hub").HfApi
         api = HfApi(token=os.environ.get("HF_TOKEN"))
-        msg = (
-            f"Continue pretraining BumbleCore-300M 5-category mix "
-            f"(step {global_step:,}, {total_tokens_processed:,} tokens, val_loss={val_loss:.5f})"
-        )
-        print(f"[HUB] Uploading verified bundle to {repo_id}: {msg}", flush=True)
-        # Upload failures must never kill training: the full recovery checkpoint is already saved.
-        for attempt in range(1, 4):
-            try:
-                api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
-                print(f"[HUB] Upload OK (attempt {attempt}).", flush=True)
-                break
-            except Exception as exc:  # network / rate-limit / Hub errors
-                print(f"[HUB][WARN] Upload attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
-                if attempt < 3:
-                    time.sleep(15 * attempt)
-        else:
-            print("[HUB][WARN] Upload skipped for this checkpoint; training continues.", flush=True)
         recovery_repo_id = (
             os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
             or f"{repo_id}-recovery"
+        )
+        print(
+            f"[RECOVERY][HUB] Uploading committed full checkpoint to {recovery_repo_id} "
+            f"before inference export (step {global_step:,}) ...",
+            flush=True,
         )
         try:
             api.create_repo(
@@ -1213,6 +1177,50 @@ def export_checkpoint(
                 f"{type(exc).__name__}: {exc}",
                 flush=True,
             )
+
+    if not export_inference:
+        return ckpt_manifest
+
+    export_source_dir = ckpt_dir
+    if not sync_root:
+        resolved_ckpt = mgr.resolve_recoverable_checkpoint(allow_fallback=True)
+        export_source_dir = resolved_ckpt["resolved_dir"]
+
+    print("[CKPT] Building inference artifact from the committed snapshot ...", flush=True)
+    manifest = export_inference_artifact(
+        source_checkpoint_dir=export_source_dir,
+        export_dir=export_dir,
+        repo_id=repo_id,
+        training_metadata=run_meta,
+        require_trained=True,
+    )
+    print("[CKPT] Verifying inference artifact tensor parity ...", flush=True)
+    if os.environ.get("BUMBLECORE_FULL_PARITY", "0").strip() == "1":
+        parity = verify_export_import_parity(export_source_dir, export_dir)
+    else:
+        parity = verify_export_tensor_parity_lowmem(export_source_dir, export_dir)
+    gc.collect()
+    if not parity.get("parity_verified"):
+        raise RuntimeError(f"Export parity verification failed: {parity}")
+
+    if push:
+        msg = (
+            f"Continue pretraining BumbleCore-300M 5-category mix "
+            f"(step {global_step:,}, {total_tokens_processed:,} tokens, val_loss={val_loss:.5f})"
+        )
+        print(f"[HUB] Uploading verified bundle to {repo_id}: {msg}", flush=True)
+        # Upload failures must never kill training: the full recovery checkpoint is already saved.
+        for attempt in range(1, 4):
+            try:
+                api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
+                print(f"[HUB] Upload OK (attempt {attempt}).", flush=True)
+                break
+            except Exception as exc:  # network / rate-limit / Hub errors
+                print(f"[HUB][WARN] Upload attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
+                if attempt < 3:
+                    time.sleep(15 * attempt)
+        else:
+            print("[HUB][WARN] Upload skipped for this checkpoint; training continues.", flush=True)
     return manifest
 
 
