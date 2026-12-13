@@ -280,6 +280,7 @@ def test_independent_model_execution_12m_20m_300m_isolation(tmp_path, monkeypatc
 
 def test_admin_ui_contains_all_global_intelligence_and_payment_sections():
     js_txt = Path("interface/html/developer.js").read_text(encoding="utf-8")
+    html_txt = Path("interface/html/developer.html").read_text(encoding="utf-8")
     for label in (
         "ADMIN ONLY",
         "1. Overview",
@@ -290,6 +291,9 @@ def test_admin_ui_contains_all_global_intelligence_and_payment_sections():
         "6. Customer & Developer",
         "7. Revenue & Billing",
         "8. Sync & System Logs",
-        "9. Midtrans & Pembelian",
+        "9. Pembelian Midtrans",
     ):
         assert label in js_txt
+    assert 'id="tab-btn-midtrans"' in html_txt
+    assert 'id="panel-midtrans"' in html_txt
+    assert "async function renderMidtransSettings" in js_txt
