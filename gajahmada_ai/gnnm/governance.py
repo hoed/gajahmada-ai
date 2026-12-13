@@ -111,6 +111,15 @@ class _PostgresRegistryConnection:
     def execute(self, query: str, params: Sequence[Any] = ()) -> Any:
         return self._connection.execute(query.replace("?", "%s"), tuple(params))
 
+    def commit(self) -> None:
+        self._connection.commit()
+
+    def rollback(self) -> None:
+        self._connection.rollback()
+
+    def close(self) -> None:
+        self._connection.close()
+
 
 @dataclass
 class DatasetSourceRecord:

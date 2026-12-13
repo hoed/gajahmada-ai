@@ -214,3 +214,61 @@ def test_postgres_registry_requires_preapplied_supabase_schema(monkeypatch):
     except DatasetGovernanceError as exc:
         assert exc.code == "GOVERNANCE_SCHEMA_MISSING"
     assert not any("CREATE TABLE" in query.upper() for query in executed)
+
+
+def test_postgres_registry_connection_supports_commit_during_stream_filtering(monkeypatch):
+    executed = []
+    commits = []
+
+    class _Cursor:
+        def __init__(self, query):
+            self.query = query
+
+        def fetchone(self):
+            if "to_regclass" in self.query:
+                return {
+                    "dataset_sources": "dataset_sources",
+                    "dataset_manifests": "dataset_manifests",
+                    "checkpoint_lineage": "checkpoint_lineage",
+                    "governance_audit_log": "governance_audit_log",
+                }
+            return None
+
+        def fetchall(self):
+            return []
+
+    class _Connection:
+        def execute(self, query, params=()):
+            executed.append((query, params))
+            return _Cursor(query)
+
+        def commit(self):
+            commits.append(True)
+
+        def rollback(self):
+            pass
+
+        def close(self):
+            pass
+
+    fake_psycopg = ModuleType("psycopg")
+    fake_psycopg.__path__ = []
+    fake_psycopg.connect = lambda *_args, **_kwargs: _Connection()
+    fake_rows = ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    reg = DatasetGovernanceRegistry(
+        db_url="postgresql://registry.invalid/test",
+        require_postgres=True,
+    )
+    approved = filter_approved_stream_keys(
+        ["fineweb2_id"],
+        reg,
+        {"fineweb2_id": "HuggingFaceFW/fineweb-2"},
+    )
+    assert approved == []
+    assert len(commits) >= 2
+    assert any("INSERT INTO governance_audit_log" in q for q, _ in executed)
+    assert any("%s" in q for q, _ in executed)
