@@ -138,6 +138,7 @@ def execute_training_run(
     registry_db_path: Optional[str] = None,
     hf_repo: Optional[str] = None,
     hf_upload_every: int = 0,
+    training_lease: Optional[Any] = None,
 ) -> Dict[str, Any]:
     raw_cfg = load_yaml_config(config_path)
     cfg = build_config_from_yaml(raw_cfg, smoke=smoke)
@@ -521,6 +522,8 @@ def execute_training_run(
             return None
 
     def _periodic_on_step(entry: Dict[str, Any]) -> None:
+        if training_lease is not None:
+            training_lease.assert_owned()
         if ckpt_every <= 0:
             return
         g_step = int(entry.get("global_step") or 0)
@@ -548,7 +551,7 @@ def execute_training_run(
             target_tokens=target_toks,
             val_pairs=val_pairs,
             eval_interval=max(1, steps // 2),
-            on_step=_periodic_on_step if ckpt_every > 0 else None,
+            on_step=_periodic_on_step if ckpt_every > 0 or training_lease is not None else None,
         )
     else:
         train_metrics = trainer.train_steps(
@@ -560,7 +563,7 @@ def execute_training_run(
             target_tokens=target_toks,
             val_pairs=val_pairs,
             eval_interval=max(1, steps // 2),
-            on_step=_periodic_on_step if ckpt_every > 0 else None,
+            on_step=_periodic_on_step if ckpt_every > 0 or training_lease is not None else None,
         )
 
     final_meta = _flush_checkpoint_and_metadata(train_metrics, quick_val=False)
@@ -598,6 +601,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--hf-upload-every", type=int, default=0, help="Auto-upload checkpoint to --hf-repo every N steps (requires --save-every aligned)")
     args = parser.parse_args(argv)
 
+    training_lease = None
+    if args.hf_repo and not args.smoke:
+        import atexit
+
+        from huggingface_hub import get_token
+        from scripts.hf_training_lease import HuggingFaceTrainingLease
+
+        token = os.environ.get("HF_TOKEN", "").strip() or get_token()
+        if not token:
+            raise RuntimeError(
+                "HF_TOKEN or a cached Hugging Face write token is required when --hf-repo is set."
+            )
+        training_lease = HuggingFaceTrainingLease.acquire(args.hf_repo, token)
+        atexit.register(training_lease.release)
+        print(
+            f"[TRAINING-LEASE] Exclusive checkpoint writer lease acquired for {args.hf_repo}.",
+            flush=True,
+        )
+
     result = execute_training_run(
         config_path=args.config,
         stage=args.stage,
@@ -615,6 +637,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         registry_db_path=args.registry_db,
         hf_repo=args.hf_repo,
         hf_upload_every=args.hf_upload_every,
+        training_lease=training_lease,
     )
     print(json.dumps(result, indent=2, default=str))
     if result.get("status") in ("PREFLIGHT_BLOCKED", "DATASET_GOVERNANCE_FAILED"):

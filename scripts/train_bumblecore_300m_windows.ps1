@@ -9,24 +9,21 @@
       1. Verifies Windows + NVIDIA GPU (nvidia-smi).
       2. Creates/reuses a Python venv next to this script (.venv-bumblecore).
       3. Installs/updates dependencies (torch CUDA build, datasets, etc.).
-      4. Resolves HF_TOKEN (env var -> prompt fallback).
-      5. Downloads train_bumblecore_300m_local.py from the pinned GitHub
-         commit if it is not already next to this script.
-      6. Starts training with the policy defaults:
-         - per-step console logs
-         - mandatory HF upload every 25 steps and at each 10% token milestone
+      4. Resolves HF_TOKEN (environment or cached HF login).
+      5. Resumes from a verified local/HF checkpoint by default.
+      6. Uses an exclusive Hub writer lease to prevent concurrent Colab/Windows
+         runs from overwriting one another's weights or recovery state.
 
     Usage examples:
         .\train_bumblecore_300m_windows.ps1                          # 50M tokens
         .\train_bumblecore_300m_windows.ps1 -TargetTokens 100000000
-        .\train_bumblecore_300m_windows.ps1 -TrainerArgs "--until-total-tokens 163840000 --micro-batch-size 1"
+        .\train_bumblecore_300m_windows.ps1 -TrainerArgs @("--until-total-tokens", "163840000", "--micro-batch-size", "1")
 #>
 param(
     [int]$TargetTokens = 50000000,
-    [string]$TrainerArgs = "",
+    [string[]]$TrainerArgs = @(),
     [string]$RepoId = "Hoedhud/GNNM_bumblecore_300m",
-    [string]$Pin = "204dc82d2e38f5a9bd53bb20dcc8b321e24882b4",  # commit containing the 25-step/10%-milestone upload policy
-    [string]$RepoUrl = "https://raw.githubusercontent.com/hoed/gajahmada-ai"
+    [string]$WorkDir = "runs\bumblecore_local"
 )
 
 $ErrorActionPreference = "Stop"
@@ -50,12 +47,18 @@ try {
 
 # --- 3. Python & venv ---------------------------------------------------------
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = Split-Path -Parent $scriptDir
+Set-Location $repoRoot
 $venvDir = Join-Path $scriptDir ".venv-bumblecore"
 $venvPython = Join-Path $venvDir "Scripts\python.exe"
 
 $py = Get-Command python -ErrorAction SilentlyContinue
 if (-not $py) { throw "Python tidak ditemukan di PATH. Install Python 3.11+ dari python.org (centang 'Add to PATH')." }
 Write-Host "[OK] Python: $(& python --version)"
+$pythonMinor = & python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')"
+if ($pythonMinor -notin @("3.11", "3.12")) {
+    throw "Python $pythonMinor tidak didukung runner CUDA ini. Gunakan Python 3.11 atau 3.12."
+}
 
 if (-not (Test-Path $venvPython)) {
     Write-Host "[SETUP] Membuat virtualenv di $venvDir ..."
@@ -66,29 +69,44 @@ if (-not (Test-Path $venvPython)) {
 # --- 4. Dependencies (torch CUDA build) ---------------------------------------
 Write-Host "[SETUP] Memastikan dependencies (torch CUDA, datasets, hub, safetensors, httpx) ..."
 & $venvPython -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cu124
-& $venvPython -m pip install --quiet "datasets>=3.0.0" "safetensors>=0.4.3" "huggingface_hub>=0.25.0" "httpx>=0.27.0"
+if ($LASTEXITCODE -ne 0) { throw "Instalasi PyTorch CUDA gagal." }
+& $venvPython -m pip install --quiet "datasets>=3.0.0,<5.0.0" "safetensors>=0.4.3" "huggingface_hub>=0.25.0,<3.0.0" "httpx>=0.27.0"
+if ($LASTEXITCODE -ne 0) { throw "Instalasi dependency training gagal." }
 $torchVer = & $venvPython -c "import torch; print(torch.__version__, 'cuda=', torch.cuda.is_available())"
 Write-Host "[OK] torch: $torchVer"
 if ($torchVer -notmatch "cuda= True") { throw "torch tanpa CUDA terpasang. Cek driver NVIDIA / ulangi install torch --index-url https://download.pytorch.org/whl/cu124" }
 
-# --- 5. Trainer script (download jika belum ada) ------------------------------
+# --- 5. Trainer script --------------------------------------------------------
 $trainer = Join-Path $scriptDir "train_bumblecore_300m_local.py"
 if (-not (Test-Path $trainer)) {
-    Write-Host "[SETUP] Mengunduh train_bumblecore_300m_local.py (pin $Pin) ..."
-    Invoke-WebRequest -Uri "$RepoUrl/$Pin/scripts/train_bumblecore_300m_local.py" -OutFile $trainer -UseBasicParsing
+    throw "Trainer tidak ditemukan: $trainer. Jalankan launcher dari clone repository yang lengkap."
 }
 
 # --- 6. HF_TOKEN --------------------------------------------------------------
-if (-not $env:HF_TOKEN) {
+if (-not $env:HF_TOKEN -and -not ($TrainerArgs -contains "--no-push")) {
+    $hasCachedToken = & $venvPython -c "from huggingface_hub import get_token; print('1' if get_token() else '0')"
+    if ($hasCachedToken -eq "1") {
+        Write-Host "[OK] Hugging Face login cache ditemukan."
+    } else {
     Write-Host "[TOKEN] HF_TOKEN belum diset." -ForegroundColor Yellow
     $tok = Read-Host "Tempel HF_TOKEN (token write Hugging Face)"
     if (-not $tok) { throw "HF_TOKEN wajib: kebijakan training mengharuskan upload ke HF tiap 25 step / 10% milestone." }
     $env:HF_TOKEN = $tok.Trim()
+    }
 }
-Write-Host "[OK] HF_TOKEN: $($env:HF_TOKEN.Substring(0,4))****"
 
 # --- 7. Launch training -------------------------------------------------------
-Write-Host "=== Memulai training (target $TargetTokens tokens, upload tiap 25 step + milestone 10%) ===" -ForegroundColor Green
-& $venvPython $trainer --repo-id $RepoId --target-tokens $TargetTokens @TrainerArgs.Split(" ") | ForEach-Object { Write-Host $_ }
+Write-Host "=== Memulai training (target $TargetTokens tokens) ===" -ForegroundColor Green
+$trainingArgs = @(
+    $trainer,
+    "--repo-id", $RepoId,
+    "--target-tokens", "$TargetTokens",
+    "--work-dir", $WorkDir
+)
+if (-not ($TrainerArgs -contains "--resume-local") -and -not ($TrainerArgs -contains "--resume-dir")) {
+    $trainingArgs += "--resume-local"
+}
+$trainingArgs += $TrainerArgs
+& $venvPython @trainingArgs
 if ($LASTEXITCODE -ne 0) { throw "Training berakhir dengan exit code $LASTEXITCODE" }
-Write-Host "=== Training selesai. Checkpoint terakhir sudah di-push ke $RepoId ===" -ForegroundColor Green
+Write-Host "=== Training selesai. Periksa log Hub untuk status recovery dan model upload ke $RepoId ===" -ForegroundColor Green

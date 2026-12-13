@@ -27,87 +27,12 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
-import threading
 import time
 from typing import Any
-
-_HF_SYNC_HEARTBEAT_SECS = 20
-
 
 def _recovery_repo_id(repo_id: str) -> str:
     override = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
     return override or f"{repo_id}-recovery"
-
-
-def _push_checkpoint_to_hf(local_ckpt_dir: Path, recovery_repo_id: str) -> None:
-    """Upload the full local recovery checkpoint to a private HF dataset repo.
-
-    This is what used to be a direct torch.save onto the Google Drive FUSE
-    mount. Uploading a plain folder to HF after the local write already
-    succeeded means a slow/flaky upload can retry (or even fail outright)
-    without ever risking the in-progress training step, and heartbeats make
-    clear it is working rather than stuck.
-    """
-    if not local_ckpt_dir.exists():
-        return
-    from huggingface_hub import HfApi
-
-    api = HfApi(token=os.environ.get("HF_TOKEN"))
-    try:
-        api.create_repo(repo_id=recovery_repo_id, repo_type="dataset", exist_ok=True, private=True)
-    except Exception as exc:  # noqa: BLE001 - never let repo bookkeeping kill training
-        print(f"[SYNC][WARN] Could not ensure recovery repo {recovery_repo_id} exists: {exc}", flush=True)
-
-    stop_heartbeat = threading.Event()
-    t0 = time.time()
-
-    def _heartbeat() -> None:
-        while not stop_heartbeat.wait(_HF_SYNC_HEARTBEAT_SECS):
-            print(
-                f"[SYNC] ... still uploading full recovery checkpoint to "
-                f"{recovery_repo_id} ({time.time() - t0:.0f}s elapsed). Please "
-                f"do NOT stop the cell.",
-                flush=True,
-            )
-
-    hb_thread = threading.Thread(target=_heartbeat, daemon=True)
-    hb_thread.start()
-    try:
-        for attempt in range(1, 4):
-            try:
-                print(f"[SYNC] Uploading full recovery checkpoint to {recovery_repo_id} ...", flush=True)
-                api.upload_folder(
-                    repo_id=recovery_repo_id,
-                    repo_type="dataset",
-                    folder_path=str(local_ckpt_dir),
-                    path_in_repo=".",
-                    commit_message=f"Recovery checkpoint sync ({local_ckpt_dir.name})",
-                )
-                print(f"[SYNC] Recovery checkpoint uploaded to HF in {time.time() - t0:.1f}s.", flush=True)
-                return
-            except KeyboardInterrupt:
-                print(
-                    "\n[SYNC][WARN] Interrupted while uploading the recovery "
-                    "checkpoint to HF. The previous recovery snapshot on HF "
-                    "(if any) is untouched; this checkpoint re-uploads on the "
-                    "next export.",
-                    flush=True,
-                )
-                raise
-            except Exception as exc:  # noqa: BLE001 - never let a Hub hiccup kill training
-                print(f"[SYNC][WARN] Attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
-                if attempt < 3:
-                    time.sleep(15 * attempt)
-        print(
-            "[SYNC][WARN] Giving up uploading the recovery checkpoint to HF "
-            "after 3 attempts. Training continues; resume will fall back to "
-            "the previous HF recovery snapshot (or local disk, if this "
-            "session survives).",
-            flush=True,
-        )
-    finally:
-        stop_heartbeat.set()
-        hb_thread.join(timeout=1)
 
 
 def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> bool:
@@ -118,24 +43,58 @@ def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> boo
     not an error. Any file that IS downloaded but fails validation downstream
     still raises, same "no silent weights-only fallback" policy as before.
     """
-    from huggingface_hub import snapshot_download
+    from huggingface_hub import HfApi, snapshot_download
+    from huggingface_hub.errors import RepositoryNotFoundError
 
     print(f"[RECOVERY] Checking HF for a full recovery checkpoint at {recovery_repo_id} ...", flush=True)
     t0 = time.time()
+    token = os.environ.get("HF_TOKEN")
+    api = HfApi(token=token)
+    try:
+        files = api.list_repo_files(repo_id=recovery_repo_id, repo_type="dataset")
+    except RepositoryNotFoundError:
+        api.create_repo(
+            repo_id=recovery_repo_id,
+            repo_type="dataset",
+            private=True,
+            exist_ok=True,
+        )
+        info = api.repo_info(repo_id=recovery_repo_id, repo_type="dataset")
+        if not bool(getattr(info, "private", False)):
+            raise RuntimeError(
+                f"Recovery repository {recovery_repo_id} must be private."
+            )
+        print(
+            "[RECOVERY] No recovery repository existed; created a private repository for this run.",
+            flush=True,
+        )
+        return False
+    info = api.repo_info(repo_id=recovery_repo_id, repo_type="dataset")
+    if not bool(getattr(info, "private", False)):
+        raise RuntimeError(f"Recovery repository {recovery_repo_id} must be private.")
+    has_checkpoint = any(
+        name in {"latest_checkpoint.json", "checkpoint_manifest.json"}
+        or name.startswith("_snapshots/step_")
+        for name in files
+    )
+    if not has_checkpoint:
+        print(
+            "[RECOVERY] Recovery repo exists but has no checkpoint yet; using the inference baseline.",
+            flush=True,
+        )
+        return False
     try:
         snapshot_download(
             repo_id=recovery_repo_id,
             repo_type="dataset",
             local_dir=str(local_ckpt_dir),
-            token=os.environ.get("HF_TOKEN"),
+            token=token,
         )
     except Exception as exc:  # noqa: BLE001 - repo-not-found varies by hub version
-        print(
-            f"[RECOVERY] No usable HF recovery checkpoint yet ({type(exc).__name__}: {exc}); "
-            "starting from the HF baseline instead.",
-            flush=True,
-        )
-        return False
+        raise RuntimeError(
+            f"Could not download an existing recovery checkpoint from {recovery_repo_id}; "
+            "refusing to fall back to inference-only weights."
+        ) from exc
     if not local_ckpt_dir.exists() or not any(local_ckpt_dir.iterdir()):
         return False
     print(f"[RECOVERY] Downloaded recovery checkpoint from HF in {time.time() - t0:.1f}s.", flush=True)
@@ -239,6 +198,7 @@ def main() -> int:
     work_dir = _extract_flag_value(forwarded, "--work-dir", "/content/bumblecore_work")
     if not dry_run:
         _ensure_local_work_dir(work_dir)
+        os.environ.setdefault("BUMBLECORE_SYNC_ROOT", "0")
 
     no_push = _has_flag(forwarded, "--no-push")
     _ensure_token(required=(not dry_run and not no_push))
@@ -256,7 +216,7 @@ def main() -> int:
         ("--val-seqs", "48"),
         # Local (cheap, disk-only) checkpoint cadence; HF upload cadence is
         # controlled separately by BUMBLECORE_UPLOAD_EVERY_STEPS below.
-        ("--push-every-steps", "10"),
+        ("--push-every-steps", "20"),
         ("--log-every-steps", "10"),
         ("--work-dir", work_dir),
     ]
@@ -342,7 +302,7 @@ def main() -> int:
             # is no Drive). Pull the latest full recovery checkpoint from HF
             # instead, so switching Google accounts doesn't lose progress.
             recovery_repo_id = _recovery_repo_id(args.repo_id)
-            if _pull_checkpoint_from_hf(recovery_repo_id, local_ckpt_dir):
+            if getattr(args, "push", False) and _pull_checkpoint_from_hf(recovery_repo_id, local_ckpt_dir):
                 result = _try_resolve(local_ckpt_dir, strict=True)
                 if result is not None:
                     return result
@@ -353,12 +313,8 @@ def main() -> int:
 
     trainer.resolve_checkpoint_source = resolve_checkpoint_source
 
-    # The canonical trainer invokes export_checkpoint every --push-every-steps
-    # steps (plus 10%-of-target milestones). This wrapper decides, every
-    # BUMBLECORE_UPLOAD_EVERY_STEPS steps, whether to additionally push BOTH
-    # the inference-only weights (existing canonical behaviour, repo-id) AND
-    # the full recovery checkpoint (new, repo-id-recovery) straight to HF --
-    # Google Drive is no longer part of this path at all.
+    # Keep local full-checkpoint writes aligned with Hub syncs. The canonical
+    # exporter publishes both the inference artifact and exact recovery state.
     original_export = trainer.export_checkpoint
 
     sys.argv = [str(root / "scripts" / "train_bumblecore_300m_local.py"), *forwarded]
@@ -386,6 +342,7 @@ def main() -> int:
         )
         kwargs = dict(kwargs)
         kwargs["push"] = should_upload
+        kwargs["export_inference"] = should_upload or is_final
         if should_upload:
             print(
                 f"[HUB POLICY] Uploading inference artifact + full recovery "
@@ -407,9 +364,6 @@ def main() -> int:
             flush=True,
         )
 
-        if should_upload:
-            local_work_dir = Path(kwargs.get("work_dir") or work_dir)
-            _push_checkpoint_to_hf(local_work_dir / "checkpoint_latest", recovery_repo_id)
         return result
 
     trainer.export_checkpoint = export_with_upload_policy

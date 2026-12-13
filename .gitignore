@@ -23,6 +23,7 @@ wheels/
 venv/
 .venv/
 .venv312/
+.venv-bumblecore/
 
 # Environment & Secrets
 .env

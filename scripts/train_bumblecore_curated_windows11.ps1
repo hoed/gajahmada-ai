@@ -63,17 +63,15 @@ if ($HfRepo -and $HfUploadEvery -gt 0 -and (-not $env:HF_TOKEN)) {
 
 $dsDir = "datasets\bumblecore_300m_sft_curated"
 if (-not (Test-Path "$dsDir\train.jsonl")) {
-    Write-Host "[1/2] Membangun dataset kurasi BumbleCore-300M..." -ForegroundColor Cyan
-    & $Py scripts\prepare_bumblecore_300m_curated_sft.py
-    if ($LASTEXITCODE -ne 0) { throw "Gagal membuat dataset BumbleCore-300M." }
+    throw "Dataset kurasi tidak ditemukan di $dsDir. Script builder tidak tersedia di clone ini; pulihkan dataset train/validation/test dan manifest sebelum training."
 } else {
     Write-Host "[1/2] Dataset kurasi tersedia di $dsDir" -ForegroundColor Green
 }
 
 $initDir = "models\bumblecore-300m-card-sync"
-if (-not (Test-Path "$initDir\config.json")) {
-    Write-Host "[INFO] Checkpoint lokal tidak ada, mengunduh Hoedhud/GNNM_bumblecore_300m..." -ForegroundColor Yellow
-    & $Py -c "from huggingface_hub import snapshot_download; snapshot_download('Hoedhud/GNNM_bumblecore_300m', local_dir=r'$initDir')"
+if (-not (Test-Path "$initDir\config.json") -or -not (Test-Path "$initDir\tokenizer.json") -or (-not (Test-Path "$initDir\model.safetensors") -and -not (Test-Path "$initDir\model.pt"))) {
+    Write-Host "[INFO] Checkpoint tidak lengkap, mengunduh config/tokenizer/weights dari Hoedhud/GNNM_bumblecore_300m..." -ForegroundColor Yellow
+    & $Py -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id='Hoedhud/GNNM_bumblecore_300m', repo_type='model', local_dir=sys.argv[1], allow_patterns=['config.json','tokenizer.json','model.safetensors','model.pt','artifact_manifest.json','run_metadata.json'])" $initDir
     if ($LASTEXITCODE -ne 0) { throw "Gagal mengunduh checkpoint Hoedhud/GNNM_bumblecore_300m." }
 }
 

@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import sys
+from types import ModuleType, SimpleNamespace
+
+import pytest
+
+from gajahmada_ai.gnnm.bumblecore.architecture import build_bumblecore_smoke_config
+from gajahmada_ai.gnnm.model import HAS_TORCH, GNNMTransformer, torch
+from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+from scripts.colab_train_bumblecore_300m import _pull_checkpoint_from_hf
+from scripts.train_bumblecore_300m_local import export_checkpoint
+
+
+def test_missing_recovery_repo_is_created_private_for_fresh_colab_run(monkeypatch, tmp_path):
+    class _RepositoryNotFoundError(Exception):
+        pass
+
+    class _FakeApi:
+        def __init__(self, token=None):
+            self.created = None
+
+        def list_repo_files(self, **_kwargs):
+            raise _RepositoryNotFoundError()
+
+        def create_repo(self, **kwargs):
+            self.created = kwargs
+
+        def repo_info(self, **_kwargs):
+            return SimpleNamespace(private=True)
+
+    fake_api = _FakeApi()
+    hub = ModuleType("huggingface_hub")
+    hub.HfApi = lambda token=None: fake_api
+    hub.snapshot_download = lambda **_kwargs: None
+    errors = ModuleType("huggingface_hub.errors")
+    errors.RepositoryNotFoundError = _RepositoryNotFoundError
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.errors", errors)
+
+    assert _pull_checkpoint_from_hf("owner/model-recovery", tmp_path / "checkpoint") is False
+    assert fake_api.created == {
+        "repo_id": "owner/model-recovery",
+        "repo_type": "dataset",
+        "private": True,
+        "exist_ok": True,
+    }
+
+
+@pytest.mark.skipif(not HAS_TORCH, reason="PyTorch required for checkpoint export")
+@pytest.mark.parametrize("export_inference", [False, True])
+def test_colab_snapshot_only_checkpoint_export(tmp_path, monkeypatch, export_inference):
+    assert torch is not None
+    work_dir = tmp_path / "work"
+    monkeypatch.setenv("BUMBLECORE_SYNC_ROOT", "0")
+    monkeypatch.setenv("BUMBLECORE_EXPORT_DIR", str(tmp_path / "inference"))
+
+    tokenizer = GNNMBPETokenizer()
+    tokenizer.train(
+        ["GajahMada BumbleCore adalah model bahasa Indonesia."] * 4,
+        target_vocab_size=320,
+    )
+    cfg = build_bumblecore_smoke_config(vocab_size=tokenizer.vocab_size)
+    model = GNNMTransformer(cfg)
+
+    result = export_checkpoint(
+        model=model,
+        cfg=cfg,
+        tokenizer=tokenizer,
+        repo_id="test/bumblecore",
+        work_dir=str(work_dir),
+        global_step=1,
+        session_steps=1,
+        total_tokens_processed=2048,
+        val_loss=1.0,
+        source_tokens={},
+        category_tokens={},
+        doc_counts={},
+        export_inference=export_inference,
+    )
+
+    checkpoint_dir = work_dir / "checkpoint_latest"
+    assert (checkpoint_dir / "latest_checkpoint.json").is_file()
+    assert not (checkpoint_dir / "model.pt").exists()
+    assert result
+    if export_inference:
+        assert (tmp_path / "inference" / "model.pt").is_file()
+    else:
+        assert result["global_step"] == 1

@@ -803,8 +803,8 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
     if args.resume_local:
         candidates.extend(
             [
-                os.path.join(args.work_dir, "export_latest"),
                 os.path.join(args.work_dir, "checkpoint_latest"),
+                os.path.join(args.work_dir, "export_latest"),
                 os.path.join("runs", "bumblecore_id5", "export_latest"),
             ]
         )
@@ -813,6 +813,69 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
         if os.path.isfile(os.path.join(cand, "config.json")) and has_weights:
             print(f"[INIT] Resuming from local checkpoint directory: {cand}", flush=True)
             return cand
+
+    if args.resume_local:
+        token = os.environ.get("HF_TOKEN", "").strip()
+        if token:
+            from huggingface_hub import HfApi, snapshot_download
+            from huggingface_hub.errors import RepositoryNotFoundError
+            from gajahmada_ai.gnnm.recovery import AtomicCheckpointManager
+
+            recovery_repo_id = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip() or f"{args.repo_id}-recovery"
+            api = HfApi(token=token)
+            try:
+                files = api.list_repo_files(repo_id=recovery_repo_id, repo_type="dataset")
+            except RepositoryNotFoundError:
+                api.create_repo(
+                    repo_id=recovery_repo_id,
+                    repo_type="dataset",
+                    private=True,
+                    exist_ok=True,
+                )
+                info = api.repo_info(repo_id=recovery_repo_id, repo_type="dataset")
+                if not bool(getattr(info, "private", False)):
+                    raise RuntimeError(
+                        f"Recovery repository {recovery_repo_id} must be private."
+                    )
+                print(
+                    "[RECOVERY] No recovery repository existed; created a private repository for this run.",
+                    flush=True,
+                )
+                files = []
+            else:
+                info = api.repo_info(repo_id=recovery_repo_id, repo_type="dataset")
+                if not bool(getattr(info, "private", False)):
+                    raise RuntimeError(
+                        f"Recovery repository {recovery_repo_id} must be private."
+                    )
+            has_recovery = any(
+                name in {"latest_checkpoint.json", "checkpoint_manifest.json"}
+                or name.startswith("_snapshots/step_")
+                for name in files
+            )
+            if has_recovery:
+                recovery_dir = os.path.join(args.work_dir, "hf_recovery")
+                print(f"[RECOVERY] Downloading full checkpoint from {recovery_repo_id} ...", flush=True)
+                snapshot_download(
+                    repo_id=recovery_repo_id,
+                    repo_type="dataset",
+                    local_dir=recovery_dir,
+                    token=token,
+                )
+                resolved = AtomicCheckpointManager(recovery_dir).resolve_recoverable_checkpoint(
+                    allow_fallback=True
+                )
+                manifest = resolved.get("manifest") or {}
+                if not manifest.get("exact_resumable"):
+                    raise RuntimeError(
+                        f"HF recovery checkpoint at {recovery_repo_id} is not exact-resumable; "
+                        "refusing to restart from inference-only weights."
+                    )
+                print(
+                    f"[RECOVERY] Verified full checkpoint at global_step={manifest.get('global_step')}.",
+                    flush=True,
+                )
+                return str(resolved["resolved_dir"])
 
     snapshot_download = importlib.import_module("huggingface_hub").snapshot_download
     src_dir = os.path.join(args.work_dir, "hf_source")
@@ -854,6 +917,7 @@ def export_checkpoint(
     val_manifest_sha256: str = "",
     base_checkpoint_sha256: str = "FROM_SCRATCH",
     push: bool = False,
+    export_inference: bool = True,
 ) -> Dict[str, Any]:
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.bumblecore.export import (
@@ -947,7 +1011,7 @@ def export_checkpoint(
 
     sync_root = os.environ.get("BUMBLECORE_SYNC_ROOT", "1").strip() != "0"
     mgr = AtomicCheckpointManager(ckpt_dir, keep_last_n=keep_last_n)
-    mgr.save_atomic_checkpoint(
+    ckpt_manifest = mgr.save_atomic_checkpoint(
         global_step=global_step,
         model_state_dict=cpu_sd,
         cfg=cfg,
@@ -971,19 +1035,25 @@ def export_checkpoint(
 
     atomic_write_json(os.path.join(ckpt_dir, "run_metadata.json"), run_meta)
 
+    if not export_inference:
+        return ckpt_manifest
+
+    export_source_dir = ckpt_dir
+    if not sync_root:
+        resolved_ckpt = mgr.resolve_recoverable_checkpoint(allow_fallback=True)
+        export_source_dir = resolved_ckpt["resolved_dir"]
+
     manifest = export_inference_artifact(
-        source_checkpoint_dir=ckpt_dir,
+        source_checkpoint_dir=export_source_dir,
         export_dir=export_dir,
         repo_id=repo_id,
         training_metadata=run_meta,
         require_trained=True,
     )
-    # Full parity builds 3 model copies on CPU (~7 GB RAM for 300M) and was killing Colab
-    # sessions at the first checkpoint; periodic checkpoints use memory-light tensor equality.
     if os.environ.get("BUMBLECORE_FULL_PARITY", "0").strip() == "1":
-        parity = verify_export_import_parity(ckpt_dir, export_dir)
+        parity = verify_export_import_parity(export_source_dir, export_dir)
     else:
-        parity = verify_export_tensor_parity_lowmem(ckpt_dir, export_dir)
+        parity = verify_export_tensor_parity_lowmem(export_source_dir, export_dir)
     gc.collect()
     if not parity.get("parity_verified"):
         raise RuntimeError(f"Export parity verification failed: {parity}")
@@ -1008,6 +1078,47 @@ def export_checkpoint(
                     time.sleep(15 * attempt)
         else:
             print("[HUB][WARN] Upload skipped for this checkpoint; training continues.", flush=True)
+        recovery_repo_id = (
+            os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
+            or f"{repo_id}-recovery"
+        )
+        try:
+            api.create_repo(
+                repo_id=recovery_repo_id,
+                repo_type="dataset",
+                exist_ok=True,
+                private=True,
+            )
+            for attempt in range(1, 4):
+                try:
+                    api.upload_folder(
+                        repo_id=recovery_repo_id,
+                        repo_type="dataset",
+                        folder_path=ckpt_dir,
+                        commit_message=f"Full recovery checkpoint (step {global_step:,})",
+                    )
+                    print(f"[RECOVERY][HUB] Full checkpoint uploaded to {recovery_repo_id}.", flush=True)
+                    break
+                except Exception as exc:
+                    print(
+                        f"[RECOVERY][HUB][WARN] Upload attempt {attempt}/3 failed: "
+                        f"{type(exc).__name__}: {exc}",
+                        flush=True,
+                    )
+                    if attempt < 3:
+                        time.sleep(15 * attempt)
+            else:
+                print(
+                    "[RECOVERY][HUB][ERROR] Full checkpoint was not persisted remotely; "
+                    "keep this runtime and local work directory until a successful sync.",
+                    flush=True,
+                )
+        except Exception as exc:
+            print(
+                f"[RECOVERY][HUB][ERROR] Could not prepare recovery repo {recovery_repo_id}: "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
     return manifest
 
 
@@ -1077,10 +1188,43 @@ def main() -> int:
         return 0
 
     if args.probe_streams:
+        failures = []
         for name, meta in DATASET_STREAMS.items():
-            doc = next(iter(meta["factory"]()))
-            print(f"[PROBE][OK] {name:<14} ({meta['category']:<19}) len={len(doc):>5}", flush=True)
+            try:
+                doc = next(iter(meta["factory"]()))
+            except StopIteration:
+                failures.append(name)
+                print(f"[PROBE][EMPTY] {name:<20} yielded no usable documents.", flush=True)
+                continue
+            except Exception as exc:
+                failures.append(name)
+                print(f"[PROBE][FAIL] {name:<20} {type(exc).__name__}: {exc}", flush=True)
+                continue
+            print(f"[PROBE][OK] {name:<20} ({meta['category']:<19}) len={len(doc):>5}", flush=True)
+        if failures:
+            print(f"[PROBE] {len(failures)} stream(s) failed: {', '.join(failures)}", flush=True)
+            return 2
         return 0
+
+    training_lease = None
+    if args.push:
+        import atexit
+
+        from huggingface_hub import get_token
+        from scripts.hf_training_lease import HuggingFaceTrainingLease
+
+        token = os.environ.get("HF_TOKEN", "").strip() or get_token()
+        if not token:
+            raise RuntimeError(
+                "HF_TOKEN or a cached Hugging Face write token is required. "
+                "Training is stopped before starting so checkpoints cannot be lost."
+            )
+        training_lease = HuggingFaceTrainingLease.acquire(args.repo_id, token)
+        atexit.register(training_lease.release)
+        print(
+            f"[TRAINING-LEASE] Exclusive checkpoint writer lease acquired for {args.repo_id}.",
+            flush=True,
+        )
 
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.config import GNNMConfig
@@ -1194,8 +1338,13 @@ def main() -> int:
             from gajahmada_ai.gnnm.governance import filter_approved_stream_keys
 
             selected_sources = filter_approved_stream_keys(selected_sources)
-        except Exception:
-            pass
+        except Exception as exc:
+            raise RuntimeError(
+                "Dataset governance could not verify the training streams; refusing to train "
+                "with an unfiltered dataset mixture."
+            ) from exc
+        if not selected_sources:
+            raise RuntimeError("Dataset governance approved no training streams.")
 
     mixer = MultiCategoryStreamingMixer(
         seed=42,
@@ -1249,6 +1398,8 @@ def main() -> int:
 
     try:
         for step in range(1, total_steps + 1):
+            if training_lease is not None:
+                training_lease.assert_owned()
             cur_global_idx = prev_global_step + step - 1
             lr = lr_for_global_step(cur_global_idx)
             for pg in optimizer.param_groups:
