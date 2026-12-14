@@ -145,9 +145,11 @@ class DeveloperAPIGateway:
         # - 12M -> primary node (GAJAHMADA_INFERENCE_URL),
         # - 300M -> dedicated 300M node (GAJAHMADA_INFERENCE_URL_300M).
         clean_mid = (model_id or "").strip().lower()
-        if clean_mid not in ("gnnm-bumblecore-300m", "gnnm-bumblecore-12m"):
+        if clean_mid == "gnnm-opticore-1b":
+            preferred_order = ("opticore-1b-gateway",)
+        elif clean_mid not in ("gnnm-bumblecore-300m", "gnnm-bumblecore-12m"):
             return None, None, None
-        if "12m" in clean_mid:
+        elif "12m" in clean_mid:
             preferred_order = ("bumblecore-gateway", "bumblecore-300m-gateway", "gajahmada-native")
         else:
             preferred_order = ("bumblecore-300m-gateway", "bumblecore-gateway", "gajahmada-native")

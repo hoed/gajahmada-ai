@@ -85,3 +85,7 @@ datasets/gnnm_general_knowledge/test/*_v1.1.jsonl
 
 # Local training runs & BumbleCore-300M model weights (push weights to Hugging Face, not GitHub)
 /runs/
+
+# Rust / OptiCore build artifacts
+rust/**/target/
+Cargo.lock

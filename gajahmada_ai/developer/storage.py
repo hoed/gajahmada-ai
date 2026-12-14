@@ -371,6 +371,50 @@ class DeveloperStorage:
                     ),
                 )
 
+            existing_model_opticore_1b = conn.execute(
+                "SELECT model_id FROM developer_catalog_models WHERE model_id = ?",
+                ("gnnm-opticore-1b",),
+            ).fetchone()
+            if not existing_model_opticore_1b:
+                conn.execute(
+                    """
+                    INSERT INTO developer_catalog_models (
+                        model_id, display_name, family, canonical_name, hf_repo,
+                        context_length, max_output_tokens, supports_streaming,
+                        input_modalities_json, output_modalities_json, status,
+                        input_price_per_1k_minor, output_price_per_1k_minor, currency,
+                        min_plan_tier, documentation_url, metadata_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        "gnnm-opticore-1b",
+                        "GNNM OptiCore 1B (Rust Engine)",
+                        "OPTICORE",
+                        "GNNM-OptiCore-1B",
+                        os.environ.get("GAJAHMADA_HF_MODEL_REPO_OPTICORE_1B", "Hoedhud/GNNM_opticore_1b"),
+                        4096,
+                        2048,
+                        1,
+                        json.dumps(["text"]),
+                        json.dumps(["text"]),
+                        "ACTIVE",
+                        int(os.environ.get("GAJAHMADA_MODEL_OPTICORE1B_INPUT_1K", "25")),
+                        int(os.environ.get("GAJAHMADA_MODEL_OPTICORE1B_OUTPUT_1K", "50")),
+                        currency,
+                        "FREE",
+                        "/documentation",
+                        json.dumps({
+                            "architecture": "Custom GNNM Decoder-Only Transformer (GQA 4:1, SwiGLU, RoPE, RMSNorm)",
+                            "parameters": 1057581056,
+                            "tokenizer": "GNNMBPETokenizer (32K Byte-Level BPE)",
+                            "runtime": "opticore-rust-engine (candle + safetensors)",
+                            "adapted_from": "GNNM-BumbleCore-300M",
+                        }),
+                        now,
+                        now,
+                    ),
+                )
+
             for plan in _load_default_plans_config():
                 code = str(plan["plan_code"]).strip().upper()
                 exists = conn.execute(
@@ -456,6 +500,15 @@ class DeveloperStorage:
                     os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip() or None,
                     "GAJAHMADA_INFERENCE_KEY_300M",
                     os.environ.get("GAJAHMADA_INFERENCE_MODEL_300M", "GNNM-BumbleCore-300M").strip() or None,
+                ),
+                (
+                    "dep_opticore_1b",
+                    "gnnm-opticore-1b",
+                    "Hoedhud/GNNM_opticore_1b",
+                    "gajahmada_hosted_api",
+                    os.environ.get("GAJAHMADA_INFERENCE_URL_OPTICORE_1B", "").strip() or None,
+                    "GAJAHMADA_INFERENCE_KEY_OPTICORE_1B",
+                    os.environ.get("GAJAHMADA_INFERENCE_MODEL_OPTICORE_1B", "GNNM-OptiCore-1B").strip() or None,
                 ),
             ]
             for dep_id, mid, repo_id, prov, ep_url, cred_key, r_mid in seed_deployments:

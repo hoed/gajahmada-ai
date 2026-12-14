@@ -37,6 +37,8 @@
 | `GAJAHMADA_DISABLE_DOTENV` | Optional (local/test only) | Set to `1` to skip `.env` loading entirely. The pytest suite sets this automatically so a developer `.env` can never inject production credentials into a test process. |
 | `GAJAHMADA_INFERENCE_URL` | Optional | HTTPS URL of your remote `BumbleCore` Inference Node (e.g., Cloudflare Tunnel or Docker GPU server). |
 | `GAJAHMADA_INFERENCE_KEY` | Optional | Shared secret (`>= 24` chars) authenticating Vercel to the remote `BumbleCore` Inference Node (never exposed to browsers or logs). |
+| `GAJAHMADA_INFERENCE_URL_OPTICORE_1B` | Optional | HTTPS URL of your remote Rust `opticore-engine` node serving `gnnm-opticore-1b`. |
+| `GAJAHMADA_INFERENCE_KEY_OPTICORE_1B` | Optional | Shared Bearer secret authenticating Vercel to the `OptiCore-1B` Rust gateway. |
 | `GAJAHMADA_INFERENCE_MODE` | Optional | `NATIVE_WITH_KNOWLEDGE` (default hybrid + auto-fallback), `NATIVE_ONLY`, or `EXTERNAL_PROVIDER_DISABLED`. |
 | `SUPABASE_URL` | Optional | Project URL for persistent PostgreSQL + `pgvector` collective knowledge & ledger sync (automatically redacted from public logs and `/health`). |
 | `SUPABASE_SECRET_KEY` / `SUPABASE_PUBLISHABLE_KEY` | Optional | Server-side Supabase API key (`SUPABASE_SERVICE_ROLE_KEY` also supported; never exposed to client code). |

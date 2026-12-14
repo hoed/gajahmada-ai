@@ -42,12 +42,21 @@ class ModelRouter:
             fallback_key_env_var="GAJAHMADA_INFERENCE_KEY",
             backend_name="bumblecore-300m-gateway",
         )
+        self.gateway_opticore_1b_backend = RemoteBumbleCoreGatewayBackend(
+            timeout_sec=60.0,
+            transport=gateway_transport,
+            url_env_var="GAJAHMADA_INFERENCE_URL_OPTICORE_1B",
+            key_env_var="GAJAHMADA_INFERENCE_KEY_OPTICORE_1B",
+            fallback_key_env_var="GAJAHMADA_INFERENCE_KEY",
+            backend_name="opticore-1b-gateway",
+        )
         self.llama_backend = LlamaCppBackend(model_path=gguf_model_path, context_window=context_window)
         self.onnx_backend = OnnxBackend(model_path=onnx_model_path, context_window=context_window)
 
         self.registry.register_backend("gajahmada-native", self.native_backend, set_active=True)
         self.registry.register_backend("bumblecore-gateway", self.gateway_backend)
         self.registry.register_backend("bumblecore-300m-gateway", self.gateway_300m_backend)
+        self.registry.register_backend("opticore-1b-gateway", self.gateway_opticore_1b_backend)
         self.registry.register_backend("llama.cpp", self.llama_backend)
         self.registry.register_backend("onnx", self.onnx_backend)
 
@@ -63,6 +72,7 @@ class ModelRouter:
         results: Dict[str, bool] = {
             "bumblecore-gateway": self.gateway_backend.load_model(),
             "bumblecore-300m-gateway": self.gateway_300m_backend.load_model() if os.environ.get("GAJAHMADA_INFERENCE_URL_300M", "").strip() else False,
+            "opticore-1b-gateway": self.gateway_opticore_1b_backend.load_model() if os.environ.get("GAJAHMADA_INFERENCE_URL_OPTICORE_1B", "").strip() else False,
             "gajahmada-native": False if is_vercel else self.native_backend.load_model(),
             "llama.cpp": False,
             "onnx": False,
@@ -87,14 +97,14 @@ class ModelRouter:
         is_vercel = os.environ.get("VERCEL", "").strip() == "1"
         allow_legacy = self._allow_external_or_gguf()
         allowed_names = (
-            ("bumblecore-300m-gateway", "bumblecore-gateway")
+            ("bumblecore-300m-gateway", "bumblecore-gateway", "opticore-1b-gateway")
             if is_vercel
-            else (("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway"))
+            else (("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "opticore-1b-gateway", "onnx", "llama.cpp") if allow_legacy else ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "opticore-1b-gateway"))
         )
         if preferred_backend and preferred_backend in allowed_names:
             pref = self.registry.get_backend(preferred_backend)
             if pref:
-                if preferred_backend in ("bumblecore-gateway", "bumblecore-300m-gateway") and not pref.health().get("neural_inference_active"):
+                if preferred_backend in ("bumblecore-gateway", "bumblecore-300m-gateway", "opticore-1b-gateway") and not pref.health().get("neural_inference_active"):
                     maybe_reconnect = getattr(pref, "maybe_reconnect", None)
                     if callable(maybe_reconnect):
                         maybe_reconnect()
@@ -107,7 +117,7 @@ class ModelRouter:
             b = self.registry.get_backend(name)
             if not b:
                 continue
-            if name in ("bumblecore-gateway", "bumblecore-300m-gateway") and not b.health().get("neural_inference_active"):
+            if name in ("bumblecore-gateway", "bumblecore-300m-gateway", "opticore-1b-gateway") and not b.health().get("neural_inference_active"):
                 maybe_reconnect = getattr(b, "maybe_reconnect", None)
                 if callable(maybe_reconnect):
                     maybe_reconnect()

@@ -43,6 +43,7 @@ DEFAULT_CALIBRATION_PROFILES: Dict[str, ModelCalibrationProfile] = {
     "gnnm-01-tiny": ModelCalibrationProfile("gnnm-01-tiny", overclaim_penalty=0.14, unsupported_penalty=0.25, contradiction_penalty=0.70),
     "gnnm-01-12m": ModelCalibrationProfile("gnnm-01-12m", overclaim_penalty=0.15, unsupported_penalty=0.25, contradiction_penalty=0.70),
     "bumblecore-300m": ModelCalibrationProfile("bumblecore-300m", overclaim_penalty=0.18, unsupported_penalty=0.26, contradiction_penalty=0.72),
+    "opticore-1b": ModelCalibrationProfile("opticore-1b", overclaim_penalty=0.18, unsupported_penalty=0.26, contradiction_penalty=0.72),
 }
 
 

@@ -30,6 +30,9 @@ class ModelCatalogService:
         "gnnm-01-tiny": "gnnm-bumblecore-20m",
         "gnnm-tiny-01": "gnnm-bumblecore-20m",
         "bumblecore-20m": "gnnm-bumblecore-20m",
+        "gnnm-opticore-1b": "gnnm-opticore-1b",
+        "opticore-1b": "gnnm-opticore-1b",
+        "gnnm-04-1b": "gnnm-opticore-1b",
     }
 
     def __init__(
@@ -87,7 +90,7 @@ class ModelCatalogService:
         router = getattr(engine, "router", None) if engine is not None else None
         if router is not None:
             for name, backend in getattr(router, "backends", {}).items():
-                if name not in ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway"):
+                if name not in ("gajahmada-native", "bumblecore-gateway", "bumblecore-300m-gateway", "opticore-1b-gateway"):
                     continue
                 try:
                     available = bool(backend.is_available())
@@ -119,10 +122,12 @@ class ModelCatalogService:
         )
         h20 = adapters_health.get("gnnm-bumblecore-20m")
         ready_20m = bool(h20 and h20.get("ready"))
+        ready_opticore_1b = bool(backend_avail_map.get("opticore-1b-gateway"))
         per_model_ready = {
             "gnnm-bumblecore-300m": ready_300m,
             "gnnm-bumblecore-12m": ready_12m,
             "gnnm-bumblecore-20m": ready_20m,
+            "gnnm-opticore-1b": ready_opticore_1b,
         }
 
         # Check authorized GUNE nodes with verified inference capability

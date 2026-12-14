@@ -37,6 +37,7 @@
 
 ## Model status
 
+- **OptiCore-1B (Rust Engine)** — `1,057,581,056` params (`vocab_size=32,000`, `d_model=2048`, `22 layers`, `GQA 4:1`, `SwiGLU`), served via lightweight native Rust `rust/opticore-engine` and initialized via function-preserving weight upcycling from `BumbleCore-300M` ([docs/OPTICORE_1B_RUST_GUIDE.md](OPTICORE_1B_RUST_GUIDE.md)).
 - **BumbleCore-12M** — 11.24M params, published on Hugging Face
   ([Hoedhud/GNNM_bumblecore_12m](https://huggingface.co/Hoedhud/GNNM_bumblecore_12m)),
   live via gateway. Experimental research checkpoint.

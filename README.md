@@ -7,7 +7,7 @@
 **A decentralized Hybrid AI platform from Indonesia — local AI models, federated knowledge, web intelligence, and sovereign identity on a node you host yourself.**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v2.9.1](https://img.shields.io/badge/Release-v2.9.1-cyan.svg)](CHANGELOG.md)
+[![Release: v3.0.0](https://img.shields.io/badge/Release-v3.0.0-cyan.svg)](CHANGELOG.md)
 [![Tests: 484 Passed](https://img.shields.io/badge/Tests-484%20Passed-brightgreen.svg)](docs/TECHNICAL_REFERENCE.md#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -39,7 +39,7 @@ In one sentence: **AI whose data stays in Indonesia, whose models can run locall
 - ✅ **Hybrid AI** — chat + API combining a local model, ingested documents, and web verification with source citations.
 - ✅ **Federated Knowledge** — ingest once, hybrid search (keyword + vector + knowledge graph), with dataset licensing and provenance recorded per source.
 - ✅ **Sovereign Identity (GIP-ID)** — gas-free wallet login with multi-node binding.
-- ✅ **Local Models (BumbleCore)** — a from-scratch Transformer family trained with licensed data pipelines and independent benchmarks.
+- ✅ **Local Models (BumbleCore & OptiCore-1B Rust Engine)** — a from-scratch Transformer family (`12M`, `20M`, `300M`) plus a lightweight Rust `opticore-engine` inference server (`OptiCore-1B`, `1.057B` params) with function-preserving weight upcycling from `BumbleCore-300M`.
 - ✅ **Resilience Layer** — monitoring, failover, state migration, and kill switch (“Survival” in code names: `gajahmada_ai/survival/`).
 
 Feature details (plain language + technical links): [docs/FEATURES.md](docs/FEATURES.md).
@@ -61,9 +61,10 @@ Feature details (plain language + technical links): [docs/FEATURES.md](docs/FEAT
 ✅ Web intelligence + RAG + scoped memory
 ✅ Wallet identity (GIP-ID) + quorum replication
 ✅ Dataset governance + independent evaluation
-✅ BumbleCore-12M published on Hugging Face + live gateway
+✅ BumbleCore-12M & Tiny-01 published on Hugging Face + live gateway
+✅ OptiCore-1B Rust inference engine (`rust/opticore-engine`) + 300M→1B weight upcycling + Developer API & U-UAAE integration
 
-⚠️ BumbleCore-300M in training (experimental checkpoint, step 7,496)
+⚠️ BumbleCore-300M in training (experimental checkpoint, resuming from step 8,230)
 ⚠️ Collaborative training / distributed consensus
 
 🚧 Mobile node

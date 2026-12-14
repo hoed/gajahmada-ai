@@ -87,6 +87,17 @@ _CANONICAL_MODEL_CANDIDATES: List[Dict[str, Any]] = [
         "default_ram_mb": 1400,
         "capabilities": ["multi_step_reasoning", "context_synthesis", "structured_answer", "knowledge_integration"],
     },
+    {
+        "model_id": "opticore-1b",
+        "canonical_name": "GNNM-OptiCore-1B",
+        "family": "OPTICORE",
+        "tier": "PRIMARY",
+        "dir_names": ("opticore-1b", "opticore-1b-init", "gnnm-opticore-1b"),
+        "default_params": 1_057_581_056,
+        "default_seq_len": 4096,
+        "default_ram_mb": 2200,
+        "capabilities": ["multi_step_reasoning", "context_synthesis", "structured_answer", "knowledge_integration", "rust_runtime"],
+    },
 ]
 
 _FUTURE_MODEL_FAMILIES = ("OPTICORE", "TITANFORGE", "NEUROX", "CODESTRIKE")

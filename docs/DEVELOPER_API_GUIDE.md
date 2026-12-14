@@ -40,11 +40,12 @@ Scopes yang didukung:
 
 | Model ID | Canonical Name | Hugging Face Repo | Context Length | Max Output | Isolated Server Env |
 |---|---|---|---:|---:|---|
+| `gnnm-opticore-1b` | `GNNM-OptiCore-1B` | `Hoedhud/GNNM_opticore_1b` | `4096` | `2048` | `GAJAHMADA_INFERENCE_URL_OPTICORE_1B` + `GAJAHMADA_INFERENCE_KEY_OPTICORE_1B` |
 | `gnnm-bumblecore-300m` | `GNNM-BumbleCore-300M` | `Hoedhud/GNNM_bumblecore_300m` | `2048` | `1024` | `GAJAHMADA_INFERENCE_URL_300M` + `GAJAHMADA_INFERENCE_KEY_300M` |
 | `gnnm-bumblecore-12m` | `GNNM-BumbleCore-12M` | `Hoedhud/GNNM_bumblecore_12m` | `2048` | `512` | `GAJAHMADA_INFERENCE_URL_12M` + `GAJAHMADA_INFERENCE_KEY_12M` |
 | `gnnm-bumblecore-20m` | `GNNM-Tiny-01-GK-v1.0-20M` | `Hoedhud/GNNM_tiny_01` | `256` | `256` | `GAJAHMADA_INFERENCE_URL_20M` + `GAJAHMADA_INFERENCE_KEY_20M` |
 
-Setiap model menggunakan kredensial server-to-server dan deployment independen (secret `300M` tidak pernah dicampur dengan `12M` atau `20M`). Cek ketersediaan runtime aktual melalui `GET /v1/models` (`api_available: true` bila inference runtime aktif, atau `RUNTIME_OFFLINE` bila node inference belum terhubung).
+Setiap model menggunakan kredensial server-to-server dan deployment independen (secret `OptiCore-1B` maupun `300M` tidak pernah dicampur dengan `12M` atau `20M`). Endpoint khusus per model juga tersedia pada `/v1/models/gnnm-opticore-1b/chat/completions`, `/v1/models/gnnm-bumblecore-300m/chat/completions`, serta `GET /v1/models/gnnm-opticore-1b`. Cek ketersediaan runtime aktual melalui `GET /v1/models` (`api_available: true` bila inference runtime aktif, atau `RUNTIME_OFFLINE` bila node inference belum terhubung).
 
 ---
 

@@ -179,7 +179,7 @@ GNNM_PRESETS: Dict[str, GNNMConfig] = {
         lifecycle_status="ARCHITECTURE_DESIGNED",
     ),
     "GNNM-04-1B": GNNMConfig(
-        name="GNNM-04-1B", family="OPTICORE", vocab_size=48000, d_model=2048, n_layers=22,
+        name="GNNM-04-1B", family="OPTICORE", vocab_size=32000, d_model=2048, n_layers=22,
         n_heads=16, n_kv_heads=4, d_ff=5632, max_seq_len=4096, precision="bf16",
         lifecycle_status="ARCHITECTURE_DESIGNED",
     ),
@@ -203,7 +203,7 @@ GNNM_PRESETS: Dict[str, GNNMConfig] = {
 
     # ── OPTICORE (General-Purpose Family: 1B, 3B, 7B) ──
     "OPTICORE-1B": GNNMConfig(
-        name="OPTICORE-1B", family="OPTICORE", vocab_size=48000, d_model=2048, n_layers=22,
+        name="OPTICORE-1B", family="OPTICORE", vocab_size=32000, d_model=2048, n_layers=22,
         n_heads=16, n_kv_heads=4, d_ff=5632, max_seq_len=4096, precision="bf16",
         gradient_checkpointing=True, lifecycle_status="ARCHITECTURE_DESIGNED",
     ),

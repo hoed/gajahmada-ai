@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.0.0] - 2026-12-15 — OptiCore-1B Rust Inference Engine, 300M→1B Intelligence Upcycling & Ecosystem Integration
+
+### Added
+- **OptiCore-1B Rust Inference & Serving Engine (`rust/opticore-engine/`):** Added a lightweight native Rust inference and HTTP serving engine (`candle-core` + `candle-nn` + `axum`) featuring zero-copy `mmap` `safetensors` loading, native `GNNMBPETokenizer` (`gnnm-bpe-v1`) compatibility, KV-cached causal self-attention with GQA, interleaved RoPE, RMSNorm, SwiGLU, Bearer token authentication (`GAJAHMADA_INFERENCE_KEY_OPTICORE_1B`), and `/health`, `/v1/generate`, and `/v1/chat/completions` endpoints.
+- **Function-Preserving Weight Upcycling (`scripts/upcycle_bumblecore_to_opticore_1b.py`):** Transfers learned representations from `GNNM-BumbleCore-300M` (`d_model=1024, d_ff=2816, vocab_size=32000`) into `GNNM-OptiCore-1B` (`1,057,581,056` parameters: `d_model=2048, n_layers=22, n_heads=16, n_kv_heads=4, d_ff=5632, max_seq_len=4096, vocab_size=32000`) while preserving direct tokenizer compatibility.
+- **Additive Ecosystem Integration (`gajahmada_ai/neural/router.py`, `developer/`, `api/v1_gateway_routes.py`, `arbitration/`):** Registered `opticore-1b-gateway` (`GAJAHMADA_INFERENCE_URL_OPTICORE_1B`), Developer Portal catalog & billing entry `gnnm-opticore-1b`, dedicated `POST /v1/models/gnnm-opticore-1b/chat/completions` and `GET /v1/models/gnnm-opticore-1b` routes, and U-UAAE `UniversalModelRegistry` / `DEFAULT_CALIBRATION_PROFILES` entries without altering existing BumbleCore 12M/20M/300M behavior or Vercel serverless bundle limits.
+- **Documentation (`docs/OPTICORE_1B_RUST_GUIDE.md`, `README.md`, `docs/DEVELOPER_API_GUIDE.md`, `docs/FEATURES.md`, `docs/VERCEL_DEPLOYMENT_GUIDE.md`):** Added build, upcycling, serving, and Vercel integration documentation for GajahMada 3.0.
+
+### Changed
+- **Aligned `OPTICORE-1B` / `GNNM-04-1B` `vocab_size` to `32000` (`gajahmada_ai/gnnm/config.py`):** Enables seamless weight upcycling and 100% shared `GNNMBPETokenizer` compatibility with `BumbleCore-300M`.
+- **PostgreSQL Registry URL Auto-Normalization (`gajahmada_ai/gnnm/governance.py`, `notebooks/colab_train_bumblecore_300m.ipynb`):** Automatically percent-encodes special characters (e.g. `#`, `@`) in database passwords and disables extra private Hugging Face `-recovery` / `-training-lock` dataset repos by default.
+
+---
+
 ## [Unreleased]
 
 ### Fixed
