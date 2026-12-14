@@ -315,6 +315,19 @@ def _extract_messages_doc(row: Dict[str, Any]) -> Optional[str]:
     return _clean_doc("\n\n".join(lines), min_chars=80)
 
 
+def _extract_osint_qa(row: Dict[str, Any]) -> Optional[str]:
+    q = _non_empty(row.get("Question") or row.get("question"))
+    think = _non_empty(row.get("Thinking") or row.get("thinking"))
+    sol = _non_empty(row.get("Solution") or row.get("solution") or row.get("answer"))
+    if not q or not sol:
+        return None
+    parts = [f"OSINT Question:\n{q}"]
+    if think:
+        parts.append(f"Analysis:\n{think}")
+    parts.append(f"Answer:\n{sol}")
+    return _clean_doc("\n\n".join(parts), min_chars=80)
+
+
 def _extract_osint_tool(row: Dict[str, Any]) -> Optional[str]:
     name = _non_empty(row.get("name"))
     cat = _non_empty(row.get("category"))
@@ -545,8 +558,8 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
     "osint_qa": {
         "category": "knowledge",
         "weight": 0.02,
-        "dataset_id": "SZLHOLDINGS/killinchu-osint-sft-api-v1",
-        "factory": lambda: _stream_hf_text("SZLHOLDINGS/killinchu-osint-sft-api-v1", None, "train", _extract_messages_doc),
+        "dataset_id": "aab20abdullah/OSINT",
+        "factory": lambda: _stream_hf_text("aab20abdullah/OSINT", None, "train", _extract_osint_qa),
     },
     "osint_tools": {
         "category": "knowledge",
@@ -1042,6 +1055,16 @@ def _resolve_hf_write_token() -> Optional[str]:
         return None
 
 
+def _use_hf_recovery_repo() -> bool:
+    """Private `<repo-id>-recovery` dataset repo is OFF by default so zero extra HF dataset repos are created."""
+    flag = os.environ.get("BUMBLECORE_USE_HF_RECOVERY_REPO", "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return bool(os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip())
+
+
 def _resolve_local_candidate_dir(cand: str) -> Optional[Tuple[str, int, bool]]:
     """Resolve a flat or snapshot-only local checkpoint directory into `(resolved_dir, global_step, exact_resumable)`."""
     if not cand or not os.path.isdir(cand):
@@ -1096,7 +1119,7 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
                     local_best = resolved_cand
 
         token = _resolve_hf_write_token() if getattr(args, "push", True) else None
-        if token:
+        if token and _use_hf_recovery_repo():
             _hub_mod = importlib.import_module("huggingface_hub")
             HfApi = _hub_mod.HfApi
             hf_hub_download = getattr(_hub_mod, "hf_hub_download", None)
@@ -1154,11 +1177,27 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
                         remote_ptr = {}
 
                 remote_step = int(remote_ptr.get("global_step") or 0)
+                inference_step = 0
+                if callable(hf_hub_download) and remote_step > 0:
+                    try:
+                        inf_man_path = hf_hub_download(
+                            repo_id=args.repo_id,
+                            filename="artifact_manifest.json",
+                            repo_type="model",
+                            local_dir=os.path.join(args.work_dir, "hf_inf_probe"),
+                            token=token,
+                        )
+                        with open(inf_man_path, "r", encoding="utf-8") as imf:
+                            inf_prov = (json.load(imf) or {}).get("training_provenance") or {}
+                        inference_step = int(inf_prov.get("global_step") or 0)
+                    except Exception:
+                        inference_step = 0
+
                 if (
                     local_best is not None
                     and local_best[2]
                     and remote_step > 0
-                    and local_best[1] >= remote_step
+                    and local_best[1] >= max(remote_step, inference_step)
                 ):
                     print(
                         f"[INIT] Local exact checkpoint (step={local_best[1]:,}) >= HF recovery "
@@ -1167,44 +1206,77 @@ def resolve_checkpoint_source(args: argparse.Namespace) -> str:
                     )
                     return local_best[0]
 
-                if local_best is not None and remote_step > local_best[1]:
+                if inference_step > remote_step and (local_best is None or inference_step > local_best[1]):
                     print(
-                        f"[RECOVERY] HF recovery (step={remote_step:,}) is newer than local checkpoint "
-                        f"(step={local_best[1]:,}); syncing latest progress from {recovery_repo_id} ...",
+                        f"[RECOVERY][WARN] Public inference repo {args.repo_id} (step={inference_step:,}) is ahead "
+                        f"of {recovery_repo_id} (step={remote_step:,}); using newer inference weights to avoid rollback.",
                         flush=True,
                     )
+                    local_best = None
                 else:
-                    print(f"[RECOVERY] Downloading full checkpoint from {recovery_repo_id} ...", flush=True)
+                    if local_best is not None and remote_step > local_best[1]:
+                        print(
+                            f"[RECOVERY] HF recovery (step={remote_step:,}) is newer than local checkpoint "
+                            f"(step={local_best[1]:,}); syncing latest progress from {recovery_repo_id} ...",
+                            flush=True,
+                        )
+                    else:
+                        print(f"[RECOVERY] Downloading full checkpoint from {recovery_repo_id} ...", flush=True)
 
-                snap_rel = str(remote_ptr.get("snapshot_relpath") or "").replace("\\", "/").strip("/")
-                dl_kwargs: Dict[str, Any] = {
-                    "repo_id": recovery_repo_id,
-                    "repo_type": "dataset",
-                    "local_dir": recovery_dir,
-                    "token": token,
-                }
-                if snap_rel and any(f.startswith(f"{snap_rel}/") for f in files):
-                    dl_kwargs["allow_patterns"] = [
-                        "latest_checkpoint.json",
-                        "run_metadata.json",
-                        "checkpoint_manifest.json",
-                        f"{snap_rel}/*",
-                    ]
-                snapshot_download(**dl_kwargs)
-                resolved = AtomicCheckpointManager(recovery_dir).resolve_recoverable_checkpoint(
-                    allow_fallback=True
-                )
-                manifest = resolved.get("manifest") or {}
-                if not manifest.get("exact_resumable"):
-                    raise RuntimeError(
-                        f"HF recovery checkpoint at {recovery_repo_id} is not exact-resumable; "
-                        "refusing to restart from inference-only weights."
+                    snap_rel = str(remote_ptr.get("snapshot_relpath") or "").replace("\\", "/").strip("/")
+                    dl_kwargs: Dict[str, Any] = {
+                        "repo_id": recovery_repo_id,
+                        "repo_type": "dataset",
+                        "local_dir": recovery_dir,
+                        "token": token,
+                    }
+                    if snap_rel and any(f.startswith(f"{snap_rel}/") for f in files):
+                        dl_kwargs["allow_patterns"] = [
+                            "latest_checkpoint.json",
+                            "run_metadata.json",
+                            "checkpoint_manifest.json",
+                            f"{snap_rel}/*",
+                        ]
+                    snapshot_download(**dl_kwargs)
+                    resolved = AtomicCheckpointManager(recovery_dir).resolve_recoverable_checkpoint(
+                        allow_fallback=True
                     )
-                print(
-                    f"[RECOVERY] Verified full checkpoint at global_step={manifest.get('global_step')}.",
-                    flush=True,
-                )
-                return str(resolved["resolved_dir"])
+                    manifest = resolved.get("manifest") or {}
+                    if not manifest.get("exact_resumable"):
+                        raise RuntimeError(
+                            f"HF recovery checkpoint at {recovery_repo_id} is not exact-resumable; "
+                            "refusing to restart from inference-only weights."
+                        )
+                    print(
+                        f"[RECOVERY] Verified full checkpoint at global_step={manifest.get('global_step')}.",
+                        flush=True,
+                    )
+                    return str(resolved["resolved_dir"])
+
+        if local_best is not None and token and not _use_hf_recovery_repo():
+            try:
+                _hub_mod = importlib.import_module("huggingface_hub")
+                hf_hub_download = getattr(_hub_mod, "hf_hub_download", None)
+                if callable(hf_hub_download):
+                    inf_man_path = hf_hub_download(
+                        repo_id=args.repo_id,
+                        filename="artifact_manifest.json",
+                        repo_type="model",
+                        local_dir=os.path.join(args.work_dir, "hf_inf_probe"),
+                        token=token,
+                    )
+                    with open(inf_man_path, "r", encoding="utf-8") as imf:
+                        inf_prov = (json.load(imf) or {}).get("training_provenance") or {}
+                    inference_step = int(inf_prov.get("global_step") or 0)
+                    if inference_step > local_best[1]:
+                        print(
+                            f"[INIT] Public model repo {args.repo_id} (step={inference_step:,}) is newer than "
+                            f"local checkpoint (step={local_best[1]:,}); syncing latest weights from Hub ...",
+                            flush=True,
+                        )
+                        local_best = None
+            except Exception:
+                pass
 
         if local_best is not None:
             print(f"[INIT] Resuming from local checkpoint directory: {local_best[0]} (step={local_best[1]:,})", flush=True)
@@ -1392,6 +1464,7 @@ def export_checkpoint(
     if push:
         HfApi = importlib.import_module("huggingface_hub").HfApi
         api = HfApi(token=_resolve_hf_write_token())
+    if push and _use_hf_recovery_repo():
         recovery_repo_id = (
             os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
             or f"{repo_id}-recovery"
@@ -1442,6 +1515,18 @@ def export_checkpoint(
                 try:
                     api.upload_folder(**upload_kwargs)
                     print(f"[RECOVERY][HUB] Full checkpoint uploaded to {recovery_repo_id}.", flush=True)
+                    if (
+                        os.environ.get("BUMBLECORE_AUTO_SQUASH_HISTORY", "1").strip() != "0"
+                        and hasattr(api, "super_squash_history")
+                    ):
+                        try:
+                            api.super_squash_history(
+                                repo_id=recovery_repo_id,
+                                repo_type="dataset",
+                                commit_message=f"Squash recovery history (step {global_step:,})",
+                            )
+                        except Exception as sq_exc:
+                            print(f"[RECOVERY][HUB][WARN] History squash skipped: {sq_exc}", flush=True)
                     break
                 except Exception as exc:
                     print(
@@ -1500,6 +1585,18 @@ def export_checkpoint(
             try:
                 api.upload_folder(repo_id=repo_id, repo_type="model", folder_path=export_dir, commit_message=msg)
                 print(f"[HUB] Upload OK (attempt {attempt}).", flush=True)
+                if (
+                    os.environ.get("BUMBLECORE_AUTO_SQUASH_HISTORY", "1").strip() != "0"
+                    and hasattr(api, "super_squash_history")
+                ):
+                    try:
+                        api.super_squash_history(
+                            repo_id=repo_id,
+                            repo_type="model",
+                            commit_message=msg,
+                        )
+                    except Exception as sq_exc:
+                        print(f"[HUB][WARN] History squash skipped: {sq_exc}", flush=True)
                 break
             except Exception as exc:  # network / rate-limit / Hub errors
                 print(f"[HUB][WARN] Upload attempt {attempt}/3 failed: {type(exc).__name__}: {exc}", flush=True)
@@ -1626,22 +1723,22 @@ def main() -> int:
 
     training_lease = None
     if args.push:
-        import atexit
-
-        from scripts.hf_training_lease import HuggingFaceTrainingLease
-
         token = _resolve_hf_write_token()
         if not token:
             raise RuntimeError(
                 "HF_TOKEN or a cached Hugging Face write token is required. "
                 "Training is stopped before starting so checkpoints cannot be lost."
             )
-        training_lease = HuggingFaceTrainingLease.acquire(args.repo_id, token)
-        atexit.register(training_lease.release)
-        print(
-            f"[TRAINING-LEASE] Exclusive checkpoint writer lease acquired for {args.repo_id}.",
-            flush=True,
-        )
+        if os.environ.get("BUMBLECORE_USE_HF_TRAINING_LOCK", "0").strip().lower() in ("1", "true", "yes"):
+            import atexit
+            from scripts.hf_training_lease import HuggingFaceTrainingLease
+
+            training_lease = HuggingFaceTrainingLease.acquire(args.repo_id, token)
+            atexit.register(training_lease.release)
+            print(
+                f"[TRAINING-LEASE] Exclusive checkpoint writer lease acquired for {args.repo_id}.",
+                flush=True,
+            )
 
     torch = importlib.import_module("torch")
     from gajahmada_ai.gnnm.config import GNNMConfig

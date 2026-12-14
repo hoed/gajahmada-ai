@@ -157,10 +157,17 @@ def generate_hf_model_card_charts(
 </svg>
 """
 
-    return {
+    assets: Dict[str, bytes] = {
         "assets/training_progress.svg": progress_svg.encode("utf-8"),
         "assets/corpus_mix_chart.svg": corpus_svg.encode("utf-8"),
     }
+    landscape_src = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "assets", "bumblecore_300m_llm_landscape.jpg")
+    )
+    if os.path.isfile(landscape_src):
+        with open(landscape_src, "rb") as lf:
+            assets["assets/bumblecore_300m_llm_landscape.jpg"] = lf.read()
+    return assets
 
 
 def generate_hf_model_card(
@@ -241,6 +248,14 @@ def generate_hf_model_card(
         else "No production benchmark results attached yet."
     )
 
+    landscape_src = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "assets", "bumblecore_300m_llm_landscape.jpg")
+    )
+    landscape_block = (
+        "\n![GNNM-BumbleCore-300M in the Global LLM Landscape](assets/bumblecore_300m_llm_landscape.jpg)\n"
+        if include_chart_images and os.path.isfile(landscape_src)
+        else ""
+    )
     charts_block = (
         "\n![Live Training Checkpoint Progress](assets/training_progress.svg)\n"
         if include_chart_images
@@ -339,7 +354,7 @@ tags:
 > **Release note — 2.9.1:** This release aligns the model card and ecosystem integration documentation with the GajahMada AI architecture (including GUNE, GDPACS, Unified Survival Core, and 3D Brain Network observability). Training checkpoint metrics below are **automatically synchronized** from the published `artifact_manifest.json` training provenance whenever a checkpoint is exported or synced.
 >
 > **Token-free promotion:** Token usage through the hosted GajahMada AI API is free until **January 11, 2027 (inclusive, UTC)**. Subscription, model-access, request-rate, and quota rules continue to apply per plan and API key.
-
+{landscape_block}
 ---
 
 ## Model Specifications
@@ -958,6 +973,7 @@ RELEASE_ARTIFACT_ALLOWLIST = {
     "LICENSE",
     "assets/training_progress.svg",
     "assets/corpus_mix_chart.svg",
+    "assets/bumblecore_300m_llm_landscape.jpg",
 }
 
 FORBIDDEN_UPLOAD_PATTERNS = (

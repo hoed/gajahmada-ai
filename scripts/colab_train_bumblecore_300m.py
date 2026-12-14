@@ -31,12 +31,25 @@ import sys
 import time
 from typing import Any
 
+def _use_hf_recovery_repo() -> bool:
+    flag = os.environ.get("BUMBLECORE_USE_HF_RECOVERY_REPO", "").strip().lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return bool(os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip())
+
+
 def _recovery_repo_id(repo_id: str) -> str:
     override = os.environ.get("BUMBLECORE_RECOVERY_REPO_ID", "").strip()
     return override or f"{repo_id}-recovery"
 
 
-def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> bool:
+def _pull_checkpoint_from_hf(
+    recovery_repo_id: str,
+    local_ckpt_dir: Path,
+    inference_repo_id: str | None = None,
+) -> bool:
     """Download the latest full recovery checkpoint from HF into local_ckpt_dir.
 
     Returns False (and leaves local_ckpt_dir untouched/empty) when the
@@ -98,14 +111,36 @@ def _pull_checkpoint_from_hf(recovery_repo_id: str, local_ckpt_dir: Path) -> boo
         hf_hub_download = getattr(_hub_mod, "hf_hub_download", None)
         if callable(hf_hub_download) and "latest_checkpoint.json" in files:
             try:
+                probe_dir = local_ckpt_dir.parent / ".hf_recovery_probe"
                 ptr_file = hf_hub_download(
                     repo_id=recovery_repo_id,
                     filename="latest_checkpoint.json",
                     repo_type="dataset",
-                    local_dir=str(local_ckpt_dir),
+                    local_dir=str(probe_dir),
                     token=token,
                 )
                 remote_ptr = _json.loads(Path(ptr_file).read_text(encoding="utf-8")) or {}
+                rec_step = int(remote_ptr.get("global_step") or 0)
+                if inference_repo_id and rec_step > 0:
+                    try:
+                        inf_file = hf_hub_download(
+                            repo_id=inference_repo_id,
+                            filename="artifact_manifest.json",
+                            repo_type="model",
+                            local_dir=str(probe_dir),
+                            token=token,
+                        )
+                        inf_prov = (_json.loads(Path(inf_file).read_text(encoding="utf-8")) or {}).get("training_provenance") or {}
+                        inf_step = int(inf_prov.get("global_step") or 0)
+                        if inf_step > rec_step:
+                            print(
+                                f"[RECOVERY][WARN] Public inference repo {inference_repo_id} (step={inf_step:,}) "
+                                f"is ahead of {recovery_repo_id} (step={rec_step:,}); starting from newer inference baseline.",
+                                flush=True,
+                            )
+                            return False
+                    except Exception:
+                        pass
                 snap_rel = str(remote_ptr.get("snapshot_relpath") or "").replace("\\", "/").strip("/")
                 if snap_rel and any(f.startswith(f"{snap_rel}/") for f in files):
                     dl_kwargs["allow_patterns"] = [
@@ -324,15 +359,12 @@ def main() -> int:
             if result is not None:
                 return result
 
-            # Nothing usable on local disk -- the normal case on a fresh
-            # Colab session (local disk no longer persists anything; there
-            # is no Drive). Pull the latest full recovery checkpoint from HF
-            # instead, so switching Google accounts doesn't lose progress.
-            recovery_repo_id = _recovery_repo_id(args.repo_id)
-            if getattr(args, "push", False) and _pull_checkpoint_from_hf(recovery_repo_id, local_ckpt_dir):
-                result = _try_resolve(local_ckpt_dir, strict=True)
-                if result is not None:
-                    return result
+            if _use_hf_recovery_repo():
+                recovery_repo_id = _recovery_repo_id(args.repo_id)
+                if getattr(args, "push", False) and _pull_checkpoint_from_hf(recovery_repo_id, local_ckpt_dir, args.repo_id):
+                    result = _try_resolve(local_ckpt_dir, strict=True)
+                    if result is not None:
+                        return result
 
         # No persistent trainer checkpoint anywhere: start from the HF baseline.
         args.resume_local = False
@@ -372,8 +404,8 @@ def main() -> int:
         kwargs["export_inference"] = should_upload or is_final
         if should_upload:
             print(
-                f"[HUB POLICY] Uploading inference artifact + full recovery "
-                f"checkpoint to HF at session step {session_step}.",
+                f"[HUB POLICY] Uploading checkpoint artifact directly to {args.repo_id} "
+                f"at session step {session_step}.",
                 flush=True,
             )
         else:
@@ -399,9 +431,12 @@ def main() -> int:
     print(f"Repository       : {root}")
     print(f"Work dir (local, ephemeral) : {work_dir}")
     print(f"Local checkpoint : every {args.push_every_steps} steps (disk only, not persistent)")
-    print(f"HF inference repo: {args.repo_id}  (upload every {upload_every} steps)")
-    print(f"HF recovery repo : {recovery_repo_id}  (full checkpoint, every {upload_every} steps)")
-    print("Resume           : HF recovery checkpoint preferred; no silent weights-only fallback")
+    print(f"HF model repo    : {args.repo_id}  (direct upload every {upload_every} steps, auto-squashed)")
+    if _use_hf_recovery_repo():
+        print(f"HF recovery repo : {recovery_repo_id}  (full checkpoint, every {upload_every} steps)")
+    else:
+        print("Extra HF datasets: disabled (0 private -recovery / -training-lock repos created)")
+    print("Resume           : latest checkpoint from HF model repo")
     print("Google Drive     : not used")
     print("=============================================\n", flush=True)
 

@@ -159,6 +159,7 @@ def test_full_recovery_checkpoint_upload_precedes_inference_export(tmp_path, mon
     hub = ModuleType("huggingface_hub")
     hub.HfApi = _FakeApi
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setenv("BUMBLECORE_USE_HF_RECOVERY_REPO", "1")
     monkeypatch.setenv("BUMBLECORE_SYNC_ROOT", "0")
     monkeypatch.setenv("BUMBLECORE_EXPORT_DIR", str(tmp_path / "inference"))
 
@@ -211,6 +212,7 @@ def test_resolve_checkpoint_source_prefers_newer_hf_recovery_over_stale_local(tm
     from scripts.train_bumblecore_300m_local import resolve_checkpoint_source
 
     monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setenv("BUMBLECORE_USE_HF_RECOVERY_REPO", "1")
     local_ckpt = tmp_path / "work" / "checkpoint_latest"
     local_ckpt.mkdir(parents=True)
     for fn, body in (
@@ -285,6 +287,7 @@ def test_resolve_checkpoint_source_keeps_local_when_up_to_date_vs_hf_recovery(tm
     from scripts.train_bumblecore_300m_local import resolve_checkpoint_source
 
     monkeypatch.setenv("HF_TOKEN", "hf_test_tok")
+    monkeypatch.setenv("BUMBLECORE_USE_HF_RECOVERY_REPO", "1")
     local_ckpt = tmp_path / "work" / "checkpoint_latest"
     local_ckpt.mkdir(parents=True)
     for fn, body in (
@@ -334,3 +337,53 @@ def test_resolve_checkpoint_source_keeps_local_when_up_to_date_vs_hf_recovery(tm
     )
     resolved = resolve_checkpoint_source(args)
     assert resolved == str(local_ckpt)
+
+
+def test_default_resume_syncs_newer_public_model_without_creating_recovery_dataset_repo(tmp_path, monkeypatch):
+    from pathlib import Path
+    from scripts.train_bumblecore_300m_local import _use_hf_recovery_repo, resolve_checkpoint_source
+
+    monkeypatch.setenv("HF_TOKEN", "hf_test_tok")
+    monkeypatch.delenv("BUMBLECORE_USE_HF_RECOVERY_REPO", raising=False)
+    monkeypatch.delenv("BUMBLECORE_RECOVERY_REPO_ID", raising=False)
+    assert _use_hf_recovery_repo() is False
+
+    local_ckpt = tmp_path / "work" / "checkpoint_latest"
+    local_ckpt.mkdir(parents=True)
+    (local_ckpt / "config.json").write_text("{}", encoding="utf-8")
+    (local_ckpt / "model.pt").write_text("old", encoding="utf-8")
+    (local_ckpt / "run_metadata.json").write_text('{"global_step": 8000}', encoding="utf-8")
+
+    class _FakeApi:
+        def __init__(self, token=None):
+            raise AssertionError("Default mode must not instantiate HfApi for private dataset recovery repo")
+
+    def fake_hf_hub_download(*, repo_id, filename, repo_type, local_dir, **_kwargs):
+        assert repo_type == "model"
+        assert repo_id == "Hoedhud/GNNM_bumblecore_300m"
+        p = Path(local_dir) / filename
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('{"training_provenance": {"global_step": 8250}}', encoding="utf-8")
+        return str(p)
+
+    def fake_snapshot_download(*, repo_id, local_dir, **_kwargs):
+        assert repo_id == "Hoedhud/GNNM_bumblecore_300m"
+        p = Path(local_dir)
+        p.mkdir(parents=True, exist_ok=True)
+        (p / "model.safetensors").write_text("new", encoding="utf-8")
+
+    hub = ModuleType("huggingface_hub")
+    hub.HfApi = _FakeApi
+    hub.hf_hub_download = fake_hf_hub_download
+    hub.snapshot_download = fake_snapshot_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+
+    args = SimpleNamespace(
+        resume_dir=None,
+        resume_local=True,
+        work_dir=str(tmp_path / "work"),
+        repo_id="Hoedhud/GNNM_bumblecore_300m",
+        push=True,
+    )
+    resolved = resolve_checkpoint_source(args)
+    assert resolved == str(tmp_path / "work" / "hf_source")
