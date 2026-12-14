@@ -183,9 +183,15 @@ class DatasetGovernanceRegistry:
         require_postgres: bool = False,
     ):
         self.db_path = os.path.abspath(db_path)
-        self.db_url = db_url or os.environ.get("GAJAHMADA_REGISTRY_DATABASE_URL", "").strip()
-        if not self.db_url and not require_postgres:
-            self.db_url = os.environ.get("DATABASE_URL", "").strip()
+        raw_url = db_url or os.environ.get("GAJAHMADA_REGISTRY_DATABASE_URL", "").strip()
+        if not raw_url and not require_postgres:
+            raw_url = os.environ.get("DATABASE_URL", "").strip()
+        try:
+            from gajahmada_ai.enrollment.storage import _normalize_postgres_url
+
+            self.db_url = _normalize_postgres_url(raw_url)
+        except Exception:
+            self.db_url = raw_url
         self.backend = "sqlite"
         self._psycopg = None
         self._dict_row = None
