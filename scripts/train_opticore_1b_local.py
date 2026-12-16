@@ -33,6 +33,7 @@ from gajahmada_ai.gnnm.bumblecore.export import validate_hf_model_card
 from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, filter_approved_stream_keys
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 from scripts.train_bumblecore_300m_local import (
+    CategoryTokenPacker,
     DATASET_STREAMS,
     MultiCategoryStreamingMixer,
     build_disjoint_validation_sequences,
@@ -571,12 +572,13 @@ def main() -> int:
         tokenizer, seq_len=seq_len, val_seqs_count=args.val_seqs
     )
     mixer = MultiCategoryStreamingMixer(
-        tokenizer,
-        seq_len=seq_len,
-        allowed_streams=approved_streams,
-        forbidden_hashes=forbidden_hashes,
-        resume_state=stream_offsets,
+        seed=42,
+        only_sources=approved_streams,
+        forbidden_doc_hashes=forbidden_hashes,
     )
+    packer = CategoryTokenPacker(mixer, tokenizer, seq_len)
+    if stream_offsets:
+        packer.load_recovery_state(stream_offsets)
 
     model.train()
     t_start = time.perf_counter()
@@ -584,8 +586,9 @@ def main() -> int:
         optimizer.zero_grad(set_to_none=True)
         step_loss = 0.0
         for _ in range(grad_accum):
-            bx, by = mixer.next_batch(micro_bs)
-            bx, by = bx.to(device), by.to(device)
+            seqs = [packer.next_sequence() for _ in range(micro_bs)]
+            bx = torch.tensor([s[:-1] for s in seqs], dtype=torch.long, device=device)
+            by = torch.tensor([s[1:] for s in seqs], dtype=torch.long, device=device)
             _, loss = model(bx, targets=by)
             (loss / grad_accum).backward()
             step_loss += float(loss.item()) / grad_accum
@@ -614,7 +617,7 @@ def main() -> int:
                 scheduler=scheduler,
                 global_step=global_step,
                 tokens_seen=tokens_seen,
-                stream_offsets=mixer.export_state(),
+                stream_offsets=packer.get_recovery_state(),
                 val_loss=val_loss,
                 source_repo=args.source_repo,
             )
