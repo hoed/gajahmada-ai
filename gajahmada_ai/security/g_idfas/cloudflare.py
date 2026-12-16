@@ -1,0 +1,189 @@
+"""
+G-IDFAS Layer 1 — Official Cloudflare WAF API & Signed Webhook Integration.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import time
+from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
+
+
+class CloudflareWAFClient:
+    """
+    Official Cloudflare v4 API client for Security Events & IP Access Rule enforcement.
+    Operates strictly with server-side `CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ZONE_ID`.
+    """
+
+    BASE_URL = "https://api.cloudflare.com/client/v4"
+
+    def __init__(
+        self,
+        *,
+        api_token: Optional[str] = None,
+        zone_id: Optional[str] = None,
+        webhook_secret: Optional[str] = None,
+        transport: Optional[httpx.BaseTransport] = None,
+    ):
+        self.api_token = (api_token if api_token is not None else os.environ.get("CLOUDFLARE_API_TOKEN", "")).strip()
+        self.zone_id = (zone_id if zone_id is not None else os.environ.get("CLOUDFLARE_ZONE_ID", "")).strip()
+        self.webhook_secret = (
+            webhook_secret
+            if webhook_secret is not None
+            else os.environ.get("CLOUDFLARE_WEBHOOK_SECRET", "")
+        ).strip()
+        self._transport = transport
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_token and self.zone_id)
+
+    def _headers(self) -> Dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.api_token}",
+            "Content-Type": "application/json",
+        }
+
+    def verify_webhook_signature(
+        self,
+        raw_body: bytes,
+        signature_header: Optional[str],
+        timestamp_header: Optional[str] = None,
+        *,
+        max_skew_seconds: int = 300,
+    ) -> Tuple[bool, str]:
+        """Fail-closed HMAC-SHA256 webhook verification with replay timestamp window."""
+        if not self.webhook_secret:
+            return False, "WEBHOOK_SECRET_NOT_CONFIGURED"
+        if not signature_header:
+            return False, "MISSING_WEBHOOK_SIGNATURE"
+
+        if timestamp_header:
+            try:
+                ts = float(timestamp_header)
+                if abs(time.time() - ts) > max_skew_seconds:
+                    return False, "WEBHOOK_TIMESTAMP_EXPIRED"
+            except ValueError:
+                return False, "INVALID_WEBHOOK_TIMESTAMP"
+
+        sig_val = signature_header.strip()
+        if sig_val.lower().startswith("sha256="):
+            sig_val = sig_val[7:]
+
+        signed_payload = (
+            f"{timestamp_header}.".encode("utf-8") + raw_body if timestamp_header else raw_body
+        )
+        expected = hmac.new(
+            self.webhook_secret.encode("utf-8"),
+            signed_payload,
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(expected, sig_val.lower()):
+            return False, "INVALID_WEBHOOK_SIGNATURE"
+        return True, "OK"
+
+    def health_check(self) -> Dict[str, Any]:
+        if not self.configured:
+            return {"configured": False, "healthy": False, "reason": "CLOUDFLARE_NOT_CONFIGURED"}
+        try:
+            with httpx.Client(timeout=5.0, transport=self._transport) as client:
+                r = client.get(f"{self.BASE_URL}/zones/{self.zone_id}", headers=self._headers())
+                if r.status_code == 200 and r.json().get("success"):
+                    return {"configured": True, "healthy": True, "zone_id": self.zone_id[:8] + "..."}
+                return {"configured": True, "healthy": False, "reason": f"HTTP_{r.status_code}"}
+        except Exception as exc:
+            return {"configured": True, "healthy": False, "reason": type(exc).__name__}
+
+    def fetch_security_events(self, *, limit: int = 50) -> Tuple[bool, List[Dict[str, Any]], str]:
+        """Pull recent firewall/security events via Cloudflare GraphQL Analytics API."""
+        if not self.configured:
+            return False, [], "CLOUDFLARE_NOT_CONFIGURED"
+        query = {
+            "query": """
+            query($zoneTag: string, $limit: int) {
+              viewer {
+                zones(filter: {zoneTag: $zoneTag}) {
+                  firewallEventsAdaptive(limit: $limit, orderBy: [datetime_DESC]) {
+                    rayName
+                    datetime
+                    action
+                    clientIP
+                    clientAsn
+                    clientCountryName
+                    clientRequestHTTPMethodName
+                    clientRequestHTTPHost
+                    clientRequestPath
+                    userAgent
+                    ruleId
+                    description
+                    source
+                  }
+                }
+              }
+            }
+            """,
+            "variables": {"zoneTag": self.zone_id, "limit": max(1, min(limit, 100))},
+        }
+        try:
+            with httpx.Client(timeout=8.0, transport=self._transport) as client:
+                r = client.post(f"{self.BASE_URL}/graphql", headers=self._headers(), json=query)
+                if r.status_code != 200:
+                    return False, [], f"CLOUDFLARE_HTTP_{r.status_code}"
+                body = r.json()
+                zones = (((body.get("data") or {}).get("viewer") or {}).get("zones") or [])
+                events = (zones[0].get("firewallEventsAdaptive") or []) if zones else []
+                return True, events, "OK"
+        except Exception as exc:
+            return False, [], f"CLOUDFLARE_ERR_{type(exc).__name__}"
+
+    def enforce_ip_action(
+        self,
+        *,
+        ip: str,
+        mode: str = "block",
+        notes: str = "G-IDFAS automated temporary protection",
+    ) -> Tuple[bool, Optional[str], str]:
+        """Apply an IP Access Rule (block/challenge/js_challenge) on Cloudflare Zone."""
+        if not self.configured:
+            return False, None, "CLOUDFLARE_NOT_CONFIGURED"
+        cf_mode = {"BLOCK": "block", "CHALLENGE": "managed_challenge", "RATE_LIMIT": "managed_challenge"}.get(
+            mode.upper(), "block"
+        )
+        payload = {
+            "mode": cf_mode,
+            "configuration": {"target": "ip", "value": ip},
+            "notes": notes[:200],
+        }
+        try:
+            with httpx.Client(timeout=6.0, transport=self._transport) as client:
+                r = client.post(
+                    f"{self.BASE_URL}/zones/{self.zone_id}/firewall/access_rules/rules",
+                    headers=self._headers(),
+                    json=payload,
+                )
+                data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+                if r.status_code in (200, 201) and data.get("success"):
+                    rule_id = str((data.get("result") or {}).get("id") or "")
+                    return True, rule_id, "OK"
+                return False, None, f"CLOUDFLARE_RULE_HTTP_{r.status_code}"
+        except Exception as exc:
+            return False, None, f"CLOUDFLARE_ERR_{type(exc).__name__}"
+
+    def remove_ip_rule(self, external_rule_id: str) -> Tuple[bool, str]:
+        """Rollback a previously created Cloudflare IP Access Rule."""
+        if not self.configured or not external_rule_id:
+            return False, "CLOUDFLARE_NOT_CONFIGURED"
+        try:
+            with httpx.Client(timeout=6.0, transport=self._transport) as client:
+                r = client.delete(
+                    f"{self.BASE_URL}/zones/{self.zone_id}/firewall/access_rules/rules/{external_rule_id}",
+                    headers=self._headers(),
+                )
+                if r.status_code in (200, 404):
+                    return True, "OK"
+                return False, f"CLOUDFLARE_DELETE_HTTP_{r.status_code}"
+        except Exception as exc:
+            return False, f"CLOUDFLARE_ERR_{type(exc).__name__}"

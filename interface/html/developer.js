@@ -27,6 +27,7 @@
   const elBtnAdminKey = document.getElementById('btn-dev-admin-key');
   const elTabBtnAdmin = document.getElementById('tab-btn-admin');
   const elTabBtnMidtrans = document.getElementById('tab-btn-midtrans');
+  const elTabBtnSecurity = document.getElementById('tab-btn-security');
   const elToast = document.getElementById('dev-toast');
   const elRecaptchaWrap = document.getElementById('dev-recaptcha-wrap');
   const elRecaptchaWidget = document.getElementById('dev-recaptcha-widget');
@@ -153,6 +154,7 @@
     }
     elTabBtnAdmin.style.display = hasAdminAccess() ? 'inline-flex' : 'none';
     elTabBtnMidtrans.style.display = hasAdminAccess() ? 'inline-flex' : 'none';
+    if (elTabBtnSecurity) elTabBtnSecurity.style.display = hasAdminAccess() ? 'inline-flex' : 'none';
   }
 
   function setTab(tabName) {
@@ -167,7 +169,7 @@
     document.querySelectorAll('.dev-panel').forEach((p) => { p.style.display = 'none'; });
 
     const publicTabs = new Set(['models', 'docs']);
-    const adminTabs = new Set(['admin', 'midtrans']);
+    const adminTabs = new Set(['admin', 'midtrans', 'security']);
     if (!currentUser && !publicTabs.has(activeTab) && !(adminTabs.has(activeTab) && hasAdminAccess())) {
       elAuthSection.style.display = 'block';
       return;
@@ -191,6 +193,7 @@
     else if (activeTab === 'docs') renderDocs(panel);
     else if (activeTab === 'admin') await renderAdmin(panel);
     else if (activeTab === 'midtrans') await renderMidtransSettings(panel);
+    else if (activeTab === 'security') await renderSecurityCenter(panel);
   }
 
   async function renderOverview(panel) {
@@ -1634,6 +1637,130 @@ console.log(await res.json());`)}</pre>
     }
     updateHeaderState();
     setTab(activeTab);
+  }
+
+  async function renderSecurityCenter(panel) {
+    panel.innerHTML = '<div class="dev-sub">Memuat G-IDFAS Security Center...</div>';
+    try {
+      const [ov, evRes, incRes, thrRes, fwRes] = await Promise.all([
+        apiFetch('/api/v2/admin/security/overview'),
+        apiFetch('/api/v2/admin/security/events?limit=25'),
+        apiFetch('/api/v2/admin/security/incidents?limit=20'),
+        apiFetch('/api/v2/admin/security/threats?limit=20'),
+        apiFetch('/api/v2/admin/security/firewall?limit=20'),
+      ]);
+      const o = ov.overview || {};
+      const comps = ov.components || {};
+      const events = evRes.events || [];
+      const incidents = incRes.incidents || [];
+      const threats = thrRes.indicators || [];
+      const fwActions = fwRes.actions || [];
+      panel.innerHTML = `
+        <div class="dev-card">
+          <div class="dev-row" style="justify-content:space-between;align-items:center">
+            <div>
+              <h3 style="margin:0">🛡️ G-IDFAS Security Center</h3>
+              <div class="dev-sub">Posture: <b>${escapeHtml(ov.security_posture || 'UNKNOWN')}</b> · Mode: <b>${escapeHtml(ov.mode || 'ALERT_ONLY')}</b> · DB: ${comps.database?.healthy ? 'OK' : 'ERR'} · Cloudflare: ${comps.cloudflare_integration?.configured ? (comps.cloudflare_integration?.healthy ? 'CONNECTED' : 'DEGRADED') : 'NOT CONFIGURED'}</div>
+            </div>
+            <button class="obs-btn" id="btn-gidfas-cf-sync">🔄 Sync Cloudflare Events</button>
+          </div>
+          <div class="dev-grid" style="margin-top:12px">
+            <div class="dev-stat"><div class="dev-sub">Total Threats</div><div class="dev-val">${Number(o.total_threats || 0)}</div></div>
+            <div class="dev-stat"><div class="dev-sub">Blocked Attempts</div><div class="dev-val">${Number(o.blocked_attempts || 0)}</div></div>
+            <div class="dev-stat"><div class="dev-sub">Critical Incidents</div><div class="dev-val">${Number(o.critical_incidents || 0)}</div></div>
+            <div class="dev-stat"><div class="dev-sub">Active Alerts</div><div class="dev-val">${Number(o.active_alerts || 0)}</div></div>
+            <div class="dev-stat"><div class="dev-sub">Suspicious IPs</div><div class="dev-val">${Number(o.suspicious_ips || 0)}</div></div>
+          </div>
+        </div>
+        <div class="dev-card" style="margin-top:12px">
+          <h4 style="margin-top:0">Incident Management</h4>
+          <table class="dev-table">
+            <thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>IP / Country</th><th>Hits</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              ${incidents.length ? incidents.map((i) => `
+                <tr>
+                  <td><code>${escapeHtml(i.incident_id)}</code></td>
+                  <td>${escapeHtml(i.title)}</td>
+                  <td><b>${escapeHtml(i.severity)}</b></td>
+                  <td>${escapeHtml(i.source_ip || '')} (${escapeHtml(i.country || '-')})</td>
+                  <td>${Number(i.event_count || 1)}</td>
+                  <td>${escapeHtml(i.status)}</td>
+                  <td>
+                    <button class="obs-btn btn-inc-act" data-id="${escapeHtml(i.incident_id)}" data-st="ACKNOWLEDGED">Ack</button>
+                    <button class="obs-btn btn-inc-act" data-id="${escapeHtml(i.incident_id)}" data-st="INVESTIGATING">Investigate</button>
+                    <button class="obs-btn btn-inc-act" data-id="${escapeHtml(i.incident_id)}" data-st="ESCALATED">Escalate</button>
+                    <button class="obs-btn btn-inc-act" data-id="${escapeHtml(i.incident_id)}" data-st="CLOSED">Close</button>
+                  </td>
+                </tr>
+              `).join('') : '<tr><td colspan="7" class="dev-sub">Belum ada insiden tercatat.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div class="dev-card" style="margin-top:12px">
+          <h4 style="margin-top:0">Live Security Events</h4>
+          <table class="dev-table">
+            <thead><tr><th>Time</th><th>IP (ASN / Country)</th><th>Attack</th><th>Method / Path</th><th>Severity</th><th>Action</th><th>Source / Ray ID</th></tr></thead>
+            <tbody>
+              ${events.length ? events.map((e) => `
+                <tr>
+                  <td>${escapeHtml((e.created_at || '').slice(0, 19))}</td>
+                  <td>${escapeHtml(e.source_ip)} (${escapeHtml(e.asn || '-')} / ${escapeHtml(e.country || '-')})</td>
+                  <td>${escapeHtml(e.category)} ${e.cve_id ? `<code>${escapeHtml(e.cve_id)}</code>` : ''}</td>
+                  <td><code>${escapeHtml(e.http_method)} ${escapeHtml(e.request_path)}</code></td>
+                  <td><b>${escapeHtml(e.severity)}</b></td>
+                  <td>${escapeHtml(e.action_taken)}</td>
+                  <td>${escapeHtml(e.source)} ${e.ray_id ? `<code>${escapeHtml(e.ray_id)}</code>` : ''}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="7" class="dev-sub">Belum ada event keamanan.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+        <div class="dev-card" style="margin-top:12px">
+          <h4 style="margin-top:0">Firewall Actions & Threat Indicators</h4>
+          <table class="dev-table">
+            <thead><tr><th>Action ID</th><th>Target</th><th>Type</th><th>Provider</th><th>Status</th><th>Rollback</th></tr></thead>
+            <tbody>
+              ${fwActions.length ? fwActions.map((a) => `
+                <tr>
+                  <td><code>${escapeHtml(a.action_id)}</code></td>
+                  <td>${escapeHtml(a.target_value)}</td>
+                  <td>${escapeHtml(a.action_type)}</td>
+                  <td>${escapeHtml(a.provider)}</td>
+                  <td>${escapeHtml(a.status)}</td>
+                  <td>${a.status === 'ACTIVE' ? `<button class="obs-btn btn-fw-rb" data-id="${escapeHtml(a.action_id)}">Rollback</button>` : '-'}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="6" class="dev-sub">Belum ada aksi firewall otomatis.</td></tr>'}
+            </tbody>
+          </table>
+          <div class="dev-sub" style="margin-top:10px">Tracked Threat Indicators: ${threats.length}</div>
+        </div>
+      `;
+      const syncBtn = document.getElementById('btn-gidfas-cf-sync');
+      if (syncBtn) syncBtn.onclick = async () => {
+        await apiFetch('/api/v2/admin/security/cloudflare/sync', { method: 'POST' });
+        await renderSecurityCenter(panel);
+      };
+      panel.querySelectorAll('.btn-inc-act').forEach((b) => {
+        b.onclick = async () => {
+          await apiFetch(`/api/v2/admin/security/incidents/${encodeURIComponent(b.dataset.id)}/transition`, {
+            method: 'POST',
+            body: JSON.stringify({ status: b.dataset.st, reason: `Updated via Security Center (${b.dataset.st})` }),
+          });
+          await renderSecurityCenter(panel);
+        };
+      });
+      panel.querySelectorAll('.btn-fw-rb').forEach((b) => {
+        b.onclick = async () => {
+          await apiFetch(`/api/v2/admin/security/firewall/rollback/${encodeURIComponent(b.dataset.id)}`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: 'Manual rollback via Security Center' }),
+          });
+          await renderSecurityCenter(panel);
+        };
+      });
+    } catch (err) {
+      panel.innerHTML = `<div class="dev-card"><div class="dev-sub">Gagal memuat Security Center: ${escapeHtml(err.message || String(err))}</div></div>`;
+    }
   }
 
   boot();

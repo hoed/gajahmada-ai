@@ -557,6 +557,12 @@ class HealthCheckService:
                 "backend": (gune_comp.get("details") or {}).get("backend"),
             },
         }
+        g_idfas = ctx.get("g_idfas")
+        if g_idfas is not None:
+            try:
+                report["g_idfas"] = g_idfas.get_health_status()
+            except Exception:
+                report["g_idfas"] = {"security_posture": "DEGRADED"}
         if include_diagnostics:
             report["diagnostics"] = {
                 "gdpacs_init_error": _sanitize_public_reason(ctx.get("gdpacs_init_error")),

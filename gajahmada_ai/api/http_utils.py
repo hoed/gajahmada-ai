@@ -36,6 +36,9 @@ def _valid_ip(value: str) -> Optional[str]:
 def resolve_client_ip(request: Request, trust_proxy: Optional[bool] = None) -> str:
     trust = proxy_trusted() if trust_proxy is None else trust_proxy
     if trust:
+        cf_ip = _valid_ip(request.headers.get("cf-connecting-ip", ""))
+        if cf_ip:
+            return cf_ip
         real = _valid_ip(request.headers.get("x-real-ip", ""))
         if real:
             return real

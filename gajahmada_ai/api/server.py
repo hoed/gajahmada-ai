@@ -105,6 +105,8 @@ from gajahmada_ai.survival import (
     ThreatDetector,
 )
 from gajahmada_ai.security.audit import SecurityAuditLogger
+from gajahmada_ai.security.g_idfas import GIDFASService
+from gajahmada_ai.api.g_idfas_routes import build_g_idfas_router
 from gajahmada_ai.security.gdpacs import GDPACSService
 from gajahmada_ai.api.gdpacs_routes import create_gdpacs_router
 from gajahmada_ai.enrollment import GUNEPersistentStore, GUNEService
@@ -225,6 +227,7 @@ audit_logger: Optional[SecurityAuditLogger] = None
 auth_manager: Optional[AuthManager] = None
 governance_policy: Optional[GovernancePolicy] = None
 rate_limiter: Optional[SlidingWindowRateLimiter] = None
+g_idfas_service: Optional[GIDFASService] = None
 gip_validator: Optional[GIPProtocolValidator] = None
 peer_discovery: Optional[PeerDiscoveryRegistry] = None
 federation_registry: Optional[FederationRegistry] = None
@@ -421,6 +424,13 @@ def ensure_initialized():
 
     if rate_limiter is None:
         rate_limiter = SlidingWindowRateLimiter(max_requests=240, window_seconds=60.0)
+
+    global g_idfas_service
+    if g_idfas_service is None:
+        try:
+            g_idfas_service = GIDFASService(db_path=os.path.join(storage_dir, "g_idfas.db"))
+        except Exception:
+            g_idfas_service = None
 
     if blockchain is None:
         chain_path = os.path.join(storage_dir, "chain.json")
@@ -968,6 +978,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "gune_init_error": gune_init_error,
         "developer_service": developer_service,
         "developer_init_error": developer_init_error,
+        "g_idfas": g_idfas_service,
     }
 
 
@@ -986,6 +997,7 @@ app.include_router(create_gdpacs_router(get_runtime_context, prefix="/api/v1"))
 app.include_router(create_developer_router(get_runtime_context))
 app.include_router(create_v1_gateway_router(get_runtime_context))
 app.include_router(create_developer_admin_router(get_runtime_context))
+app.include_router(build_g_idfas_router(get_runtime_context))
 configure_contribution_routes(auth_getter=lambda: auth_manager)
 app.include_router(contribution_router)
 configure_collaborative_routes(ctx_getter=get_runtime_context)
@@ -2832,10 +2844,33 @@ def clear_system_logs(request: Request):
 @app.middleware("http")
 async def enforce_rate_limit(request: Request, call_next):
     path = request.url.path
+    client_ip = resolve_client_ip(request)
+    if g_idfas_service is not None and not path.startswith("/api/v2/admin/security"):
+        try:
+            g_idfas_res = g_idfas_service.inspect_http_request(
+                method=request.method,
+                path=path,
+                query=request.url.query or "",
+                headers=dict(request.headers),
+                source_ip=client_ip,
+                target_host=request.headers.get("host", ""),
+            )
+            if (
+                g_idfas_res
+                and g_idfas_res.get("action") == "BLOCK"
+                and g_idfas_service.mode in ("CONTROLLED", "FULL")
+                and not (request.method == "POST" and path == "/")
+            ):
+                return Response(
+                    content='{"detail":"Blocked by G-IDFAS security policy."}',
+                    status_code=403,
+                    media_type="application/json",
+                )
+        except Exception:
+            pass
     if rate_limiter is not None and (
         path.startswith(("/ai/", "/knowledge/", "/node/", "/api/v2/", "/security/"))
     ):
-        client_ip = resolve_client_ip(request)
         bucket_key = f"{client_ip}:{path.split('/')[1]}"
         allowed, _remaining = rate_limiter.check(bucket_key)
         if not allowed:
