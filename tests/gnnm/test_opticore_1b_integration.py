@@ -92,3 +92,71 @@ def test_upcycle_bumblecore_smoke_to_opticore_1b(tmp_path: Path):
     assert tuple(out_sd["layers.0.ffn.w_gate.weight"].shape) == (768, 256)
     assert json.loads((dst_dir / "config.json").read_text())["d_model"] == 256
     assert torch.isfinite(out_sd["layers.0.attn.w_q.weight"]).all()
+
+
+@pytest.mark.skipif(not HAS_TORCH, reason="PyTorch required for golden parity test")
+def test_rust_vs_pytorch_golden_parity(tmp_path: Path):
+    """Compare token_ids, next-token logits, and greedy decoding between PyTorch and Rust."""
+    import subprocess
+
+    bin_path = Path(__file__).resolve().parents[2] / "rust" / "opticore-engine" / "target" / "release" / "opticore-engine"
+    if not bin_path.is_file():
+        pytest.skip("Rust opticore-engine release binary not built")
+
+    torch = importlib.import_module("torch")
+    sf_torch = importlib.import_module("safetensors.torch")
+    from gajahmada_ai.gnnm.model import GNNMTransformer
+
+    model_dir = tmp_path / "parity_model"
+    model_dir.mkdir()
+    cfg = GNNMConfig(
+        name="GNNM-OptiCore-Parity-Smoke",
+        family="OPTICORE",
+        vocab_size=512,
+        d_model=128,
+        n_layers=2,
+        n_heads=4,
+        n_kv_heads=2,
+        d_ff=384,
+        max_seq_len=128,
+        precision="fp32",
+    )
+    pt_model = GNNMTransformer(cfg)
+    pt_model.eval()
+    sd = {k: v.detach().clone() for k, v in pt_model.state_dict().items() if k != "lm_head.weight"}
+    sf_torch.save_file(sd, str(model_dir / "model.safetensors"))
+    cfg.save(str(model_dir / "config.json"))
+    tok = GNNMBPETokenizer()
+    tok.save(str(model_dir / "tokenizer.json"))
+
+    prompt = "Halo Indonesia! AI berdaulat."
+    pt_ids = tok.encode(prompt, add_bos=True, add_eos=False)
+
+    with torch.no_grad():
+        inp = torch.tensor([pt_ids], dtype=torch.long)
+        logits, _ = pt_model(inp)
+        pt_next_logits = logits[0, -1, :].float().tolist()
+
+        # Greedy decode 6 steps (temperature=0, repetition_penalty=1.0)
+        cur = list(pt_ids)
+        pt_gen = []
+        for _ in range(6):
+            step_logits, _ = pt_model(torch.tensor([cur], dtype=torch.long))
+            nxt = int(torch.argmax(step_logits[0, -1, :]).item())
+            if nxt == tok.eos_id:
+                break
+            pt_gen.append(nxt)
+            cur.append(nxt)
+
+    proc = subprocess.run(
+        [str(bin_path), "--model-dir", str(model_dir), "--parity-prompt", prompt, "--parity-steps", "6"],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    rust_out = json.loads(proc.stdout.strip().splitlines()[-1])
+
+    assert rust_out["token_ids"] == pt_ids
+    max_diff = max(abs(a - b) for a, b in zip(rust_out["logits"], pt_next_logits))
+    assert max_diff < 1e-4, f"Logits mismatch max_diff={max_diff}"
+    assert rust_out["generated_ids"] == pt_gen

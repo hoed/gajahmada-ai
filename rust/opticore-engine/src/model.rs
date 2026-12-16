@@ -376,6 +376,20 @@ impl OptiCoreModel {
         logits.squeeze(0)
     }
 
+    pub fn next_token_logits(&self, prompt_tokens: &[u32]) -> std::result::Result<Vec<f32>, String> {
+        if prompt_tokens.is_empty() {
+            return Err("Prompt tokens cannot be empty".to_string());
+        }
+        let mut kv_caches = vec![None; self.layers.len()];
+        let logits = self
+            .forward_step(prompt_tokens, 0, &mut kv_caches)
+            .map_err(|e| format!("Prefill failed: {e}"))?;
+        logits
+            .to_dtype(DType::F32)
+            .and_then(|t| t.to_vec1::<f32>())
+            .map_err(|e| format!("Logit extraction failed: {e}"))
+    }
+
     pub fn generate_tokens(
         &self,
         prompt_tokens: &[u32],

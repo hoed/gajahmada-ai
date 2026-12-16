@@ -16,6 +16,8 @@ struct CliArgs {
     port: u16,
     auth_token_env: String,
     check_only: bool,
+    parity_prompt: Option<String>,
+    parity_steps: usize,
 }
 
 fn parse_args() -> Result<CliArgs, String> {
@@ -24,6 +26,8 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut port: u16 = 8091;
     let mut auth_token_env = "GAJAHMADA_INFERENCE_KEY_OPTICORE_1B".to_string();
     let mut check_only = false;
+    let mut parity_prompt: Option<String> = None;
+    let mut parity_steps: usize = 6;
 
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -44,6 +48,13 @@ fn parse_args() -> Result<CliArgs, String> {
             "--check-only" => {
                 check_only = true;
             }
+            "--parity-prompt" => {
+                parity_prompt = Some(args.next().ok_or("--parity-prompt requires a value")?);
+            }
+            "--parity-steps" => {
+                let raw = args.next().ok_or("--parity-steps requires a value")?;
+                parity_steps = raw.parse::<usize>().map_err(|_| format!("Invalid parity steps: {raw}"))?;
+            }
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
@@ -54,6 +65,8 @@ fn parse_args() -> Result<CliArgs, String> {
         port,
         auth_token_env,
         check_only,
+        parity_prompt,
+        parity_steps,
     })
 }
 
@@ -101,6 +114,27 @@ async fn main() {
         tokenizer.vocab_size(),
         args.model_dir.display()
     );
+
+    if let Some(prompt) = args.parity_prompt {
+        let token_ids = tokenizer.encode(&prompt, true, false);
+        let logits = model.next_token_logits(&token_ids).unwrap_or_else(|e| {
+            eprintln!("[OPTICORE-RUST][ERROR] {e}");
+            std::process::exit(1);
+        });
+        let generated_ids = model
+            .generate_tokens(&token_ids, args.parity_steps, 0.0, 0, 1.0, 1.0, tokenizer.eos_id())
+            .unwrap_or_else(|e| {
+                eprintln!("[OPTICORE-RUST][ERROR] {e}");
+                std::process::exit(1);
+            });
+        let out = serde_json::json!({
+            "token_ids": token_ids,
+            "logits": logits,
+            "generated_ids": generated_ids,
+        });
+        println!("{}", serde_json::to_string(&out).unwrap());
+        return;
+    }
 
     if args.check_only {
         println!("[OPTICORE-RUST] --check-only OK");
