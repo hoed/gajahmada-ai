@@ -60,7 +60,19 @@ def _sha256_file(path: Path) -> str:
 
 
 def inspect_hardware() -> Dict[str, Any]:
-    torch = importlib.import_module("torch")
+    try:
+        torch = importlib.import_module("torch")
+    except ImportError:
+        return {
+            "cuda_available": False,
+            "gpu_name": None,
+            "vram_gb": 0.0,
+            "bf16_supported": False,
+            "bitsandbytes_available": False,
+            "feasible_mode": "TORCH_NOT_INSTALLED",
+            "recommended": {"precision": "fp32", "seq_len": 1024, "micro_batch_size": 1, "grad_accum": 32},
+            "estimated_vram_required_gb": {"weights_bf16": 2.1, "gradients_bf16": 2.1, "adamw_fp32_states": 12.7, "adamw_8bit_states": 4.2, "activations_checkpointed": 2.5},
+        }
     cuda_ok = bool(torch.cuda.is_available())
     gpu_name = torch.cuda.get_device_name(0) if cuda_ok else None
     vram_gb = (
@@ -473,7 +485,8 @@ def main() -> int:
 
     # Enforce PostgreSQL dataset governance
     registry = DatasetGovernanceRegistry(require_postgres=True)
-    approved_streams, _rejected = filter_approved_stream_keys(registry, DATASET_STREAMS)
+    stream_dataset_ids = {k: str(v.get("dataset_id") or "") for k, v in DATASET_STREAMS.items()}
+    approved_streams = filter_approved_stream_keys(list(DATASET_STREAMS.keys()), registry, stream_dataset_ids)
     if not approved_streams:
         print("[ABORT] No APPROVED_FOR_TRAINING streams in PostgreSQL governance registry.", file=sys.stderr)
         return 2
