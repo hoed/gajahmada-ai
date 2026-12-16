@@ -127,6 +127,7 @@ class GIDFASStorage:
         db_path: str = "./knowledge_store/g_idfas.db",
         db_url: Optional[str] = None,
         pool_size: int = 4,
+        require_durable: Optional[bool] = None,
     ):
         raw_url = (
             db_url
@@ -137,6 +138,14 @@ class GIDFASStorage:
             )
         )
         self.db_url = _normalize_postgres_url(raw_url)
+        self.require_durable = (
+            bool(require_durable)
+            if require_durable is not None
+            else (
+                os.environ.get("VERCEL", "").strip() == "1"
+                or os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "").strip() == "1"
+            )
+        )
         if os.environ.get("VERCEL") == "1" and not db_path.startswith("/tmp"):
             db_path = "/tmp/g_idfas.db"
         self.db_path = os.path.abspath(db_path)
@@ -155,7 +164,11 @@ class GIDFASStorage:
                 self.backend_type = "postgresql_pooled"
             except Exception as exc:
                 self.last_db_error = type(exc).__name__
-                self.backend_type = "sqlite_wal"
+                self.backend_type = "postgresql_unavailable"
+        elif self.require_durable:
+            # Production/serverless must never silently use ephemeral /tmp SQLite
+            self.backend_type = "postgresql_unavailable"
+            self.last_db_error = "POSTGRES_REQUIRED_IN_PRODUCTION"
 
         self._init_schema()
         self._seed_default_rules()
@@ -207,6 +220,9 @@ class GIDFASStorage:
                     self.last_db_error = type(exc).__name__
                     raise
 
+        if self.backend_type == "postgresql_unavailable":
+            raise RuntimeError(f"G-IDFAS PostgreSQL persistence unavailable: {self.last_db_error or 'unconfigured'}")
+
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         with self._lock:
             conn = sqlite3.connect(self.db_path, timeout=30.0, check_same_thread=False)
@@ -223,6 +239,8 @@ class GIDFASStorage:
                 conn.close()
 
     def _init_schema(self) -> None:
+        if self.backend_type == "postgresql_unavailable":
+            return
         ddl_path = self._migration_sql_path()
         with open(ddl_path, "r", encoding="utf-8") as fh:
             ddl = fh.read()
@@ -237,11 +255,12 @@ class GIDFASStorage:
         except Exception as exc:
             self.last_db_error = type(exc).__name__
             if self.backend_type == "postgresql_pooled":
-                # Graceful local fallback if remote DB is temporarily unreachable
-                self.backend_type = "sqlite_wal"
-                self._init_schema()
+                # Never silently fall back to ephemeral SQLite when PostgreSQL is configured
+                self.backend_type = "postgresql_unavailable"
 
     def _seed_default_rules(self) -> None:
+        if self.backend_type == "postgresql_unavailable":
+            return
         now = utc_now_iso()
         with self.transaction() as conn:
             for rule in DEFAULT_SECURITY_RULES:
@@ -273,8 +292,16 @@ class GIDFASStorage:
                     )
 
     def health(self) -> Dict[str, Any]:
+        if self.backend_type == "postgresql_unavailable":
+            return {
+                "healthy": False,
+                "backend": self.backend_type,
+                "total_events": 0,
+                "last_error": self.last_db_error or "POSTGRES_UNAVAILABLE",
+            }
         try:
             with self.transaction() as conn:
+                conn.execute("SELECT 1").fetchone()
                 row = conn.execute("SELECT COUNT(*) AS cnt FROM security_events").fetchone()
                 total_events = int(dict(row)["cnt"]) if row else 0
             return {
@@ -659,6 +686,55 @@ class GIDFASStorage:
                 target_id=action_id,
                 reason=reason,
                 details={"target_value": cur["target_value"], "provider": cur["provider"]},
+            )
+            updated = conn.execute("SELECT * FROM firewall_actions WHERE action_id = ?", (action_id,)).fetchone()
+            return dict(updated) if updated else None
+
+    def list_expired_firewall_actions(self, *, now_iso: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        cutoff = now_iso or utc_now_iso()
+        with self.transaction() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM firewall_actions
+                WHERE status IN ('ACTIVE', 'ROLLBACK_PENDING')
+                  AND expires_at IS NOT NULL AND expires_at <= ?
+                ORDER BY expires_at ASC LIMIT ?
+                """,
+                (cutoff, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_firewall_action_status(
+        self,
+        action_id: str,
+        *,
+        status: str,
+        actor_id: str = "g-idfas-expiry",
+        reason: str = "",
+        increment_retry: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            row = conn.execute("SELECT * FROM firewall_actions WHERE action_id = ?", (action_id,)).fetchone()
+            if not row:
+                return None
+            cur = dict(row)
+            retries = int(cur.get("retry_count") or 0) + (1 if increment_retry else 0)
+            conn.execute(
+                """
+                UPDATE firewall_actions
+                SET status = ?, retry_count = ?, rollback_by = ?, rollback_reason = ?, updated_at = ?
+                WHERE action_id = ?
+                """,
+                (status, retries, actor_id, reason[:240], now, action_id),
+            )
+            self._append_audit_in_tx(
+                conn,
+                actor_id=actor_id,
+                action=f"FIREWALL_{status}",
+                target_id=action_id,
+                reason=reason or f"status={status}",
+                details={"target_value": cur["target_value"], "retry_count": retries},
             )
             updated = conn.execute("SELECT * FROM firewall_actions WHERE action_id = ?", (action_id,)).fetchone()
             return dict(updated) if updated else None

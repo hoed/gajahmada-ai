@@ -28,7 +28,7 @@ jobs:
           pip install -r requirements.txt pytest
 
       - name: Run P0 Security & U-UAAE Arbitration Suite
-        run: python -m pytest -q tests/arbitration/ tests/bitcoin/ tests/learning/test_phase4_federated_learning.py tests/security/test_gip_id_1_0.py
+        run: python -m pytest -q tests/arbitration/ tests/bitcoin/ tests/learning/test_phase4_federated_learning.py tests/security/test_gip_id_1_0.py tests/security/test_g_idfas.py tests/security/test_gdpacs_suite.py
 
       - name: Run automated test suite
         run: python -m pytest -q
@@ -38,6 +38,8 @@ jobs:
           node --check interface/html/app.js
           node --check interface/html/brain.js
           node --check interface/html/platform.js
+          node --check interface/html/developer.js
+          node --check interface/html/gdpacs.js
 
   dependency-and-secret-scan:
     name: Dependency (OSV) & Secret Scan
@@ -86,3 +88,12 @@ jobs:
               sys.exit(1)
           print(f"Scanned {len(tracked)} tracked files — 0 secret patterns detected.")
           PY
+
+  rust-opticore-test:
+    name: Rust OptiCore-1B Engine Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run cargo test for opticore-engine
+        run: cargo test --manifest-path rust/opticore-engine/Cargo.toml

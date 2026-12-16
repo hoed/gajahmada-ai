@@ -39,6 +39,24 @@ class GIDFASService:
         raw_mode = (mode or os.environ.get("GAJAHMADA_GIDFAS_MODE", "ALERT_ONLY")).strip().upper()
         self.mode = raw_mode if raw_mode in ROLLOUT_MODES else "ALERT_ONLY"
         self._last_enforcement_error: Optional[str] = None
+        self._detector_healthy: bool = True
+        self._last_detector_error: Optional[str] = None
+        self._detector_failure_count: int = 0
+
+    def record_detector_failure(self, exc: Exception, *, path: str = "", correlation_id: str = "") -> None:
+        self._detector_healthy = False
+        self._last_detector_error = f"{type(exc).__name__}"
+        self._detector_failure_count += 1
+        try:
+            self.storage.record_audit(
+                actor_id="g-idfas-detector",
+                action="DETECTOR_FAILURE",
+                target_id=path[:120] or "/",
+                reason=f"{type(exc).__name__}: {str(exc)[:140]}",
+                details={"correlation_id": correlation_id, "failure_count": self._detector_failure_count},
+            )
+        except Exception:
+            pass
 
     def process_event(self, event: NormalizedSecurityEvent) -> Dict[str, Any]:
         """Run full G-IDFAS pipeline on any normalized security event."""
@@ -158,6 +176,7 @@ class GIDFASService:
         path: str,
         query: str = "",
         headers: Optional[Dict[str, str]] = None,
+        body_snippet: str = "",
         source_ip: str = "unknown",
         target_host: str = "",
     ) -> Optional[Dict[str, Any]]:
@@ -166,6 +185,7 @@ class GIDFASService:
             path=path,
             query=query,
             headers=headers,
+            body_snippet=body_snippet,
             source_ip=source_ip,
             target_host=target_host,
         )
@@ -196,8 +216,34 @@ class GIDFASService:
     def rollback_firewall_action(self, action_id: str, *, actor_id: str, reason: str) -> Optional[Dict[str, Any]]:
         action = self.storage.rollback_firewall_action(action_id, actor_id=actor_id, reason=reason)
         if action and action.get("provider") == "cloudflare" and action.get("external_rule_id"):
-            self.cloudflare.remove_ip_rule(str(action["external_rule_id"]))
+            ok, err = self.cloudflare.remove_ip_rule(str(action["external_rule_id"]), verify_ownership=True)
+            if not ok:
+                self._last_enforcement_error = err
+                return self.storage.mark_firewall_action_status(
+                    action_id, status="FAILED", actor_id=actor_id, reason=err, increment_retry=True
+                )
         return action
+
+    def cleanup_expired_firewall_actions(self, *, actor_id: str = "g-idfas-expiry") -> Dict[str, Any]:
+        """Remove expired temporary firewall rules from Cloudflare & mark DB EXPIRED."""
+        expired = self.storage.list_expired_firewall_actions()
+        cleaned = 0
+        failed = 0
+        for act in expired:
+            aid = act["action_id"]
+            self.storage.mark_firewall_action_status(aid, status="ROLLBACK_PENDING", actor_id=actor_id, reason="ttl_expired")
+            if act.get("provider") == "cloudflare" and act.get("external_rule_id"):
+                ok, err = self.cloudflare.remove_ip_rule(str(act["external_rule_id"]), verify_ownership=True)
+                if not ok:
+                    failed += 1
+                    self._last_enforcement_error = err
+                    self.storage.mark_firewall_action_status(
+                        aid, status="FAILED", actor_id=actor_id, reason=err, increment_retry=True
+                    )
+                    continue
+            cleaned += 1
+            self.storage.mark_firewall_action_status(aid, status="EXPIRED", actor_id=actor_id, reason="ttl_expired_cleaned")
+        return {"checked": len(expired), "expired_cleaned": cleaned, "failed": failed}
 
     def get_health_status(self) -> Dict[str, Any]:
         """Truthful G-IDFAS security posture across DB, Cloudflare, Notifications, Detection & Enforcement."""
@@ -215,6 +261,8 @@ class GIDFASService:
 
         if not db_h["healthy"]:
             posture = "UNPROTECTED"
+        elif not self._detector_healthy:
+            posture = "DEGRADED"
         elif overview.get("critical_incidents", 0) > 0:
             posture = "INCIDENT ACTIVE"
         elif self._last_enforcement_error or (cf_h.get("configured") and not cf_h.get("healthy")):
@@ -226,7 +274,12 @@ class GIDFASService:
             "security_posture": posture,
             "mode": self.mode,
             "components": {
-                "detection_engine": {"healthy": True, "mode": self.mode},
+                "detection_engine": {
+                    "healthy": self._detector_healthy,
+                    "mode": self.mode,
+                    "last_error": self._last_detector_error,
+                    "failure_count": self._detector_failure_count,
+                },
                 "database": db_h,
                 "cloudflare_integration": cf_h,
                 "notification_service": notif_h,

@@ -116,6 +116,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
                 client_ip=ip,
             )
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
@@ -157,6 +173,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
         try:
             svc.keys.authenticate_api_key(raw_key, required_scope="model:read")
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
@@ -193,6 +225,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
         try:
             svc.keys.authenticate_api_key(raw_key, required_scope="model:read")
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
@@ -212,6 +260,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
         try:
             svc.keys.authenticate_api_key(raw_key, required_scope="model:read")
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
@@ -226,6 +290,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
         try:
             key_info = svc.keys.authenticate_api_key(raw_key, required_scope="usage:read")
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},
@@ -240,6 +320,22 @@ def create_v1_gateway_router(ctx_getter: Callable[[], Dict[str, Any]]) -> APIRou
         try:
             key_info = svc.keys.authenticate_api_key(raw_key, required_scope=None)
         except DeveloperKeyError as exc:
+            g_idfas = ctx_getter().get("g_idfas")
+            if g_idfas is not None:
+                try:
+                    from gajahmada_ai.api.http_utils import resolve_client_ip
+                    from gajahmada_ai.security.g_idfas import detect_api_auth_abuse
+
+                    g_idfas.process_event(
+                        detect_api_auth_abuse(
+                            event_type=exc.code or "INVALID_API_KEY",
+                            source_ip=resolve_client_ip(request),
+                            path=request.url.path,
+                            method=request.method,
+                        )
+                    )
+                except Exception:
+                    pass
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"error": {"code": exc.code, "message": str(exc), "timestamp": utc_now_iso()}},

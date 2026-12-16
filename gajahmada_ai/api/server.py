@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from typing import Any, Dict, List, Optional
 
 WIB_TZ = timezone(timedelta(hours=7), name="WIB")
@@ -429,7 +430,8 @@ def ensure_initialized():
     if g_idfas_service is None:
         try:
             g_idfas_service = GIDFASService(db_path=os.path.join(storage_dir, "g_idfas.db"))
-        except Exception:
+        except Exception as exc:
+            record_log("security.g_idfas", "ERROR", f"G-IDFAS init failed: {type(exc).__name__}", event="g_idfas.init_failed", exc=exc)
             g_idfas_service = None
 
     if blockchain is None:
@@ -2846,6 +2848,7 @@ async def enforce_rate_limit(request: Request, call_next):
     path = request.url.path
     client_ip = resolve_client_ip(request)
     if g_idfas_service is not None and not path.startswith("/api/v2/admin/security"):
+        correlation_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
         try:
             g_idfas_res = g_idfas_service.inspect_http_request(
                 method=request.method,
@@ -2866,8 +2869,24 @@ async def enforce_rate_limit(request: Request, call_next):
                     status_code=403,
                     media_type="application/json",
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            record_log(
+                "security.g_idfas",
+                "ERROR",
+                f"G-IDFAS detector failure on {path}: {type(exc).__name__}",
+                event="g_idfas.detector_error",
+                correlation_id=correlation_id,
+            )
+            g_idfas_service.record_detector_failure(exc, path=path, correlation_id=correlation_id)
+            if (
+                os.environ.get("GAJAHMADA_GIDFAS_FAIL_CLOSED_SENSITIVE", "0").strip() == "1"
+                and path.startswith(("/api/v2/admin/", "/api/v2/system/", "/api/v2/survival/"))
+            ):
+                return Response(
+                    content='{"detail":"Security inspection unavailable for sensitive endpoint."}',
+                    status_code=503,
+                    media_type="application/json",
+                )
     if rate_limiter is not None and (
         path.startswith(("/ai/", "/knowledge/", "/node/", "/api/v2/", "/security/"))
     ):

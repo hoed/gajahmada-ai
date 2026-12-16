@@ -170,6 +170,12 @@ def build_g_idfas_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) -> AP
             raise HTTPException(status_code=404, detail="Firewall action not found.")
         return {"ok": True, "action": res}
 
+    @router.post("/api/v2/admin/security/firewall/cleanup-expired")
+    def admin_firewall_cleanup_expired(request: Request):
+        actor = _require_admin(request)
+        svc = _service()
+        return {"ok": True, **svc.cleanup_expired_firewall_actions(actor_id=actor)}
+
     @router.get("/api/v2/admin/security/rules")
     def admin_list_rules(request: Request):
         _require_admin(request)

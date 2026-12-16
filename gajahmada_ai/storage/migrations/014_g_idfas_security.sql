@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS firewall_actions (
     provider TEXT NOT NULL DEFAULT 'local', -- cloudflare | local
     external_rule_id TEXT,
     reason TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'ACTIVE', -- ACTIVE | ROLLED_BACK | EXPIRED | FAILED
+    status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING | ACTIVE | EXPIRED | ROLLBACK_PENDING | ROLLED_BACK | FAILED
+    retry_count INTEGER NOT NULL DEFAULT 0,
     expires_at TEXT,
     rollback_by TEXT,
     rollback_reason TEXT,

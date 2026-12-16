@@ -188,6 +188,8 @@ class ModelCatalogService:
                 else:
                     model_ready = False
             runtime_available = bool(model_ready and rd["status"] in ("ACTIVE", "BETA"))
+            meta_dict = json.loads(rd.get("metadata_json") or "{}")
+            lifecycle_state = "Online" if runtime_available else ("Offline" if rd["status"] in ("ACTIVE", "BETA") else "Registered")
             models.append({
                 "id": rd["model_id"],
                 "model_id": rd["model_id"],
@@ -203,6 +205,8 @@ class ModelCatalogService:
                 "input_modalities": json.loads(rd.get("input_modalities_json") or '["text"]'),
                 "output_modalities": json.loads(rd.get("output_modalities_json") or '["text"]'),
                 "status": rd["status"],
+                "lifecycle_state": lifecycle_state,
+                "production_approved": bool(meta_dict.get("production_approved", False)),
                 "api_available": runtime_available,
                 "availability_status": "AVAILABLE" if runtime_available else "RUNTIME_OFFLINE",
                 "pricing": {
@@ -212,7 +216,7 @@ class ModelCatalogService:
                 },
                 "min_plan_tier": rd["min_plan_tier"],
                 "documentation_url": rd.get("documentation_url") or "/documentation",
-                "metadata": json.loads(rd.get("metadata_json") or "{}"),
+                "metadata": meta_dict,
                 "created_at": rd["created_at"],
                 "updated_at": rd["updated_at"],
             })

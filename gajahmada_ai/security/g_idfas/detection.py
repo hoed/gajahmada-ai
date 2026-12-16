@@ -41,12 +41,18 @@ NODE_ONLY_SCOPES: Set[str] = {"node:inference", "node:heartbeat", "node:communic
 MODEL_ONLY_SCOPES: Set[str] = {"model:inference", "model:stream", "model:metadata:read"}
 
 
+_RSC_PAYLOAD_PATTERNS = (
+    re.compile(r"(?i)(?:\$ACTION_ID_|react-server-dom|__proto__|constructor\.constructor|child_process)"),
+)
+
+
 def detect_http_request_threats(
     *,
     method: str,
     path: str,
     query: str = "",
     headers: Optional[Dict[str, str]] = None,
+    body_snippet: str = "",
     source_ip: str = "unknown",
     target_host: str = "",
     asn: str = "",
@@ -62,9 +68,19 @@ def detect_http_request_threats(
     hdrs = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
     ua = hdrs.get("user-agent", "")
 
-    # 1. React Server Components RCE (CVE-2025-55182)
-    rsc_headers = bool(hdrs.get("next-action") or hdrs.get("rsc") or "text/x-component" in hdrs.get("accept", "").lower())
-    if (m == "POST" and low_path == "/") or rsc_headers:
+    # 1. React Server Components RCE (CVE-2025-55182) — requires verifiable RSC/Next.js indicators
+    rsc_headers = bool(
+        hdrs.get("next-action")
+        or hdrs.get("rsc")
+        or hdrs.get("next-router-state-tree")
+        or "text/x-component" in hdrs.get("accept", "").lower()
+        or "text/x-component" in hdrs.get("content-type", "").lower()
+    )
+    rsc_payload = bool(
+        body_snippet and any(p.search(body_snippet) for p in _RSC_PAYLOAD_PATTERNS)
+    ) or any(p.search(decoded_query) for p in _RSC_PAYLOAD_PATTERNS)
+
+    if rsc_headers or rsc_payload:
         return NormalizedSecurityEvent(
             source="origin_http",
             category="WEB_RCE",
@@ -80,7 +96,13 @@ def detect_http_request_threats(
             user_agent=ua,
             ray_id=ray_id,
             origin_status="REJECTED_405_NON_REACT_ORIGIN" if (m == "POST" and low_path == "/") else "DETECTED",
-            details={"rsc_header_present": rsc_headers, "react_present": False},
+            details={
+                "rsc_header_present": rsc_headers,
+                "rsc_payload_present": rsc_payload,
+                "confidence": "HIGH" if (rsc_headers and rsc_payload) else "MEDIUM",
+                "classification_reason": "Verifiable RSC/Next-Action header or RSC RCE payload indicator detected.",
+                "react_present": False,
+            },
         )
 
     # 2. Sensitive configuration / WordPress probing

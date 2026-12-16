@@ -87,10 +87,19 @@ def test_incidents_a_b_c_cloudflare_regression_and_origin_post_root(tmp_path: Pa
     assert res_c["new"] == 1
     assert res_c["results"][0]["severity"] == "HIGH"
 
-    # Origin HTTP check: POST / is detected and non-vulnerable (405 Method Not Allowed on FastAPI)
-    origin_hit = svc.inspect_http_request(method="POST", path="/", source_ip="34.176.237.242")
-    assert origin_hit is not None
-    assert origin_hit["severity"] == "CRITICAL"
+    # Origin HTTP check: generic POST / without RSC headers is NOT a React RCE false positive (P0-2)
+    generic_post = svc.inspect_http_request(method="POST", path="/", source_ip="34.176.237.242")
+    assert generic_post is None
+
+    # Verifiable RSC header / Next-Action triggers CVE-2025-55182 detection
+    rsc_hit = svc.inspect_http_request(
+        method="POST",
+        path="/",
+        headers={"Next-Action": "deadbeef"},
+        source_ip="34.176.237.242",
+    )
+    assert rsc_hit is not None
+    assert rsc_hit["severity"] == "CRITICAL"
 
     client = TestClient(app)
     r_post = client.post("/")
@@ -210,10 +219,13 @@ def test_webhook_signature_and_idempotent_deduplication(monkeypatch):
     assert r1.status_code == 200
     assert r1.json()["new"] == 1
 
+    # Freshly signed delivery of the same rayName -> 200 with duplicates=1
+    ts2 = str(int(time.time()) + 1)
+    sig2 = _sign_cf_payload("cf-webhook-test-secret-32chars!!", raw, ts2)
     r2 = client.post(
         "/api/v2/security/g-idfas/webhook/cloudflare",
         content=raw,
-        headers={"X-GIDFAS-Signature": sig, "X-GIDFAS-Timestamp": ts},
+        headers={"X-GIDFAS-Signature": sig2, "X-GIDFAS-Timestamp": ts2},
     )
     assert r2.status_code == 200
     assert r2.json()["duplicates"] == 1
@@ -229,7 +241,12 @@ def test_notification_unavailable_logs_dead_letter(tmp_path: Path, monkeypatch):
 
     svc = GIDFASService(db_path=str(tmp_path / "gidfas.db"), mode="ALERT_ONLY")
     svc.notifier._transport = httpx.MockTransport(fail_transport)
-    res = svc.inspect_http_request(method="POST", path="/", source_ip="198.51.100.55")
+    res = svc.inspect_http_request(
+        method="POST",
+        path="/",
+        headers={"Next-Action": "deadbeef"},
+        source_ip="198.51.100.55",
+    )
     assert res["notifications"]["channels"]["telegram"] == "DEAD_LETTER"
 
 
@@ -298,3 +315,95 @@ def test_admin_rbac_incident_workflow_and_secret_redaction():
     alert = format_security_alert(ev, incident_id="inc_test_1")
     assert "gm_live_SUPERSECRET123" not in alert
     assert "GAJAHMADA SECURITY ALERT" in alert
+
+
+# ── P0 Acceptance Tests (P0-1 through P0-5) ──────────────────────────────────
+def test_p0_1_production_never_falls_back_to_ephemeral_sqlite(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    svc = GIDFASService(db_path=str(tmp_path / "ephemeral.db"), db_url="", mode="ALERT_ONLY")
+    h = svc.get_health_status()
+    assert h["components"]["database"]["healthy"] is False
+    assert h["components"]["database"]["backend"] == "postgresql_unavailable"
+    assert h["security_posture"] == "UNPROTECTED"
+
+
+def test_p0_3_detector_failure_degrades_posture_and_logs_audit(tmp_path: Path):
+    svc = GIDFASService(db_path=str(tmp_path / "gidfas.db"), mode="ALERT_ONLY")
+    svc.record_detector_failure(RuntimeError("regex timeout"), path="/ai/chat", correlation_id="req_test123")
+    h = svc.get_health_status()
+    assert h["components"]["detection_engine"]["healthy"] is False
+    assert h["security_posture"] == "DEGRADED"
+    audits = svc.storage.list_audit_logs(limit=10)
+    assert any(a["action"] == "DETECTOR_FAILURE" for a in audits)
+
+
+def test_p0_4_webhook_requires_timestamp_and_blocks_replay(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_WEBHOOK_SECRET", "cf-webhook-test-secret-32chars!!")
+    client = TestClient(app)
+    rt = get_runtime_context()
+    svc = rt["g_idfas"]
+    svc.cloudflare.webhook_secret = "cf-webhook-test-secret-32chars!!"
+    svc.cloudflare._seen_webhooks.clear()
+
+    raw = json.dumps({"rayName": "p0-4-ray", "action": "BLOCK", "clientIP": "198.51.100.77"}).encode("utf-8")
+    ts = str(int(time.time()))
+    sig = _sign_cf_payload("cf-webhook-test-secret-32chars!!", raw, ts)
+
+    # Missing timestamp -> 401
+    r_no_ts = client.post(
+        "/api/v2/security/g-idfas/webhook/cloudflare",
+        content=raw,
+        headers={"X-GIDFAS-Signature": sig},
+    )
+    assert r_no_ts.status_code == 401
+
+    # First valid request -> 200, exact replay with same (ts, sig) -> 401
+    r1 = client.post(
+        "/api/v2/security/g-idfas/webhook/cloudflare",
+        content=raw,
+        headers={"X-GIDFAS-Signature": sig, "X-GIDFAS-Timestamp": ts},
+    )
+    assert r1.status_code == 200
+    r_replay = client.post(
+        "/api/v2/security/g-idfas/webhook/cloudflare",
+        content=raw,
+        headers={"X-GIDFAS-Signature": sig, "X-GIDFAS-Timestamp": ts},
+    )
+    assert r_replay.status_code == 401
+
+
+def test_p0_5_firewall_expiration_verifies_ownership_and_cleans_cloudflare(tmp_path: Path):
+    deleted_ids = []
+
+    def cf_mock(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"success": True, "result": {"id": "cf-rule-1", "notes": "G-IDFAS inc_1"}})
+        if request.method == "DELETE":
+            deleted_ids.append(request.url.path.split("/")[-1])
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404)
+
+    cf = CloudflareWAFClient(api_token="cf-tok", zone_id="zone-12345678", transport=httpx.MockTransport(cf_mock))
+    svc = GIDFASService(db_path=str(tmp_path / "gidfas.db"), cloudflare_client=cf, mode="CONTROLLED")
+    act = svc.storage.record_firewall_action(
+        incident_id="inc_exp",
+        target_type="IP",
+        target_value="203.0.113.200",
+        action_type="BLOCK",
+        provider="cloudflare",
+        external_rule_id="cf-rule-1",
+        reason="test expiry",
+        status="ACTIVE",
+        ttl_seconds=1,
+    )
+    # Force expires_at in the past
+    with svc.storage.transaction() as conn:
+        conn.execute(
+            "UPDATE firewall_actions SET expires_at = '2020-01-01T00:00:00+00:00' WHERE action_id = ?",
+            (act["action_id"],),
+        )
+    res = svc.cleanup_expired_firewall_actions()
+    assert res["expired_cleaned"] == 1
+    assert deleted_ids == ["cf-rule-1"]
+    updated = [a for a in svc.storage.list_firewall_actions(limit=10) if a["action_id"] == act["action_id"]][0]
+    assert updated["status"] == "EXPIRED"

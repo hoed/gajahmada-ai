@@ -36,6 +36,7 @@ class CloudflareWAFClient:
             else os.environ.get("CLOUDFLARE_WEBHOOK_SECRET", "")
         ).strip()
         self._transport = transport
+        self._seen_webhooks: Dict[str, float] = {}
 
     @property
     def configured(self) -> bool:
@@ -55,27 +56,28 @@ class CloudflareWAFClient:
         *,
         max_skew_seconds: int = 300,
     ) -> Tuple[bool, str]:
-        """Fail-closed HMAC-SHA256 webhook verification with replay timestamp window."""
+        """Fail-closed HMAC-SHA256 webhook verification with mandatory timestamp & replay protection."""
         if not self.webhook_secret:
             return False, "WEBHOOK_SECRET_NOT_CONFIGURED"
         if not signature_header:
             return False, "MISSING_WEBHOOK_SIGNATURE"
+        if not timestamp_header:
+            return False, "MISSING_WEBHOOK_TIMESTAMP"
 
-        if timestamp_header:
-            try:
-                ts = float(timestamp_header)
-                if abs(time.time() - ts) > max_skew_seconds:
-                    return False, "WEBHOOK_TIMESTAMP_EXPIRED"
-            except ValueError:
-                return False, "INVALID_WEBHOOK_TIMESTAMP"
+        try:
+            ts = float(timestamp_header)
+        except ValueError:
+            return False, "INVALID_WEBHOOK_TIMESTAMP"
+
+        now = time.time()
+        if abs(now - ts) > max_skew_seconds:
+            return False, "WEBHOOK_TIMESTAMP_EXPIRED"
 
         sig_val = signature_header.strip()
         if sig_val.lower().startswith("sha256="):
             sig_val = sig_val[7:]
 
-        signed_payload = (
-            f"{timestamp_header}.".encode("utf-8") + raw_body if timestamp_header else raw_body
-        )
+        signed_payload = f"{timestamp_header}.".encode("utf-8") + raw_body
         expected = hmac.new(
             self.webhook_secret.encode("utf-8"),
             signed_payload,
@@ -83,6 +85,15 @@ class CloudflareWAFClient:
         ).hexdigest()
         if not hmac.compare_digest(expected, sig_val.lower()):
             return False, "INVALID_WEBHOOK_SIGNATURE"
+
+        # Prune old replay entries and reject exact replay within window
+        cutoff = now - max_skew_seconds
+        for k in [k for k, exp in self._seen_webhooks.items() if exp < cutoff]:
+            del self._seen_webhooks[k]
+        replay_key = f"{timestamp_header}:{sig_val.lower()}"
+        if replay_key in self._seen_webhooks:
+            return False, "WEBHOOK_REPLAY_DETECTED"
+        self._seen_webhooks[replay_key] = now
         return True, "OK"
 
     def health_check(self) -> Dict[str, Any]:
@@ -172,16 +183,23 @@ class CloudflareWAFClient:
         except Exception as exc:
             return False, None, f"CLOUDFLARE_ERR_{type(exc).__name__}"
 
-    def remove_ip_rule(self, external_rule_id: str) -> Tuple[bool, str]:
-        """Rollback a previously created Cloudflare IP Access Rule."""
+    def remove_ip_rule(self, external_rule_id: str, *, verify_ownership: bool = True) -> Tuple[bool, str]:
+        """Rollback a previously created Cloudflare IP Access Rule after verifying G-IDFAS ownership."""
         if not self.configured or not external_rule_id:
             return False, "CLOUDFLARE_NOT_CONFIGURED"
         try:
             with httpx.Client(timeout=6.0, transport=self._transport) as client:
-                r = client.delete(
-                    f"{self.BASE_URL}/zones/{self.zone_id}/firewall/access_rules/rules/{external_rule_id}",
-                    headers=self._headers(),
-                )
+                url = f"{self.BASE_URL}/zones/{self.zone_id}/firewall/access_rules/rules/{external_rule_id}"
+                if verify_ownership:
+                    chk = client.get(url, headers=self._headers())
+                    if chk.status_code == 404:
+                        return True, "ALREADY_ABSENT"
+                    if chk.status_code != 200:
+                        return False, f"CLOUDFLARE_OWNERSHIP_CHECK_HTTP_{chk.status_code}"
+                    notes = str(((chk.json().get("result") or {}).get("notes") or ""))
+                    if not notes.startswith("G-IDFAS"):
+                        return False, "OWNERSHIP_MISMATCH_NOT_GIDFAS"
+                r = client.delete(url, headers=self._headers())
                 if r.status_code in (200, 404):
                     return True, "OK"
                 return False, f"CLOUDFLARE_DELETE_HTTP_{r.status_code}"
