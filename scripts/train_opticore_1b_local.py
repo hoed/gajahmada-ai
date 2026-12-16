@@ -206,7 +206,7 @@ base_model:
 
 - **Lifecycle Status:** `EXPERIMENTAL_CHECKPOINT` (Continued Pretraining from BumbleCore-300M Initialization)
 - **Source Checkpoint:** `{source_repo}` (Function-Preserving Width/Depth Upcycling)
-- **Dataset Mixture:** Governed Supabase PostgreSQL approved streams (including Indonesian `fineweb2_id`, `mc4_id`, `wiki_id`, `IndoMMLU`, reasoning, programming, tourism, cybersecurity, and Bitcoin BIPs)
+- **Dataset Mixture:** Governed Supabase PostgreSQL approved streams (including Indonesian `fineweb2_id`, `mc4_id`, `wiki_id`, `IndoMMLU`, `SEA-PILE-v1` / `SEA-HELM Kalahi`, reasoning, programming, tourism, cybersecurity, and Bitcoin BIPs)
 - **Global Step:** `{global_step:,}`
 - **Tokens Processed:** `{tokens_seen:,}`
 - **Disjoint Validation Loss:** `{val_str}` (Perplexity: `{ppl_str}`)

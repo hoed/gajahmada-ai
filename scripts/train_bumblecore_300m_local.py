@@ -315,6 +315,20 @@ def _extract_messages_doc(row: Dict[str, Any]) -> Optional[str]:
     return _clean_doc("\n\n".join(lines), min_chars=80)
 
 
+def _extract_seahelm_kalahi(row: Dict[str, Any]) -> Optional[str]:
+    prompt = _non_empty(row.get("prompt"))
+    best = _non_empty(row.get("best_answer"))
+    cat = _non_empty(row.get("category"))
+    topic = _non_empty(row.get("topic"))
+    if not prompt or not best:
+        return None
+    header = " | ".join(p for p in (f"Category: {cat}" if cat else "", f"Topic: {topic}" if topic else "") if p)
+    parts = [header] if header else []
+    parts.append(f"Question:\n{prompt}")
+    parts.append(f"Best Answer:\n{best}")
+    return _clean_doc("\n\n".join(parts), min_chars=80)
+
+
 def _extract_indommlu(row: Dict[str, Any]) -> Optional[str]:
     soal = _non_empty(row.get("soal"))
     jawaban = _non_empty(row.get("jawaban"))
@@ -486,6 +500,18 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
         "dataset_id": "wikimedia/wikipedia",
         "config": "20231101.su",
         "factory": lambda: _stream_hf_text("wikimedia/wikipedia", "20231101.su", "train", _extract_wiki),
+    },
+    "sea_pile": {
+        "category": "multilingual",
+        "weight": 0.05,
+        "dataset_id": "aisingapore/SEA-PILE-v1",
+        "factory": lambda: _stream_hf_text("aisingapore/SEA-PILE-v1", None, "train", _extract_text_field("text", 120)),
+    },
+    "seahelm_kalahi": {
+        "category": "multilingual",
+        "weight": 0.02,
+        "dataset_id": "aisingapore/kalahi",
+        "factory": lambda: _stream_hf_text("aisingapore/kalahi", None, "train", _extract_seahelm_kalahi),
     },
     # 3. Reasoning, Math & Security Analysis (0.13)
     "finemath": {
