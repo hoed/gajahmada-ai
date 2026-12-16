@@ -315,6 +315,23 @@ def _extract_messages_doc(row: Dict[str, Any]) -> Optional[str]:
     return _clean_doc("\n\n".join(lines), min_chars=80)
 
 
+def _extract_indommlu(row: Dict[str, Any]) -> Optional[str]:
+    soal = _non_empty(row.get("soal"))
+    jawaban = _non_empty(row.get("jawaban"))
+    kunci = _non_empty(row.get("kunci"))
+    subject = _non_empty(row.get("subject"))
+    level = _non_empty(row.get("level"))
+    if not soal or not kunci:
+        return None
+    header = " | ".join(p for p in (f"Mata Pelajaran: {subject}" if subject else "", f"Jenjang: {level}" if level else "") if p)
+    parts = [header] if header else []
+    parts.append(f"Pertanyaan:\n{soal}")
+    if jawaban:
+        parts.append(f"Pilihan Jawaban:\n{jawaban}")
+    parts.append(f"Jawaban Benar: {kunci}")
+    return _clean_doc("\n\n".join(parts), min_chars=80)
+
+
 def _extract_osint_qa(row: Dict[str, Any]) -> Optional[str]:
     q = _non_empty(row.get("Question") or row.get("question"))
     think = _non_empty(row.get("Thinking") or row.get("thinking"))
@@ -490,6 +507,12 @@ DATASET_STREAMS: Dict[str, Dict[str, Any]] = {
         "weight": 0.03,
         "dataset_id": "theelderemo/pentesting-explanations",
         "factory": lambda: _stream_hf_text("theelderemo/pentesting-explanations", None, "train", _extract_pentest_qa),
+    },
+    "indommlu": {
+        "category": "reasoning",
+        "weight": 0.04,
+        "dataset_id": "ahmedselhady/IndoMMLU",
+        "factory": lambda: _stream_hf_text("ahmedselhady/IndoMMLU", None, "train", _extract_indommlu),
     },
     # 4. Knowledge, Bitcoin, Blockchain, Cryptography, OSINT, CVE & Quantum (0.27)
     "wiki_id": {
