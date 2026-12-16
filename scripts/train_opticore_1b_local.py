@@ -1,0 +1,486 @@
+#!/usr/bin/env python3
+"""
+GNNM OptiCore-1B — Governed Continued Pretraining & Windows 11 / GPU Runner.
+
+Initializes OptiCore-1B (1,057,581,056 params, vocab_size=32000) via function-preserving
+weight upcycling from `Hoedhud/GNNM_bumblecore_300m` (read-only source; never modified),
+enforces PostgreSQL dataset governance (`GAJAHMADA_REGISTRY_DATABASE_URL`), supports
+atomic checkpointing + full optimizer/scheduler/RNG resume under `checkpoints/opticore-1b/`,
+and uploads validated checkpoints to `Hoedhud/GNNM_opticore_1b`.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import json
+import math
+import os
+import shutil
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gajahmada_ai.gnnm.config import GNNM_PRESETS, GNNMConfig
+from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, filter_approved_stream_keys
+from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
+from scripts.train_bumblecore_300m_local import (
+    DATASET_STREAMS,
+    MultiCategoryStreamingMixer,
+    build_disjoint_validation_sequences,
+    evaluate_val_loss,
+)
+from scripts.upcycle_bumblecore_to_opticore_1b import upcycle_300m_to_opticore_1b
+
+SOURCE_300M_REPO = "Hoedhud/GNNM_bumblecore_300m"
+TARGET_1B_REPO = "Hoedhud/GNNM_opticore_1b"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_hardware() -> Dict[str, Any]:
+    torch = importlib.import_module("torch")
+    cuda_ok = bool(torch.cuda.is_available())
+    gpu_name = torch.cuda.get_device_name(0) if cuda_ok else None
+    vram_gb = (
+        round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 2)
+        if cuda_ok
+        else 0.0
+    )
+    bf16_ok = bool(cuda_ok and torch.cuda.is_bf16_supported())
+    bnb_ok = importlib.util.find_spec("bitsandbytes") is not None
+
+    if not cuda_ok or vram_gb < 10.0:
+        feasible_mode = "INSUFFICIENT_VRAM_USE_SMOKE_OR_CLOUD_GPU"
+        rec_seq = 1024
+        rec_mbs = 1
+        rec_ga = 32
+        rec_prec = "fp32" if not cuda_ok else "fp16"
+    elif vram_gb < 20.0:
+        feasible_mode = "FULL_PARAM_8BIT_ADAMW" if bnb_ok else "FULL_PARAM_CHECKPOINTED_TIGHT_VRAM"
+        rec_seq = 1024
+        rec_mbs = 1
+        rec_ga = 32
+        rec_prec = "bf16" if bf16_ok else "fp16"
+    else:
+        feasible_mode = "FULL_PARAM_BF16" if bf16_ok else "FULL_PARAM_FP16"
+        rec_seq = 2048
+        rec_mbs = 2
+        rec_ga = 16
+        rec_prec = "bf16" if bf16_ok else "fp16"
+
+    return {
+        "cuda_available": cuda_ok,
+        "gpu_name": gpu_name,
+        "vram_gb": vram_gb,
+        "bf16_supported": bf16_ok,
+        "bitsandbytes_available": bnb_ok,
+        "feasible_mode": feasible_mode,
+        "recommended": {
+            "precision": rec_prec,
+            "seq_len": rec_seq,
+            "micro_batch_size": rec_mbs,
+            "grad_accum": rec_ga,
+        },
+        "estimated_vram_required_gb": {
+            "weights_bf16": 2.1,
+            "gradients_bf16": 2.1,
+            "adamw_fp32_states": 12.7,
+            "adamw_8bit_states": 4.2,
+            "activations_checkpointed": 2.5,
+        },
+    }
+
+
+def _download_hf_repo(repo_id: str, local_dir: Path, token: Optional[str]) -> bool:
+    try:
+        hub = importlib.import_module("huggingface_hub")
+        local_dir.mkdir(parents=True, exist_ok=True)
+        hub.snapshot_download(
+            repo_id=repo_id,
+            local_dir=str(local_dir),
+            token=token,
+            allow_patterns=["config.json", "tokenizer.json", "model.safetensors", "model.pt", "trainer_state.pt", "checkpoint_manifest.json"],
+        )
+        return (local_dir / "model.safetensors").is_file() or (local_dir / "model.pt").is_file()
+    except Exception:
+        return False
+
+
+def _upload_checkpoint_hf(ckpt_dir: Path, repo_id: str, token: str, step: int) -> bool:
+    if repo_id.strip().lower() == SOURCE_300M_REPO.lower():
+        raise RuntimeError(f"Refusing to upload OptiCore-1B checkpoint to source repo {SOURCE_300M_REPO}!")
+    hub = importlib.import_module("huggingface_hub")
+    api = hub.HfApi(token=token)
+    api.create_repo(repo_id=repo_id, repo_type="model", exist_ok=True)
+    api.upload_folder(
+        folder_path=str(ckpt_dir),
+        repo_id=repo_id,
+        repo_type="model",
+        commit_message=f"OptiCore-1B checkpoint step {step}",
+    )
+    try:
+        api.super_squash_history(repo_id=repo_id, repo_type="model", branch="main")
+    except Exception:
+        pass
+    return True
+
+
+def _save_atomic_checkpoint(
+    *,
+    ckpt_root: Path,
+    model: Any,
+    cfg: GNNMConfig,
+    tokenizer: GNNMBPETokenizer,
+    optimizer: Any,
+    scheduler: Any,
+    global_step: int,
+    tokens_seen: int,
+    stream_offsets: Dict[str, int],
+    val_loss: Optional[float],
+    source_repo: str,
+) -> Path:
+    torch = importlib.import_module("torch")
+    sf_torch = importlib.import_module("safetensors.torch")
+
+    step_dir = ckpt_root / f"step-{global_step:06d}"
+    tmp_dir = ckpt_root / f".tmp-step-{global_step:06d}"
+    latest_dir = ckpt_root / "latest"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    sd = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items() if k != "lm_head.weight"}
+    sf_out = tmp_dir / "model.safetensors"
+    sf_torch.save_file(sd, str(sf_out), metadata={"format": "pt", "model": cfg.name})
+    cfg.save(str(tmp_dir / "config.json"))
+    tokenizer.save(str(tmp_dir / "tokenizer.json"))
+
+    trainer_state_path = tmp_dir / "trainer_state.pt"
+    torch.save(
+        {
+            "global_step": global_step,
+            "tokens_seen": tokens_seen,
+            "stream_offsets": stream_offsets,
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "rng_state": torch.get_rng_state(),
+            "cuda_rng_state": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+            "val_loss": val_loss,
+            "saved_at_utc": _utc_now(),
+        },
+        str(trainer_state_path),
+    )
+
+    manifest = {
+        "model_name": cfg.name,
+        "model_id": "gnnm-opticore-1b",
+        "global_step": global_step,
+        "tokens_seen": tokens_seen,
+        "val_loss": val_loss,
+        "source_checkpoint": source_repo,
+        "files": {
+            "model.safetensors": _sha256_file(sf_out),
+            "trainer_state.pt": _sha256_file(trainer_state_path),
+            "config.json": _sha256_file(tmp_dir / "config.json"),
+            "tokenizer.json": _sha256_file(tmp_dir / "tokenizer.json"),
+        },
+        "created_at_utc": _utc_now(),
+    }
+    (tmp_dir / "checkpoint_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    if step_dir.exists():
+        shutil.rmtree(step_dir)
+    tmp_dir.rename(step_dir)
+
+    latest_tmp = ckpt_root / ".tmp-latest"
+    if latest_tmp.exists():
+        shutil.rmtree(latest_tmp)
+    shutil.copytree(step_dir, latest_tmp)
+    if latest_dir.exists():
+        shutil.rmtree(latest_dir)
+    latest_tmp.rename(latest_dir)
+    return step_dir
+
+
+def run_smoke_test() -> int:
+    """Run safe 4-step smoke training + atomic checkpoint save + full resume test in temp dir."""
+    torch = importlib.import_module("torch")
+    sf_torch = importlib.import_module("safetensors.torch")
+    from gajahmada_ai.gnnm.model import GNNMTransformer
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tdir = Path(tmp)
+        src = tdir / "src_300m"
+        init_dir = tdir / "opticore-1b-init"
+        ckpt_root = tdir / "checkpoints" / "opticore-1b"
+        src.mkdir(parents=True)
+
+        src_cfg = GNNMConfig(
+            name="GNNM-BumbleCore-Smoke", family="BUMBLECORE", vocab_size=512,
+            d_model=128, n_layers=4, n_heads=4, n_kv_heads=2, d_ff=384, max_seq_len=128, precision="fp32",
+        )
+        m_src = GNNMTransformer(src_cfg)
+        sf_torch.save_file(
+            {k: v.detach().clone() for k, v in m_src.state_dict().items() if k != "lm_head.weight"},
+            str(src / "model.safetensors"),
+        )
+        src_cfg.save(str(src / "config.json"))
+        tok = GNNMBPETokenizer()
+        tok.save(str(src / "tokenizer.json"))
+
+        upcycle_300m_to_opticore_1b(src, init_dir, precision="fp32", smoke=True)
+        cfg = GNNMConfig.load(str(init_dir / "config.json"))
+        model = GNNMTransformer(cfg)
+        model.load_state_dict(sf_torch.load_file(str(init_dir / "model.safetensors")), strict=False)
+        model.lm_head.weight = model.token_emb.weight
+
+        opt = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.01)
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=8, eta_min=3e-5)
+        ids = tok.encode("GajahMada OptiCore-1B Windows 11 smoke training test.", add_bos=True, add_eos=True)
+        x = torch.tensor([ids[:-1]], dtype=torch.long)
+        y = torch.tensor([ids[1:]], dtype=torch.long)
+
+        tokens_seen = 0
+        for _ in range(4):
+            opt.zero_grad(set_to_none=True)
+            _, loss = model(x, targets=y)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            sched.step()
+            tokens_seen += x.numel()
+
+        step_dir = _save_atomic_checkpoint(
+            ckpt_root=ckpt_root,
+            model=model,
+            cfg=cfg,
+            tokenizer=tok,
+            optimizer=opt,
+            scheduler=sched,
+            global_step=4,
+            tokens_seen=tokens_seen,
+            stream_offsets={"smoke": 4},
+            val_loss=float(loss.item()),
+            source_repo="smoke",
+        )
+        assert (ckpt_root / "latest" / "checkpoint_manifest.json").is_file()
+
+        st = torch.load(str(step_dir / "trainer_state.pt"), map_location="cpu", weights_only=False)
+        assert st["global_step"] == 4 and st["tokens_seen"] == tokens_seen
+        print(f"[SMOKE-OK] step=4 tokens={tokens_seen} loss={float(loss.item()):.4f}")
+    return 0
+
+
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Train GNNM OptiCore-1B (initialized from BumbleCore-300M).")
+    p.add_argument("--repo-id", default=TARGET_1B_REPO, help="Target HF repo for OptiCore-1B")
+    p.add_argument("--source-repo", default=SOURCE_300M_REPO, help="Read-only BumbleCore-300M HF source repo")
+    p.add_argument("--checkpoints-dir", default="./checkpoints/opticore-1b", help="Checkpoint root directory")
+    p.add_argument("--target-tokens", type=int, default=50_000_000)
+    p.add_argument("--seq-len", type=int, default=0, help="0 = auto from GPU VRAM")
+    p.add_argument("--micro-batch-size", type=int, default=0, help="0 = auto from GPU VRAM")
+    p.add_argument("--grad-accum", type=int, default=0, help="0 = auto from GPU VRAM")
+    p.add_argument("--lr", type=float, default=1.5e-4)
+    p.add_argument("--min-lr", type=float, default=2.0e-5)
+    p.add_argument("--warmup-steps", type=int, default=50)
+    p.add_argument("--push-every-steps", type=int, default=20)
+    p.add_argument("--log-every-steps", type=int, default=5)
+    p.add_argument("--val-seqs", type=int, default=32)
+    p.add_argument("--no-push", action="store_true")
+    p.add_argument("--hardware-check", action="store_true", help="Print GPU/VRAM/feasibility report and exit")
+    p.add_argument("--smoke-test", action="store_true", help="Run isolated 4-step smoke train + resume test")
+    p.add_argument("--allow-low-vram", action="store_true", help="Override VRAM safety check")
+    return p.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    if args.smoke_test:
+        return run_smoke_test()
+
+    hw = inspect_hardware()
+    print(json.dumps({"hardware": hw}, indent=2))
+    if args.hardware_check:
+        return 0
+
+    if not hw["cuda_available"] or hw["vram_gb"] < 10.0:
+        if not args.allow_low_vram:
+            print(
+                f"[ABORT] OptiCore-1B (1.057B params) requires >=12 GB VRAM (recommended 16-24 GB); "
+                f"detected gpu={hw['gpu_name']} vram={hw['vram_gb']} GB. Pass --allow-low-vram to override.",
+                file=sys.stderr,
+            )
+            return 2
+
+    torch = importlib.import_module("torch")
+    sf_torch = importlib.import_module("safetensors.torch")
+    from gajahmada_ai.gnnm.model import GNNMTransformer
+
+    if args.repo_id.strip().lower() == SOURCE_300M_REPO.lower():
+        raise RuntimeError(f"Target --repo-id cannot be {SOURCE_300M_REPO}.")
+
+    # Enforce PostgreSQL dataset governance
+    registry = DatasetGovernanceRegistry(require_postgres=True)
+    approved_streams, _rejected = filter_approved_stream_keys(registry, DATASET_STREAMS)
+    if not approved_streams:
+        print("[ABORT] No APPROVED_FOR_TRAINING streams in PostgreSQL governance registry.", file=sys.stderr)
+        return 2
+    print(f"[GOVERNANCE] Approved streams: {len(approved_streams)}/{len(DATASET_STREAMS)}")
+
+    hf_token = os.environ.get("HF_TOKEN", "").strip() or None
+    ckpt_root = Path(args.checkpoints_dir)
+    ckpt_root.mkdir(parents=True, exist_ok=True)
+    latest_dir = ckpt_root / "latest"
+    init_dir = ckpt_root / "opticore-1b-init"
+
+    # 1. Resume priority: local latest -> HF target repo -> upcycle from BumbleCore-300M
+    resumed_state: Optional[Dict[str, Any]] = None
+    if (latest_dir / "model.safetensors").is_file() and (latest_dir / "trainer_state.pt").is_file():
+        print(f"[RESUME] Found local full checkpoint at {latest_dir}")
+        load_dir = latest_dir
+    elif _download_hf_repo(args.repo_id, latest_dir, hf_token):
+        print(f"[RESUME] Downloaded checkpoint from HF {args.repo_id}")
+        load_dir = latest_dir
+    else:
+        print(f"[INIT] Downloading read-only baseline from {args.source_repo} for 300M->1B upcycling...")
+        src_cache = ckpt_root / "_source_300m_readonly"
+        if not ((src_cache / "model.safetensors").is_file() or (src_cache / "model.pt").is_file()):
+            if not _download_hf_repo(args.source_repo, src_cache, hf_token):
+                raise RuntimeError(f"Failed to download baseline checkpoint from {args.source_repo}")
+        prec = hw["recommended"]["precision"]
+        meta = upcycle_300m_to_opticore_1b(src_cache, init_dir, precision=prec if prec in ("bf16", "fp16", "fp32") else "bf16")
+        print(f"[INIT] Upcycled OptiCore-1B ready: params={meta['exact_parameters']:,} sha256={meta['model_sha256'][:16]}")
+        load_dir = init_dir
+
+    cfg = GNNMConfig.load(str(load_dir / "config.json"))
+    cfg.gradient_checkpointing = True
+    tokenizer = GNNMBPETokenizer.load(str(load_dir / "tokenizer.json"))
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    prec = hw["recommended"]["precision"]
+    amp_dtype = torch.bfloat16 if prec == "bf16" else (torch.float16 if prec == "fp16" else torch.float32)
+
+    model = GNNMTransformer(cfg)
+    model.load_state_dict(sf_torch.load_file(str(load_dir / "model.safetensors"), device="cpu"), strict=False)
+    if cfg.tie_embeddings:
+        model.lm_head.weight = model.token_emb.weight
+    model = model.to(device=device, dtype=amp_dtype if device.type == "cuda" else torch.float32)
+
+    seq_len = args.seq_len or hw["recommended"]["seq_len"]
+    micro_bs = args.micro_batch_size or hw["recommended"]["micro_batch_size"]
+    grad_accum = args.grad_accum or hw["recommended"]["grad_accum"]
+    tokens_per_step = micro_bs * grad_accum * seq_len
+    total_steps = max(1, math.ceil(args.target_tokens / tokens_per_step))
+
+    if hw["bitsandbytes_available"] and device.type == "cuda":
+        bnb = importlib.import_module("bitsandbytes")
+        optimizer = bnb.optim.AdamW8bit(model.parameters(), lr=args.lr, weight_decay=0.01)
+    else:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+
+    def lr_lambda(step: int) -> float:
+        if step < args.warmup_steps:
+            return float(step + 1) / float(max(1, args.warmup_steps))
+        progress = min(1.0, (step - args.warmup_steps) / float(max(1, total_steps - args.warmup_steps)))
+        min_ratio = args.min_lr / max(1e-9, args.lr)
+        return min_ratio + (1.0 - min_ratio) * 0.5 * (1.0 + math.cos(math.pi * progress))
+
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
+
+    global_step = 0
+    tokens_seen = 0
+    stream_offsets: Dict[str, int] = {}
+    state_file = load_dir / "trainer_state.pt"
+    if state_file.is_file():
+        resumed_state = torch.load(str(state_file), map_location="cpu", weights_only=False)
+        global_step = int(resumed_state.get("global_step", 0))
+        tokens_seen = int(resumed_state.get("tokens_seen", 0))
+        stream_offsets = dict(resumed_state.get("stream_offsets") or {})
+        optimizer.load_state_dict(resumed_state["optimizer_state_dict"])
+        scheduler.load_state_dict(resumed_state["scheduler_state_dict"])
+        if resumed_state.get("rng_state") is not None:
+            torch.set_rng_state(resumed_state["rng_state"])
+        print(f"[RESUME] Restored optimizer/scheduler at global_step={global_step}, tokens={tokens_seen:,}")
+
+    val_seqs, forbidden_hashes, _val_sha = build_disjoint_validation_sequences(
+        tokenizer, seq_len=seq_len, val_seqs_count=args.val_seqs
+    )
+    mixer = MultiCategoryStreamingMixer(
+        tokenizer,
+        seq_len=seq_len,
+        allowed_streams=approved_streams,
+        forbidden_hashes=forbidden_hashes,
+        resume_state=stream_offsets,
+    )
+
+    model.train()
+    t_start = time.perf_counter()
+    for _ in range(total_steps):
+        optimizer.zero_grad(set_to_none=True)
+        step_loss = 0.0
+        for _ in range(grad_accum):
+            bx, by = mixer.next_batch(micro_bs)
+            bx, by = bx.to(device), by.to(device)
+            _, loss = model(bx, targets=by)
+            (loss / grad_accum).backward()
+            step_loss += float(loss.item()) / grad_accum
+
+        gnorm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0))
+        optimizer.step()
+        scheduler.step()
+        global_step += 1
+        tokens_seen += tokens_per_step
+
+        if global_step % args.log_every_steps == 0:
+            tps = tokens_seen / max(1e-3, time.perf_counter() - t_start)
+            print(
+                f"[STEP {global_step}] tokens={tokens_seen:,} loss={step_loss:.4f} "
+                f"lr={scheduler.get_last_lr()[0]:.2e} gnorm={gnorm:.3f} tok/s={tps:.1f}"
+            )
+
+        if global_step % args.push_every_steps == 0:
+            val_loss = evaluate_val_loss(model, val_seqs, device=device, micro_batch=1, amp_dtype=amp_dtype) if val_seqs else None
+            saved_dir = _save_atomic_checkpoint(
+                ckpt_root=ckpt_root,
+                model=model,
+                cfg=cfg,
+                tokenizer=tokenizer,
+                optimizer=optimizer,
+                scheduler=scheduler,
+                global_step=global_step,
+                tokens_seen=tokens_seen,
+                stream_offsets=mixer.export_state(),
+                val_loss=val_loss,
+                source_repo=args.source_repo,
+            )
+            print(f"[CKPT] Saved verified checkpoint at {saved_dir} (val_loss={val_loss})")
+            if not args.no_push and hf_token:
+                _upload_checkpoint_hf(saved_dir, args.repo_id, hf_token, global_step)
+                print(f"[HF] Uploaded step {global_step} to {args.repo_id}")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

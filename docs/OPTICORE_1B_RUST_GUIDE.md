@@ -33,7 +33,23 @@ cargo build --release --manifest-path rust/opticore-engine/Cargo.toml
 
 ---
 
-## 3. Upcycle BumbleCore-300M Weights to OptiCore-1B
+## 3. Windows 11 Training & BumbleCore-300M Weight Upcycling
+
+OptiCore-1B (`1,057,581,056` parameters) requires **≥ 12 GB VRAM** (16–24 GB recommended, e.g. RTX 3060 12GB / 4080 / 3090 / 4090) for full-parameter training with `gradient_checkpointing` + `AdamW8bit`.
+
+On **Windows 11 PowerShell**:
+
+```powershell
+# 1. Verify GPU VRAM & smoke test (safe, zero HF upload)
+.\scripts\train_opticore_1b_windows.ps1 -SmokeTest
+.\scripts\train_opticore_1b_windows.ps1 -HardwareCheck
+
+# 2. Run governed continued pretraining (auto-upcycles from Hoedhud/GNNM_bumblecore_300m
+#    without modifying 300M, saves checkpoints/opticore-1b/, and uploads to Hoedhud/GNNM_opticore_1b)
+.\scripts\train_opticore_1b_windows.ps1 -TargetTokens 50000000 -PushEverySteps 20
+```
+
+Manual Python upcycling (if needed standalone):
 
 ```bash
 python scripts/upcycle_bumblecore_to_opticore_1b.py \
@@ -41,8 +57,6 @@ python scripts/upcycle_bumblecore_to_opticore_1b.py \
   --output-dir ./models/opticore-1b-init \
   --precision bf16
 ```
-
-This generates `model.safetensors`, `config.json`, `tokenizer.json`, and `release_metadata.json` ready for both Rust inference and continued GPU training/distillation.
 
 ---
 
