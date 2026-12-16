@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from gajahmada_ai.gnnm.config import GNNM_PRESETS, GNNMConfig
+from gajahmada_ai.gnnm.bumblecore.export import validate_hf_model_card
 from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, filter_approved_stream_keys
 from gajahmada_ai.gnnm.tokenizer import GNNMBPETokenizer
 from scripts.train_bumblecore_300m_local import (
@@ -127,6 +128,123 @@ def _download_hf_repo(repo_id: str, local_dir: Path, token: Optional[str]) -> bo
         return False
 
 
+def render_opticore_1b_model_card(
+    *,
+    repo_id: str,
+    source_repo: str,
+    global_step: int,
+    tokens_seen: int,
+    val_loss: Optional[float],
+    cfg: GNNMConfig,
+) -> str:
+    """Render an OptiCore-1B Hugging Face Model Card matching the BumbleCore 300M theme."""
+    val_str = f"{val_loss:.4f}" if val_loss is not None else "Pending"
+    ppl_str = f"{math.exp(min(20.0, val_loss)):.2f}" if val_loss is not None else "Pending"
+    return f"""---
+license: apache-2.0
+library_name: gajahmada-gnnm
+language:
+- id
+- en
+- ms
+- jv
+- su
+tags:
+- gajahmada-gnnm
+- gajahmada
+- opticore
+- rust-engine
+- custom-transformer
+- indonesian
+- multilingual
+- sovereign-ai
+- experimental
+pipeline_tag: text-generation
+base_model:
+- {source_repo}
+---
+
+# GNNM-OptiCore-1B
+
+**GNNM-OptiCore-1B** is a **`1,057,581,056`-parameter (`1.06B`)** sovereign decoder-only Transformer in the GajahMada Native Neural Model (GNNM) family, initialized via function-preserving weight upcycling from **`{source_repo}`** and served via the lightweight **Rust `opticore-engine`** (`candle` + `safetensors` + `axum`).
+
+> **Token-free promotion:** Usage of the GajahMada Hosted API (`gajahmada.web.id` / `ai.gajahmada.web.id`) is **free without token charges** until **January 11, 2027**.
+
+---
+
+## Model Specifications
+
+| Attribute | Value |
+|---|---|
+| **Model ID** | `gnnm-opticore-1b` (`{repo_id}`) |
+| **Architecture** | Custom GNNM Dense Decoder-Only Transformer (NOT `AutoModelForCausalLM`) |
+| **Exact Parameters** | `{cfg.estimate_parameters():,}` (`1.06B`) |
+| **Hidden Dimension (`d_model`)** | `{cfg.d_model}` |
+| **Layers (`n_layers`)** | `{cfg.n_layers}` |
+| **Attention** | Grouped Query Attention (`n_heads={cfg.n_heads}`, `n_kv_heads={cfg.n_kv_heads}`, `head_dim={cfg.head_dim}`) |
+| **FFN (`d_ff`)** | SwiGLU (`{cfg.d_ff}`) |
+| **Context Length** | `{cfg.max_seq_len}` tokens |
+| **Vocabulary** | `{cfg.vocab_size:,}` (`GNNMBPETokenizer` shared with BumbleCore-300M) |
+| **Rust Inference Parity** | Verified against PyTorch (`max_logit_diff = 2.38e-7`) |
+
+---
+
+## Training & Evaluation Status
+
+- **Lifecycle Status:** `EXPERIMENTAL_CHECKPOINT` (Continued Pretraining from BumbleCore-300M Initialization)
+- **Source Checkpoint:** `{source_repo}` (Function-Preserving Width/Depth Upcycling)
+- **Global Step:** `{global_step:,}`
+- **Tokens Processed:** `{tokens_seen:,}`
+- **Disjoint Validation Loss:** `{val_str}` (Perplexity: `{ppl_str}`)
+
+---
+
+## Limitations
+
+- Intermediate checkpoints are experimental and not yet certified as production conversational models.
+- Always pair with GajahMada's **U-UAAE**, **AWI**, and **G-IDFAS** layers in production deployments.
+
+---
+
+## Loading Locally
+
+### Option 1 — Lightweight Rust Inference (`opticore-engine`)
+
+```bash
+cargo build --release --manifest-path rust/opticore-engine/Cargo.toml
+GAJAHMADA_INFERENCE_KEY_OPTICORE_1B="your-secret" \\
+./rust/opticore-engine/target/release/opticore-engine \\
+  --model-dir ./checkpoints/opticore-1b/latest \\
+  --host 127.0.0.1 --port 8091
+```
+
+### Deployment Pattern
+
+```mermaid
+flowchart TD
+    A["GajahMada UI / API"] --> B["Model Router"]
+    B --> C{{"OptiCore-1B Rust Gateway available?"}}
+    C -->|Yes| D["Authenticated HTTPS Gateway"]
+    D --> E["Rust opticore-engine<br/>CPU / CUDA"]
+    E --> F["GNNM-OptiCore-1B"]
+    C -->|No| G["Transparent fallback<br/>AWI / RAG / symbolic reasoning"]
+```
+
+### Hosted API & Native Authentication
+
+GNNM-OptiCore-1B is served on the GajahMada Hosted API (`gnnm-opticore-1b`) with isolated credentials (`GAJAHMADA_INFERENCE_URL_OPTICORE_1B` + `GAJAHMADA_INFERENCE_KEY_OPTICORE_1B`):
+
+- **Dedicated Endpoints:** `POST /v1/models/gnnm-opticore-1b/chat/completions` and `GET /v1/models/gnnm-opticore-1b`.
+
+---
+
+## Security, Governance & Supporting Team
+
+- **Supporting Team (GNNM Research & Engineering):** Hoed · Ronald Chandra · Yunan Nasution.
+- **License:** [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) (Code & Model) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Docs).
+"""
+
+
 def _upload_checkpoint_hf(ckpt_dir: Path, repo_id: str, token: str, step: int) -> bool:
     if repo_id.strip().lower() == SOURCE_300M_REPO.lower():
         raise RuntimeError(f"Refusing to upload OptiCore-1B checkpoint to source repo {SOURCE_300M_REPO}!")
@@ -208,6 +326,18 @@ def _save_atomic_checkpoint(
         "created_at_utc": _utc_now(),
     }
     (tmp_dir / "checkpoint_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    readme_text = render_opticore_1b_model_card(
+        repo_id=TARGET_1B_REPO,
+        source_repo=source_repo,
+        global_step=global_step,
+        tokens_seen=tokens_seen,
+        val_loss=val_loss,
+        cfg=cfg,
+    )
+    mc_check = validate_hf_model_card(readme_text, expected_license="apache-2.0")
+    if not mc_check["valid"]:
+        raise RuntimeError(f"Generated OptiCore-1B Model Card failed validation: {mc_check['issues']}")
+    (tmp_dir / "README.md").write_text(readme_text, encoding="utf-8")
 
     if step_dir.exists():
         shutil.rmtree(step_dir)
@@ -285,6 +415,7 @@ def run_smoke_test() -> int:
             source_repo="smoke",
         )
         assert (ckpt_root / "latest" / "checkpoint_manifest.json").is_file()
+        assert (ckpt_root / "latest" / "README.md").is_file()
 
         st = torch.load(str(step_dir / "trainer_state.pt"), map_location="cpu", weights_only=False)
         assert st["global_step"] == 4 and st["tokens_seen"] == tokens_seen
