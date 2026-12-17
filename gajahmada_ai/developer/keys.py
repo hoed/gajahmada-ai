@@ -38,6 +38,7 @@ ALLOWED_DEVELOPER_SCOPES = (
 )
 DEFAULT_DEVELOPER_SCOPES = ("model:inference", "model:read", "usage:read")
 KEY_PREFIX_BY_ENV = {"live": "gm_live_", "test": "gm_test_"}
+_DEV_EPHEMERAL_KEY_PEPPER = secrets.token_hex(32)
 
 
 class DeveloperKeyError(RuntimeError):
@@ -47,12 +48,30 @@ class DeveloperKeyError(RuntimeError):
         self.status_code = status_code
 
 
-def _key_pepper() -> bytes:
+def _is_production_runtime() -> bool:
     return (
+        os.environ.get("VERCEL") == "1"
+        or os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE") == "1"
+        or os.environ.get("GAJAHMADA_ENV", "").strip().lower() in ("production", "prod")
+    )
+
+
+def _key_pepper() -> bytes:
+    configured = (
         os.environ.get("GAJAHMADA_DEV_KEY_PEPPER")
         or os.environ.get("GAJAHMADA_GDPACS_HASH_PEPPER")
-        or "gajahmada-dev-api-key-v1"
-    ).encode("utf-8")
+        or os.environ.get("GAJAHMADA_ADMIN_API_KEY")
+        or ""
+    ).strip()
+    if configured:
+        return configured.encode("utf-8")
+    if _is_production_runtime():
+        raise DeveloperKeyError(
+            "GAJAHMADA_DEV_KEY_PEPPER (or GAJAHMADA_GDPACS_HASH_PEPPER) must be configured in production.",
+            code="DEV_KEY_PEPPER_MISSING",
+            status_code=503,
+        )
+    return _DEV_EPHEMERAL_KEY_PEPPER.encode("utf-8")
 
 
 def hash_developer_api_key(raw_key: str) -> str:

@@ -52,6 +52,7 @@ class HeartbeatRequest(BaseModel):
     job_id: str = Field(..., min_length=4, max_length=64)
     fencing_token: int = Field(..., ge=1)
     lease_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    telemetry: Optional[Dict[str, Any]] = None
 
 
 class CheckpointReportRequest(BaseModel):
@@ -199,6 +200,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
                 body.job_id,
                 fencing_token=body.fencing_token,
                 lease_ttl_seconds=body.lease_ttl_seconds,
+                telemetry=body.telemetry,
             )
         except LeaseFencedError as exc:
             raise HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)}) from exc
@@ -246,6 +248,14 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
+
+    @router.get("/api/v2/admin/training/workers/{worker_id}/observability")
+    def admin_worker_observability(request: Request, worker_id: str):
+        _require_admin(request)
+        try:
+            return _service().get_worker_observability(worker_id)
+        except OrchestratorError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
     @router.post("/api/v2/admin/training/workers/{worker_id}/revoke")
     def admin_revoke_worker(request: Request, worker_id: str):

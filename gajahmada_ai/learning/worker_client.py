@@ -96,16 +96,19 @@ class OrchestratorWorkerClient:
         self.fencing_token = int(assignment["lease"]["fencing_token"])
         return assignment
 
-    def heartbeat(self, *, lease_ttl_seconds: int = 300) -> Dict[str, Any]:
+    def heartbeat(self, *, lease_ttl_seconds: int = 300, telemetry: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if not self.job_id or self.fencing_token is None:
             raise OrchestratorError("No active job claimed by worker.", code="NO_ACTIVE_JOB")
+        payload: Dict[str, Any] = {
+            "job_id": self.job_id,
+            "fencing_token": self.fencing_token,
+            "lease_ttl_seconds": int(lease_ttl_seconds),
+        }
+        if telemetry is not None:
+            payload["telemetry"] = telemetry
         return self._post(
             f"/api/v2/training/workers/{self.worker_id}/heartbeat",
-            {
-                "job_id": self.job_id,
-                "fencing_token": self.fencing_token,
-                "lease_ttl_seconds": int(lease_ttl_seconds),
-            },
+            payload,
         )
 
     def report_checkpoint(

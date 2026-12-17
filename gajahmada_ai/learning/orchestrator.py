@@ -493,6 +493,7 @@ class TrainingOrchestratorService:
         *,
         fencing_token: int,
         lease_ttl_seconds: int = 300,
+        telemetry: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         now_dt = datetime.now(timezone.utc)
         now = now_dt.isoformat()
@@ -505,10 +506,25 @@ class TrainingOrchestratorService:
                 "UPDATE training_job_leases SET expires_at = ?, updated_at = ? WHERE lease_id = ?",
                 (expires_at, now, lease["lease_id"]),
             )
-            conn.execute(
-                "UPDATE compute_workers SET last_heartbeat_at = ?, updated_at = ? WHERE worker_id = ?",
-                (now, now, worker_id),
-            )
+            if telemetry is not None:
+                wrow = conn.execute("SELECT metadata_json FROM compute_workers WHERE worker_id = ?", (worker_id,)).fetchone()
+                meta = {}
+                if wrow:
+                    try:
+                        meta = json.loads(dict(wrow).get("metadata_json") or "{}")
+                    except Exception:
+                        meta = {}
+                meta["latest_telemetry"] = dict(telemetry)
+                meta["latest_telemetry_at"] = now
+                conn.execute(
+                    "UPDATE compute_workers SET last_heartbeat_at = ?, metadata_json = ?, updated_at = ? WHERE worker_id = ?",
+                    (now, json.dumps(meta, sort_keys=True), now, worker_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE compute_workers SET last_heartbeat_at = ?, updated_at = ? WHERE worker_id = ?",
+                    (now, now, worker_id),
+                )
         return {"ok": True, "lease_id": lease["lease_id"], "expires_at": expires_at, "fencing_token": fencing_token}
 
     def record_checkpoint_and_metrics(
@@ -641,6 +657,47 @@ class TrainingOrchestratorService:
                 (job_id, limit),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_worker_observability(self, worker_id: str) -> Dict[str, Any]:
+        """Return live observability metrics, heartbeat age, active lease, and recent step telemetry for a worker."""
+        self.reap_expired_leases()
+        now_dt = datetime.now(timezone.utc)
+        with self.transaction() as conn:
+            wrow = conn.execute("SELECT * FROM compute_workers WHERE worker_id = ?", (worker_id,)).fetchone()
+            if not wrow:
+                raise OrchestratorError("Unknown compute worker.", code="WORKER_NOT_FOUND", status_code=404)
+            worker = {k: v for k, v in dict(wrow).items() if k != "token_hash"}
+            last_hb = worker.get("last_heartbeat_at")
+            hb_age = None
+            if last_hb:
+                try:
+                    hb_age = round((now_dt - datetime.fromisoformat(str(last_hb))).total_seconds(), 2)
+                except Exception:
+                    hb_age = None
+            lease_row = conn.execute(
+                "SELECT * FROM training_job_leases WHERE worker_id = ? AND status = 'ACTIVE' ORDER BY updated_at DESC LIMIT 1",
+                (worker_id,),
+            ).fetchone()
+            recent_metrics = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM training_experiment_metrics WHERE worker_id = ? ORDER BY created_at DESC LIMIT 20",
+                    (worker_id,),
+                ).fetchall()
+            ]
+        meta = {}
+        try:
+            meta = json.loads(worker.get("metadata_json") or "{}")
+        except Exception:
+            meta = {}
+        return {
+            "worker": worker,
+            "heartbeat_age_seconds": hb_age,
+            "stale_warning": bool(worker.get("status") == "RUNNING" and hb_age is not None and hb_age > 120.0),
+            "active_lease": dict(lease_row) if lease_row else None,
+            "telemetry": meta.get("latest_telemetry") or {},
+            "recent_metrics": recent_metrics,
+        }
 
     def get_overview(self) -> Dict[str, Any]:
         self.reap_expired_leases()
