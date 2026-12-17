@@ -166,7 +166,7 @@ def test_curated_topic_sources_are_pinned_and_fit_the_raw_weight_budget():
         assert all(len(stream["revision"]) == 40 for stream in repo_streams)
         assert all(stream["file_path"] == "data/chunks_train.jsonl" for stream in repo_streams)
         assert all(stream["license_filter"] for stream in repo_streams)
-    assert abs(sum(float(stream["weight"]) for stream in DATASET_STREAMS.values()) - 1.30) < 1e-12
+    assert abs(sum(float(stream["weight"]) for stream in DATASET_STREAMS.values()) - 1.41) < 1e-12
 
 
 def test_curated_candidate_manifest_enforces_registry_snapshot_and_license(tmp_path):
