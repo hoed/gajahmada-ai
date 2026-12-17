@@ -117,7 +117,7 @@ Honest numbers, all from measured checkpoints (not general capability claims):
 | GNNM-Tiny-01 | 0.98M | 20.14M tokens (CPU) | benchmark ppl 594.3 → **15.2**, 0 regressions |
 
 Sources: [docs/MODEL_EVALUATION_REPORT.md](docs/MODEL_EVALUATION_REPORT.md),
-[docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json),
+[docs/BENCHMARK_REPORT.json](docs/BENCHMARK_REPORT.json),
 [reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md](reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md).
 No MMLU/ARC/TruthfulQA scores yet — they will be added once the 300M converges.
 

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GajahMada AI Docs — v3.1.0 | AI Indonesia Berdaulat</title>
+  <meta name="description" content="Dokumentasi resmi GajahMada AI v3.1.0: OptiCore-1B Rust Candle Engine, BumbleCore GNNM, Multi-Compute Training Orchestrator, GQSA PQC Agility, G-IDFAS, dan Developer API." />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121932;
+      --surface-2: #182242;
+      --border: #26345e;
+      --text: #eef2ff;
+      --muted: #9aa7cc;
+      --accent: #38bdf8;
+      --accent-2: #f59e0b;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #16224a 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .badge {
+      display: inline-block; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600;
+      background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .badge.ok { background: rgba(52, 211, 153, 0.14); color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 600;
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    }
+    .btn.primary { background: var(--accent); color: #061224; border-color: var(--accent); }
+    .hero { padding: 34px 0 24px; }
+    .hero h1 { margin: 0 0 10px; font-size: clamp(26px, 4vw, 40px); line-height: 1.2; }
+    .hero p { margin: 0; color: var(--muted); max-width: 780px; font-size: 16px; }
+    .search-wrap { margin: 24px 0 28px; }
+    .search-input {
+      width: 100%; max-width: 520px; padding: 12px 16px; border-radius: 10px;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      font-size: 15px; outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 20px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card h2 { margin: 0; font-size: 18px; color: var(--text); }
+    .card p { margin: 0; font-size: 14px; color: var(--muted); }
+    .doc-list { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 8px; }
+    .doc-list li {
+      padding: 8px 10px; border-radius: 8px; background: var(--surface-2);
+      border: 1px solid rgba(38, 52, 94, 0.7); font-size: 14px;
+    }
+    .doc-list small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    footer {
+      margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border);
+      color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div>
+          <strong style="font-size:20px;">GajahMada AI Documentation</strong>
+          <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap;">
+            <span class="badge">Release v3.1.0</span>
+            <span class="badge ok">Private Core + Public Developer Ecosystem</span>
+          </div>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a class="btn primary" href="https://ai.gajahmada.web.id">Dashboard &amp; API</a>
+        <a class="btn" href="https://huggingface.co/Hoedhud">Hugging Face</a>
+        <a class="btn" href="https://github.com/hoed/gajahmada-ai">GitHub</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <h1>Dokumentasi Teknis GajahMada AI v3.1.0</h1>
+      <p>
+        Platform AI berdaulat dari Indonesia: <strong>OptiCore-1B</strong> (1.057B parameter, Rust Candle inference),
+        keluarga model <strong>BumbleCore GNNM</strong> (12M / 20M / 300M), <strong>Multi-Compute Training Orchestrator</strong>,
+        serta keamanan berlapis <strong>G-IDFAS</strong>, <strong>GDPACS</strong>, dan <strong>GQSA Post-Quantum Agility</strong>.
+      </p>
+      <div class="search-wrap">
+        <input id="doc-search" class="search-input" type="search" placeholder="Cari dokumentasi (cth: opticore, developer api, vercel, g-idfas, gune, dataset)..." />
+      </div>
+    </section>
+
+    <main class="grid" id="doc-grid">
+      <article class="card" data-tags="opticore 1b rust candle upcycling hf space docker">
+        <h2>OptiCore-1B &amp; Rust Engine</h2>
+        <p>Arsitektur 1.057B parameter, weight upcycling dari BumbleCore-300M, dan inference server Rust Candle.</p>
+        <ul class="doc-list">
+          <li><a href="OPTICORE_1B_RUST_GUIDE.md">OPTICORE_1B_RUST_GUIDE.md</a><small>Build Rust Candle, upcycling 300M→1B, orchestrator, &amp; HF Space</small></li>
+          <li><a href="FEATURES.md">FEATURES.md</a><small>Ringkasan kapabilitas platform v3.1.0</small></li>
+          <li><a href="TECHNICAL_REFERENCE.md">TECHNICAL_REFERENCE.md</a><small>Referensi teknis komponen, API, &amp; struktur repo</small></li>
+        </ul>
+      </article>
+
+      <article class="card" data-tags="bumblecore gnnm training dataset governance indonesian">
+        <h2>GNNM, BumbleCore &amp; Dataset Governance</h2>
+        <p>Pipeline training Transformer dari nol, tata kelola lisensi dataset, dan evaluasi independen.</p>
+        <ul class="doc-list">
+          <li><a href="GNNM_ARCHITECTURE.md">GNNM_ARCHITECTURE.md</a><small>Spesifikasi arsitektur GNNM Transformer</small></li>
+          <li><a href="GNNM_BUMBLECORE_TRAINING_GUIDE.md">GNNM_BUMBLECORE_TRAINING_GUIDE.md</a><small>Panduan training Colab &amp; Windows 11 GPU</small></li>
+          <li><a href="DATASET_LICENSE_GOVERNANCE.md">DATASET_LICENSE_GOVERNANCE.md</a><small>Kebijakan lisensi &amp; provenance korpus</small></li>
+          <li><a href="MODEL_EVALUATION_REPORT.md">MODEL_EVALUATION_REPORT.md</a><small>Metrik evaluasi checkpoint terukur</small></li>
+        </ul>
+      </article>
+
+      <article class="card" data-tags="developer api vercel deployment gateway billing">
+        <h2>Developer API &amp; Deployment</h2>
+        <p>Integrasi Hosted API Developer, model catalog, dan deployment Control Plane di Vercel.</p>
+        <ul class="doc-list">
+          <li><a href="DEVELOPER_API_GUIDE.md">DEVELOPER_API_GUIDE.md</a><small>API Key, endpoint model, metering, &amp; billing</small></li>
+          <li><a href="VERCEL_DEPLOYMENT_GUIDE.md">VERCEL_DEPLOYMENT_GUIDE.md</a><small>Konfigurasi Control Plane Vercel &amp; env variables</small></li>
+          <li><a href="DEPLOYMENT_PROFILES.md">DEPLOYMENT_PROFILES.md</a><small>Profil deployment lokal, HF Space, &amp; serverless</small></li>
+        </ul>
+      </article>
+
+      <article class="card" data-tags="security g-idfas gdpacs pqc gune gip-id firewall">
+        <h2>Keamanan, G-IDFAS, GDPACS &amp; GUNE</h2>
+        <p>Deteksi intrusi real-time, proteksi Cloudflare WAF, kriptografi Ed25519/X25519 + GQSA PQC agility.</p>
+        <ul class="doc-list">
+          <li><a href="G_IDFAS_SECURITY_ARCHITECTURE.md">G_IDFAS_SECURITY_ARCHITECTURE.md</a><small>Arsitektur deteksi intrusi, webhook replay guard, &amp; alert</small></li>
+          <li><a href="GDPACS_ARCHITECTURE_AND_REPORT.md">GDPACS_ARCHITECTURE_AND_REPORT.md</a><small>Otorisasi terdistribusi &amp; readiness Post-Quantum</small></li>
+          <li><a href="GUNE_ARCHITECTURE.md">GUNE_ARCHITECTURE.md</a><small>Universal Node Enrollment &amp; protokol pairing</small></li>
+          <li><a href="GUNE_NODE_OPERATOR_GUIDE.md">GUNE_NODE_OPERATOR_GUIDE.md</a><small>Panduan operator node eksternal</small></li>
+        </ul>
+      </article>
+
+      <article class="card" data-tags="rag knowledge federation u-uaae bitcoin survival">
+        <h2>Hybrid Knowledge, U-UAAE &amp; Resilience</h2>
+        <p>Arbitrasi jawaban U-UAAE, federasi pengetahuan kuorum GIP/2.0, dan lapisan resiliensi node.</p>
+        <ul class="doc-list">
+          <li><a href="U_UAAE_ARCHITECTURE_AND_BENCHMARK_REPORT.md">U_UAAE_ARCHITECTURE_AND_BENCHMARK_REPORT.md</a><small>Mesin arbitrasi jawaban universal &amp; kalibrasi</small></li>
+          <li><a href="HYBRID_KNOWLEDGE_ARCHITECTURE.md">HYBRID_KNOWLEDGE_ARCHITECTURE.md</a><small>Hybrid RAG, vektor, &amp; knowledge graph</small></li>
+          <li><a href="GIP_2_0_RFC.md">GIP_2_0_RFC.md</a><small>Spesifikasi protokol replikasi &amp; pesan antar-node</small></li>
+          <li><a href="BITCOIN_INTEGRATION.md">BITCOIN_INTEGRATION.md</a><small>Integrasi identitas BIP-322 &amp; anchoring</small></li>
+        </ul>
+      </article>
+
+      <article class="card" data-tags="whitepaper roadmap survival collaborative training">
+        <h2>Whitepaper &amp; Roadmap</h2>
+        <p>Visi arsitektur AI berdaulat Indonesia, peta jalan teknis, dan spesifikasi recovery training.</p>
+        <ul class="doc-list">
+          <li><a href="WHITEPAPER.md">WHITEPAPER.md</a><small>GajahMada AI Whitepaper</small></li>
+          <li><a href="ROADMAP.md">ROADMAP.md</a><small>Status implementasi v3.1.0 &amp; milestone berikutnya</small></li>
+          <li><a href="COLLABORATIVE_TRAINING_ARCHITECTURE.md">COLLABORATIVE_TRAINING_ARCHITECTURE.md</a><small>Arsitektur training kolaboratif &amp; orchestrator</small></li>
+          <li><a href="TRAINING_RECOVERY_SPEC.md">TRAINING_RECOVERY_SPEC.md</a><small>Spesifikasi checkpoint &amp; resume lintas worker</small></li>
+        </ul>
+      </article>
+    </main>
+
+    <footer>
+      <span>GajahMada Research &amp; Engineering — Apache-2.0 / CC BY 4.0</span>
+      <span>Domain GitHub Pages: <code>docs.gajahmada.web.id</code></span>
+    </footer>
+  </div>
+
+  <script>
+    const input = document.getElementById('doc-search');
+    const cards = Array.from(document.querySelectorAll('#doc-grid .card'));
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      cards.forEach((card) => {
+        const text = (card.textContent + ' ' + (card.dataset.tags || '')).toLowerCase();
+        card.style.display = !q || text.includes(q) ? '' : 'none';
+      });
+    });
+  </script>
+</body>
+</html>
