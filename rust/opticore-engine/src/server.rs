@@ -85,16 +85,49 @@ struct ErrorDetail {
     message: String,
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn insecure_no_auth_allowed() -> bool {
+    matches!(
+        std::env::var("OPTICORE_ALLOW_INSECURE_NO_AUTH")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
+}
+
 fn check_auth(headers: &HeaderMap, expected: &Option<String>) -> Result<(), (StatusCode, Json<ErrorEnvelope>)> {
-    let Some(secret) = expected.as_deref().filter(|s| !s.is_empty()) else {
-        return Ok(());
+    let Some(secret) = expected.as_deref().filter(|s| !s.trim().is_empty()) else {
+        if insecure_no_auth_allowed() {
+            return Ok(());
+        }
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            Json(ErrorEnvelope {
+                error: ErrorDetail {
+                    code: "AUTH_NOT_CONFIGURED",
+                    message: "Server inference authentication secret is not configured (fail-closed). Set GAJAHMADA_INFERENCE_KEY_OPTICORE_1B.".to_string(),
+                },
+            }),
+        ));
     };
     let raw_auth = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let token = raw_auth.strip_prefix("Bearer ").unwrap_or("").trim();
-    if token.is_empty() || token != secret {
+    if token.is_empty() || !constant_time_eq(token.as_bytes(), secret.as_bytes()) {
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(ErrorEnvelope {
@@ -134,10 +167,18 @@ async fn health(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ErrorEnvelope>)> {
     check_auth(&headers, &state.auth_token)?;
+    let auth_mode = if state.auth_token.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+        "fail_closed_bearer"
+    } else if insecure_no_auth_allowed() {
+        "insecure_dev_override"
+    } else {
+        "fail_closed"
+    };
     Ok(Json(serde_json::json!({
         "status": "ok",
         "model_loaded": true,
         "engine": "opticore-rust-engine",
+        "auth_mode": auth_mode,
         "model": {
             "id": state.model.cfg.name,
             "context_length": state.model.cfg.max_seq_len,
@@ -301,4 +342,37 @@ async fn chat_completions(
         "latency_ms": latency_ms,
         "engine": "opticore-rust-engine",
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn test_check_auth_fail_closed_when_secret_missing() {
+        let headers = HeaderMap::new();
+        let res = check_auth(&headers, &None);
+        assert!(res.is_err());
+        let (status, body) = res.unwrap_err();
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body.0.error.code, "AUTH_NOT_CONFIGURED");
+    }
+
+    #[test]
+    fn test_check_auth_rejects_invalid_and_accepts_valid_bearer() {
+        let secret = Some("opticore-secret-token-123".to_string());
+        let mut bad_headers = HeaderMap::new();
+        bad_headers.insert("authorization", HeaderValue::from_static("Bearer wrong-token"));
+        let err = check_auth(&bad_headers, &secret).unwrap_err();
+        assert_eq!(err.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(err.1 .0.error.code, "UNAUTHORIZED");
+
+        let mut good_headers = HeaderMap::new();
+        good_headers.insert(
+            "authorization",
+            HeaderValue::from_static("Bearer opticore-secret-token-123"),
+        );
+        assert!(check_auth(&good_headers, &secret).is_ok());
+    }
 }

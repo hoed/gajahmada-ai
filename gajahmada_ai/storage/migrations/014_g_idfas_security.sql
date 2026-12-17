@@ -144,3 +144,11 @@ CREATE TABLE IF NOT EXISTS incident_evidence (
 );
 
 CREATE INDEX IF NOT EXISTS idx_inc_evidence_inc ON incident_evidence (incident_id, created_at);
+
+CREATE TABLE IF NOT EXISTS webhook_replay_nonces (
+    nonce_key TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_replay_exp ON webhook_replay_nonces (expires_at);

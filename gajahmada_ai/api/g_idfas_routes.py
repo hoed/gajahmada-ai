@@ -88,7 +88,12 @@ def build_g_idfas_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) -> AP
             or request.headers.get("X-Webhook-Signature")
         )
         ts = request.headers.get("X-GIDFAS-Timestamp")
-        ok, err = svc.cloudflare.verify_webhook_signature(raw_body, sig, ts)
+        ok, err = svc.cloudflare.verify_webhook_signature(
+            raw_body,
+            sig,
+            ts,
+            replay_checker=lambda key, ttl: svc.storage.check_and_record_webhook_replay(key, ttl_seconds=ttl),
+        )
         if not ok:
             raise HTTPException(status_code=401, detail={"error": {"code": err, "message": "Invalid webhook signature."}})
 

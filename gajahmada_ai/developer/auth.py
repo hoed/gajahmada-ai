@@ -29,6 +29,7 @@ _PBKDF2_ITERS = 150_000
 _MAX_FAILED_LOGINS = 5
 _LOCKOUT_SECONDS = 300
 _DEFAULT_SESSION_TTL_SEC = 7 * 24 * 3600
+_DEV_EPHEMERAL_PEPPER = secrets.token_hex(32)
 VALID_ROLES = ("user", "developer", "admin")
 VALID_ACCOUNT_STATUSES = ("ACTIVE", "SUSPENDED", "DISABLED")
 
@@ -57,12 +58,30 @@ def _verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def _session_pepper() -> bytes:
+def _is_production_runtime() -> bool:
     return (
+        os.environ.get("VERCEL") == "1"
+        or os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE") == "1"
+        or os.environ.get("GAJAHMADA_ENV", "").strip().lower() in ("production", "prod")
+    )
+
+
+def _session_pepper() -> bytes:
+    configured = (
         os.environ.get("GAJAHMADA_SESSION_PEPPER")
         or os.environ.get("GAJAHMADA_GDPACS_HASH_PEPPER")
-        or "gajahmada-session-domain-v1"
-    ).encode("utf-8")
+        or os.environ.get("GAJAHMADA_ADMIN_API_KEY")
+        or ""
+    ).strip()
+    if configured:
+        return configured.encode("utf-8")
+    if _is_production_runtime():
+        raise DeveloperAuthError(
+            "GAJAHMADA_SESSION_PEPPER (or GAJAHMADA_GDPACS_HASH_PEPPER) must be configured in production.",
+            code="SESSION_PEPPER_MISSING",
+            status_code=503,
+        )
+    return _DEV_EPHEMERAL_PEPPER.encode("utf-8")
 
 
 def hash_session_token(raw_token: str) -> str:

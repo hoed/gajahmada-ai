@@ -108,6 +108,8 @@ from gajahmada_ai.survival import (
 from gajahmada_ai.security.audit import SecurityAuditLogger
 from gajahmada_ai.security.g_idfas import GIDFASService
 from gajahmada_ai.api.g_idfas_routes import build_g_idfas_router
+from gajahmada_ai.learning.orchestrator import TrainingOrchestratorService
+from gajahmada_ai.api.orchestrator_routes import build_orchestrator_router
 from gajahmada_ai.security.gdpacs import GDPACSService
 from gajahmada_ai.api.gdpacs_routes import create_gdpacs_router
 from gajahmada_ai.enrollment import GUNEPersistentStore, GUNEService
@@ -229,6 +231,7 @@ auth_manager: Optional[AuthManager] = None
 governance_policy: Optional[GovernancePolicy] = None
 rate_limiter: Optional[SlidingWindowRateLimiter] = None
 g_idfas_service: Optional[GIDFASService] = None
+training_orchestrator_service: Optional[TrainingOrchestratorService] = None
 gip_validator: Optional[GIPProtocolValidator] = None
 peer_discovery: Optional[PeerDiscoveryRegistry] = None
 federation_registry: Optional[FederationRegistry] = None
@@ -433,6 +436,16 @@ def ensure_initialized():
         except Exception as exc:
             record_log("security.g_idfas", "ERROR", f"G-IDFAS init failed: {type(exc).__name__}", event="g_idfas.init_failed", exc=exc)
             g_idfas_service = None
+
+    global training_orchestrator_service
+    if training_orchestrator_service is None:
+        try:
+            training_orchestrator_service = TrainingOrchestratorService(
+                db_path=os.path.join(storage_dir, "training_orchestrator.db")
+            )
+        except Exception as exc:
+            record_log("learning.orchestrator", "ERROR", f"Training Orchestrator init failed: {type(exc).__name__}", event="orchestrator.init_failed", exc=exc)
+            training_orchestrator_service = None
 
     if blockchain is None:
         chain_path = os.path.join(storage_dir, "chain.json")
@@ -981,6 +994,7 @@ def get_runtime_context() -> Dict[str, Any]:
         "developer_service": developer_service,
         "developer_init_error": developer_init_error,
         "g_idfas": g_idfas_service,
+        "training_orchestrator": training_orchestrator_service,
     }
 
 
@@ -1000,6 +1014,7 @@ app.include_router(create_developer_router(get_runtime_context))
 app.include_router(create_v1_gateway_router(get_runtime_context))
 app.include_router(create_developer_admin_router(get_runtime_context))
 app.include_router(build_g_idfas_router(get_runtime_context))
+app.include_router(build_orchestrator_router(get_runtime_context))
 configure_contribution_routes(auth_getter=lambda: auth_manager)
 app.include_router(contribution_router)
 configure_collaborative_routes(ctx_getter=get_runtime_context)

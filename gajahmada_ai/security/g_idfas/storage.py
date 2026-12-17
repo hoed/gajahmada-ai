@@ -921,3 +921,25 @@ class GIDFASStorage:
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def check_and_record_webhook_replay(self, replay_key: str, *, ttl_seconds: int = 300) -> bool:
+        """Atomically check and record a webhook replay nonce in persistent DB.
+
+        Returns True if the nonce is fresh and recorded, False if already seen (replay).
+        """
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        expires_at = (now_dt + timedelta(seconds=max(1, int(ttl_seconds)))).isoformat()
+        with self.transaction() as conn:
+            conn.execute("DELETE FROM webhook_replay_nonces WHERE expires_at < ?", (now,))
+            existing = conn.execute(
+                "SELECT nonce_key FROM webhook_replay_nonces WHERE nonce_key = ?",
+                (replay_key,),
+            ).fetchone()
+            if existing is not None:
+                return False
+            conn.execute(
+                "INSERT INTO webhook_replay_nonces (nonce_key, expires_at, created_at) VALUES (?, ?, ?)",
+                (replay_key, expires_at, now),
+            )
+            return True

@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import os
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -55,6 +55,7 @@ class CloudflareWAFClient:
         timestamp_header: Optional[str] = None,
         *,
         max_skew_seconds: int = 300,
+        replay_checker: Optional[Callable[[str, int], bool]] = None,
     ) -> Tuple[bool, str]:
         """Fail-closed HMAC-SHA256 webhook verification with mandatory timestamp & replay protection."""
         if not self.webhook_secret:
@@ -86,11 +87,16 @@ class CloudflareWAFClient:
         if not hmac.compare_digest(expected, sig_val.lower()):
             return False, "INVALID_WEBHOOK_SIGNATURE"
 
-        # Prune old replay entries and reject exact replay within window
+        replay_key = f"{timestamp_header}:{sig_val.lower()}"
+        if replay_checker is not None:
+            if not replay_checker(replay_key, max_skew_seconds):
+                return False, "WEBHOOK_REPLAY_DETECTED"
+            return True, "VERIFIED"
+
+        # Fallback in-memory replay protection when no persistent DB checker is provided
         cutoff = now - max_skew_seconds
         for k in [k for k, exp in self._seen_webhooks.items() if exp < cutoff]:
             del self._seen_webhooks[k]
-        replay_key = f"{timestamp_header}:{sig_val.lower()}"
         if replay_key in self._seen_webhooks:
             return False, "WEBHOOK_REPLAY_DETECTED"
         self._seen_webhooks[replay_key] = now
