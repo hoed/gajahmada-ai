@@ -4,7 +4,7 @@ This document tracks **implemented capabilities** versus **gated and future mile
 
 ---
 
-## 1. Implemented & Tested Today (`v2.9.1` — U-UAAE Multi-Model Arbitration, GUNE Universal Node Enrollment, GDPACS, Bitcoin/BIP-322 & FL Hardening, GIP-ID 1.1, GKDS & AWI)
+## 1. Implemented & Tested Today (`v3.1.0` — Full AI Training Platform, GQSA PQC Agility, P0 Hardening, OptiCore-1B HF Space, U-UAAE, GUNE, GDPACS & G-IDFAS)
 
 | Area | Implemented Scope | Current Maturity |
 | :--- | :--- | :---: |
@@ -22,6 +22,7 @@ This document tracks **implemented capabilities** versus **gated and future mile
 | **HF Dataset Governance & BumbleCore 300M Pipeline** | 13-module `gnnm/data/huggingface/` governance/dedup/mixer stack, streaming pretraining + 4-format SFT (`--init-from`), 7-dim resume, & Safetensors parity export. Active experimental `944`-step (`32,899,072`-token, `val_loss = 5.3303`) checkpoint published at [`Hoedhud/GNNM_bumblecore_300m`](https://huggingface.co/Hoedhud/GNNM_bumblecore_300m). | **Experimental (Early Training)** |
 | **GIP/2.0 Peer Messaging** | Ed25519-signed point-to-point HTTPS envelopes with SQLite WAL nonce replay protection, explicit peer trust states (`PENDING` → `TRUSTED` / `REVOKED`), live contact verification (`mark_verified_contact`), and multi-organization knowledge promotion. | **Operational (Authenticated HTTPS)** |
 | **Verification & Test Isolation** | `484` passing automated tests across `99` modules; `.env` autoloading disabled in tests (`GAJAHMADA_DISABLE_DOTENV`), ambient registry configuration stripped, `GAJAHMADA_DATA_DIR` redirected to a throwaway directory, and a guard fixture that refuses to construct a registry against an ambient PostgreSQL URL. Ingestion deduplication now requires indexed chunks, so an interrupted ingest can no longer permanently block a document hash. | **Operational & Verified** |
+| **OptiCore-1B, Training Orchestrator & GQSA PQC (`v3.1.0`)** | Native Rust Candle `opticore-engine` with fail-closed Bearer auth + independent Docker HF Space (`deploy/hf-space-opticore-1b/`), Multi-Compute Training Orchestrator (`015_training_orchestrator.sql`, monotonic `fencing_token` leases, `OrchestratorWorkerClient`, Colab & Windows 11 launchers, Admin UI `10. Training Orchestrator`), GQSA PQC agility + signed artifact manifests (`pqc.py`), and persistent Cloudflare webhook replay nonces (`014_g_idfas_security.sql`). | **Operational & Verified** |
 
 ---
 

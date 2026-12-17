@@ -7,7 +7,7 @@
 **A decentralized Hybrid AI platform from Indonesia — local AI models, federated knowledge, web intelligence, and sovereign identity on a node you host yourself.**
 
 [![CI & Security Checks](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/hoed/gajahmada-ai/actions/workflows/ci.yml)
-[![Release: v3.0.0](https://img.shields.io/badge/Release-v3.0.0-cyan.svg)](CHANGELOG.md)
+[![Release: v3.1.0](https://img.shields.io/badge/Release-v3.1.0-cyan.svg)](CHANGELOG.md)
 [![Tests: 484 Passed](https://img.shields.io/badge/Tests-484%20Passed-brightgreen.svg)](docs/TECHNICAL_REFERENCE.md#verification--test-suite)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -62,7 +62,9 @@ Feature details (plain language + technical links): [docs/FEATURES.md](docs/FEAT
 ✅ Wallet identity (GIP-ID) + quorum replication
 ✅ Dataset governance + independent evaluation
 ✅ BumbleCore-12M & Tiny-01 published on Hugging Face + live gateway
-✅ OptiCore-1B Rust inference engine (`rust/opticore-engine`) + 300M→1B weight upcycling + Developer API & U-UAAE integration
+✅ OptiCore-1B Rust inference engine (`rust/opticore-engine`, fail-closed auth) + 300M→1B weight upcycling + Independent HF Space template (`deploy/hf-space-opticore-1b/`)
+✅ Multi-Compute Training Orchestrator (monotonic fencing leases, Colab & Windows 11 workers, Admin UI) + GQSA PQC agility & signed artifact manifests (`Ed25519` + PQC-ready interface)
+✅ P0 Security Hardening (G-IDFAS persistent webhook replay protection, production session pepper enforcement, fail-closed Rust inference auth)
 
 ⚠️ BumbleCore-300M in training (experimental checkpoint, resuming from step 8,230)
 ⚠️ Collaborative training / distributed consensus
@@ -114,7 +116,7 @@ Honest numbers, all from measured checkpoints (not general capability claims):
 | BumbleCore-300M | 303.35M | 247.6M tokens (step 7,496) | validation loss **4.18** (ppl ≈ 65.5), independently verified on a disjoint held-out corpus (Δ 7.2e-4); **experimental checkpoint, not converged** |
 | GNNM-Tiny-01 | 0.98M | 20.14M tokens (CPU) | benchmark ppl 594.3 → **15.2**, 0 regressions |
 
-Sources: [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md),
+Sources: [docs/MODEL_EVALUATION_REPORT.md](docs/MODEL_EVALUATION_REPORT.md),
 [docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json](docs/INDEPENDENT_BENCHMARK_REPORT_2_8_1.json),
 [reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md](reports/BUMBLECORE_300M_HF_CHECKPOINT_AUDIT.md).
 No MMLU/ARC/TruthfulQA scores yet — they will be added once the 300M converges.
@@ -144,9 +146,11 @@ The detailed 20-component diagram, full capability matrix, repository structure,
 
 - [docs/FEATURES.md](docs/FEATURES.md) — plain-language feature overview
 - [docs/TECHNICAL_REFERENCE.md](docs/TECHNICAL_REFERENCE.md) — full technical reference (moved from the old README)
+- [docs/OPTICORE_1B_RUST_GUIDE.md](docs/OPTICORE_1B_RUST_GUIDE.md) — OptiCore-1B Rust engine, upcycling, & HF Space guide
 - [docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md](docs/GNNM_BUMBLECORE_TRAINING_GUIDE.md) — training guide
-- [MODEL_EVALUATION_PROTOCOL.md](MODEL_EVALUATION_PROTOCOL.md) / [MODEL_EVALUATION_REPORT.md](MODEL_EVALUATION_REPORT.md) — evaluation
-- [DATASET_LICENSE_GOVERNANCE.md](DATASET_LICENSE_GOVERNANCE.md) — dataset governance
+- [docs/MODEL_EVALUATION_PROTOCOL.md](docs/MODEL_EVALUATION_PROTOCOL.md) / [docs/MODEL_EVALUATION_REPORT.md](docs/MODEL_EVALUATION_REPORT.md) — evaluation
+- [docs/DATASET_LICENSE_GOVERNANCE.md](docs/DATASET_LICENSE_GOVERNANCE.md) — dataset governance
+- [docs/G_IDFAS_SECURITY_ARCHITECTURE.md](docs/G_IDFAS_SECURITY_ARCHITECTURE.md) — G-IDFAS intrusion detection & firewall architecture
 - [SECURITY.md](SECURITY.md) — security policy
 - [CHANGELOG.md](CHANGELOG.md) — release history
 

@@ -16,10 +16,8 @@
 - **Sovereign identity** — wallet login (GIP-ID) with multi-node key binding,
   no gas fees, no extra dependencies.
   (`gajahmada_ai/security/gip_id.py`)
-- **Local models (BumbleCore)** — from-scratch Transformer family trained with
-  governed data pipelines and independent benchmarks.
-  (`gajahmada_ai/gnnm/`, `scripts/train_bumblecore_300m_local.py`,
-  `notebooks/colab_train_bumblecore_300m.ipynb`)
+- **Local models (BumbleCore & OptiCore-1B)** — from-scratch Transformer family (`12M`, `20M`, `300M`) plus `OptiCore-1B` (`1.057B` params) with native Rust Candle serving (`rust/opticore-engine`), independent HF Space (`deploy/hf-space-opticore-1b/`), and Multi-Compute Training Orchestrator (`gajahmada_ai/learning/orchestrator.py`, `scripts/train_opticore_1b_windows.ps1`, `scripts/colab_train_opticore_1b.py`).
+- **Security & PQC Readiness (G-IDFAS & GQSA)** — intrusion detection, persistent Cloudflare webhook replay protection, and Ed25519 + PQC-ready signed artifact manifests (`gajahmada_ai/security/g_idfas/`, `gajahmada_ai/security/gdpacs/pqc.py`).
 - **Resilience layer** — monitoring, failover, state migration, and kill
   switch (“Survival” in code: `gajahmada_ai/survival/`).
 

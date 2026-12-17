@@ -1,9 +1,10 @@
-# GajahMada 3.0 — OptiCore-1B Rust Engine & BumbleCore-300M Adaptation Guide
+# GajahMada 3.1 — OptiCore-1B Rust Engine, Training Orchestrator & HF Space Guide
 
-**OptiCore-1B (`gnnm-opticore-1b`)** is the 1.06B-parameter GNNM foundation tier introduced in **GajahMada 3.0**. It combines:
-1. A lightweight native **Rust inference & HTTP serving engine** (`rust/opticore-engine/`, built on `candle-core` + `candle-nn` + `axum` with zero-copy `mmap` `safetensors`).
+**OptiCore-1B (`gnnm-opticore-1b`)** is the 1.06B-parameter GNNM foundation tier introduced in GajahMada 3.0 and hardened in **GajahMada 3.1**. It combines:
+1. A lightweight native **Rust inference & HTTP serving engine** (`rust/opticore-engine/`, built on `candle-core` + `candle-nn` + `axum` with zero-copy `mmap` `safetensors` and fail-closed Bearer authentication).
 2. **Function-preserving weight upcycling** (`scripts/upcycle_bumblecore_to_opticore_1b.py`) from `GNNM-BumbleCore-300M`, keeping 100% `GNNMBPETokenizer` (`vocab_size=32000`) compatibility.
-3. **Full additive integration** with GajahMada's `ModelRouter`, Developer Portal (`/v1/models/gnnm-opticore-1b/chat/completions`), U-UAAE Arbitration, AWI, GDPACS, and Vercel Control Plane.
+3. **Multi-Compute Training Orchestrator** (`gajahmada_ai/learning/orchestrator.py`, `scripts/train_opticore_1b_windows.ps1`, `scripts/colab_train_opticore_1b.py`) with monotonic fencing leases and Ed25519/GQSA-ready signed checkpoint manifests.
+4. **Independent Hugging Face Docker Space** (`deploy/hf-space-opticore-1b/`) and full integration with GajahMada's `ModelRouter`, Developer Portal (`/v1/models/gnnm-opticore-1b/chat/completions`), U-UAAE Arbitration, AWI, GDPACS, and Vercel Control Plane.
 
 ---
 

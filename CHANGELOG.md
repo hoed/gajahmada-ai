@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [3.1.0] - 2026-12-18 — Full AI Training Platform, GQSA PQC Agility, P0 Hardening & OptiCore-1B Independent HF Space
+
+### Added
+- **Multi-Compute Training Orchestrator (`gajahmada_ai/learning/orchestrator.py`, `worker_client.py`, `api/orchestrator_routes.py`, `storage/migrations/015_training_orchestrator.sql`):** Added persistent GPU worker registry (`compute_workers`), job queue (`training_jobs`), monotonic `fencing_token` job leases (`training_job_leases`), expired lease reaper, worker revocation (`revoke_worker`), job cancellation (`cancel_job`), experiment metrics tracking (`training_experiment_metrics`), Admin UI tab (`10. Training Orchestrator` in `interface/html/developer.js`), and external worker client integration in `scripts/train_opticore_1b_local.py`, `scripts/colab_train_opticore_1b.py`, and `scripts/train_opticore_1b_windows.ps1`.
+- **GQSA Post-Quantum Crypto Agility & Signed Manifests (`gajahmada_ai/security/gdpacs/pqc.py`, `__init__.py`):** Added `SLH_DSA_SHA2_128S`, `HybridSignatureAdapter`, `HybridKEMAdapter`, honest `detect_pqc_provider_status()` (`quantum_safe_claim: False` unless a vetted native FIPS 203/204/205 provider is active), `KeyRevocationError`, `sign_artifact_manifest()`, `verify_artifact_manifest()`, and `POST /api/v2/admin/training/manifests/verify`.
+- **Independent Hugging Face Docker Space for OptiCore-1B (`deploy/hf-space-opticore-1b/`):** Added multi-stage Rust Candle `Dockerfile`, fail-closed `start.sh` downloading `Hoedhud/GNNM_opticore_1b`, and deployment `README.md`.
+- **Persistent Cloudflare Webhook Replay Protection (`014_g_idfas_security.sql`, `security/g_idfas/storage.py`, `cloudflare.py`):** Added `webhook_replay_nonces` table and `check_and_record_webhook_replay()` so replay detection persists across serverless cold starts.
+
+### Changed
+- **P0 Security Hardening (`rust/opticore-engine/src/server.rs`, `gajahmada_ai/developer/auth.py`):** Enforced fail-closed Bearer auth (`401 AUTH_NOT_CONFIGURED`) with constant-time comparison in Rust `opticore-engine` (unless `OPTICORE_ALLOW_INSECURE_NO_AUTH=1` is explicitly set for local dev), and removed hardcoded static `_session_pepper()` fallback in production (`503 SESSION_PEPPER_MISSING`).
+- **Documentation Consolidation (`docs/`):** Moved non-root-essential `.md` reports and specifications into `docs/` (keeping `README.md`, `SECURITY.md`, `CHANGELOG.md`, and `ARCHITECTURE.md` at repository root) and synchronized all documentation to **v3.1.0**.
+
+---
+
 ## [3.0.0] - 2026-12-15 — OptiCore-1B Rust Inference Engine, 300M→1B Intelligence Upcycling & Ecosystem Integration
 
 ### Added
