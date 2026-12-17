@@ -456,6 +456,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--hardware-check", action="store_true", help="Print GPU/VRAM/feasibility report and exit")
     p.add_argument("--smoke-test", action="store_true", help="Run isolated 4-step smoke train + resume test")
     p.add_argument("--allow-low-vram", action="store_true", help="Override VRAM safety check")
+    p.add_argument("--orchestrator-url", default="", help="Optional Control Plane URL (or GAJAHMADA_ORCHESTRATOR_URL)")
+    p.add_argument("--worker-id", default="", help="Optional Worker ID (or GAJAHMADA_WORKER_ID)")
+    p.add_argument("--worker-token", default="", help="Optional Worker Token (or GAJAHMADA_WORKER_TOKEN)")
     return p.parse_args()
 
 
@@ -495,6 +498,25 @@ def main() -> int:
     print(f"[GOVERNANCE] Approved streams: {len(approved_streams)}/{len(DATASET_STREAMS)}")
 
     hf_token = os.environ.get("HF_TOKEN", "").strip() or None
+
+    from gajahmada_ai.learning.worker_client import OrchestratorWorkerClient
+    from gajahmada_ai.learning.orchestrator import LeaseFencedError
+
+    orch_client = OrchestratorWorkerClient.from_env(
+        base_url=args.orchestrator_url,
+        worker_id=args.worker_id,
+        worker_token=args.worker_token,
+    )
+    if orch_client is not None:
+        assignment = orch_client.claim_job(model_profile="gnnm-opticore-1b")
+        if assignment is None:
+            print("[ORCHESTRATOR] No QUEUED or PAUSED_CHECKPOINTED job available for gnnm-opticore-1b; exiting.")
+            orch_client.close()
+            return 0
+        print(
+            f"[ORCHESTRATOR] Claimed job={orch_client.job_id} fencing_token={orch_client.fencing_token} "
+            f"resume_step={assignment['resume_from']['step']}"
+        )
     ckpt_root = Path(args.checkpoints_dir)
     ckpt_root.mkdir(parents=True, exist_ok=True)
     latest_dir = ckpt_root / "latest"
@@ -626,6 +648,35 @@ def main() -> int:
             if not args.no_push and hf_token:
                 _upload_checkpoint_hf(saved_dir, args.repo_id, hf_token, global_step)
                 print(f"[HF] Uploaded step {global_step} to {args.repo_id}")
+            if orch_client is not None:
+                import hashlib
+
+                sf_path = saved_dir / "model.safetensors"
+                ckpt_sha = hashlib.sha256(sf_path.read_bytes()).hexdigest() if sf_path.is_file() else None
+                peak_vram = round(torch.cuda.max_memory_allocated() / (1024**3), 3) if torch.cuda.is_available() else 0.0
+                tps = tokens_seen / max(1e-3, time.perf_counter() - t_start)
+                try:
+                    orch_client.report_checkpoint(
+                        step=global_step,
+                        tokens_seen=tokens_seen,
+                        model_profile="gnnm-opticore-1b",
+                        train_loss=float(step_loss),
+                        val_loss=float(val_loss) if val_loss is not None else None,
+                        lr=float(scheduler.get_last_lr()[0]),
+                        tokens_per_sec=float(tps),
+                        peak_vram_gb=peak_vram,
+                        checkpoint_ref=f"{args.repo_id}@step_{global_step}",
+                        checkpoint_sha256=ckpt_sha,
+                    )
+                except LeaseFencedError as exc:
+                    print(f"[ORCHESTRATOR][FENCED] {exc} Stopping worker cleanly.", file=sys.stderr)
+                    orch_client.close()
+                    return 1
+
+    if orch_client is not None:
+        outcome = "COMPLETED" if tokens_seen >= int(args.target_tokens) else "PAUSED_CHECKPOINTED"
+        orch_client.finish(outcome=outcome)
+        orch_client.close()
 
     return 0
 

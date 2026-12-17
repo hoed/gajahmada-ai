@@ -39,10 +39,16 @@ from gajahmada_ai.security.gdpacs.pqc import (
     CryptoPolicyNegotiator,
     DowngradeAttackError,
     Ed25519SignatureAdapter,
+    HybridKEMAdapter,
+    HybridSignatureAdapter,
+    KeyRevocationError,
     MLDSASignatureAdapter,
     MLKEMAdapter,
     PQCProviderUnavailableError,
     X25519KEMAdapter,
+    detect_pqc_provider_status,
+    sign_artifact_manifest,
+    verify_artifact_manifest,
 )
 
 
@@ -127,6 +133,7 @@ class GDPACSService:
             "pending_pairing_requests": pending_cnt,
             "crypto_mode": "ED25519_X25519_COMPATIBILITY",
             "pqc_readiness": "INTERFACE_READY_NOT_QUANTUM_SAFE",
+            "gqsa_pqc": detect_pqc_provider_status(),
         }
 
 
@@ -149,7 +156,10 @@ __all__ = [
     "GDPACSPairingAuthority",
     "GDPACSPairingError",
     "GDPACSService",
+    "HybridKEMAdapter",
+    "HybridSignatureAdapter",
     "IdentityType",
+    "KeyRevocationError",
     "MLDSASignatureAdapter",
     "MLKEMAdapter",
     "NODE_PAIRING_STATES",
@@ -157,7 +167,10 @@ __all__ = [
     "X25519KEMAdapter",
     "build_node_challenge_message",
     "credential_type_from_token_prefix",
+    "detect_pqc_provider_status",
     "generate_api_token",
     "hash_credential_token",
     "resolve_scope_for_credential_type",
+    "sign_artifact_manifest",
+    "verify_artifact_manifest",
 ]
