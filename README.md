@@ -123,6 +123,10 @@ No MMLU/ARC/TruthfulQA scores yet — they will be added once the 300M converges
 
 ## 9. Architecture
 
+<div align="center">
+  <img src="docs/assets/gajahmada-platform-architecture.jpg" alt="GajahMada AI — Complete Sovereign AI Platform Architecture" width="100%" />
+</div>
+
 The simplest flow first:
 
 ```text
