@@ -1,0 +1,23 @@
+title: "GajahMada AI Docs"
+description: "Dokumentasi resmi GajahMada AI v3.1.0 — OptiCore-1B, BumbleCore GNNM, Multi-Compute Orchestrator, GQSA PQC & G-IDFAS"
+url: "https://docs.gajahmada.web.id"
+baseurl: ""
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+  syntax_highlighter: rouge
+
+plugins:
+  - jekyll-relative-links
+
+relative_links:
+  enabled: true
+  collections: true
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: "default"
