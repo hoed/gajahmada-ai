@@ -14,6 +14,12 @@ from gajahmada_ai.learning.orchestrator import (
     OrchestratorError,
     TrainingOrchestratorService,
 )
+from gajahmada_ai.security.gdpacs.pqc import (
+    DowngradeAttackError,
+    KeyRevocationError,
+    detect_pqc_provider_status,
+    verify_artifact_manifest,
+)
 
 
 class RegisterWorkerRequest(BaseModel):
@@ -69,6 +75,12 @@ class FinishSessionRequest(BaseModel):
     outcome: str = Field(default="PAUSED_CHECKPOINTED", pattern="^(PAUSED_CHECKPOINTED|COMPLETED|FAILED)$")
 
 
+class VerifyManifestRequest(BaseModel):
+    signed_manifest: Dict[str, Any]
+    min_key_version: int = Field(default=1, ge=1)
+    revoked_key_ids: list[str] = Field(default_factory=list)
+
+
 def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) -> APIRouter:
     router = APIRouter(tags=["Training Orchestrator"])
 
@@ -119,6 +131,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
+
     @router.post("/api/v2/admin/training/workers")
     def admin_register_worker(request: Request, body: RegisterWorkerRequest):
         _require_admin(request)
@@ -162,6 +175,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
+
     @router.post("/api/v2/training/workers/{worker_id}/claim")
     def worker_claim_job(request: Request, worker_id: str, body: ClaimJobRequest):
         _require_worker(request, worker_id)
@@ -174,6 +188,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
             return {"claimed": claimed is not None, "assignment": claimed}
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
 
     @router.post("/api/v2/training/workers/{worker_id}/heartbeat")
     def worker_heartbeat(request: Request, worker_id: str, body: HeartbeatRequest):
@@ -189,6 +204,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
             raise HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)}) from exc
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
 
     @router.post("/api/v2/training/workers/{worker_id}/checkpoint")
     def worker_report_checkpoint(request: Request, worker_id: str, body: CheckpointReportRequest):
@@ -214,6 +230,7 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
 
+
     @router.post("/api/v2/training/workers/{worker_id}/finish")
     def worker_finish_session(request: Request, worker_id: str, body: FinishSessionRequest):
         _require_worker(request, worker_id)
@@ -228,5 +245,36 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
             raise HTTPException(status_code=409, detail={"code": exc.code, "message": str(exc)}) from exc
         except OrchestratorError as exc:
             raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
+
+    @router.post("/api/v2/admin/training/workers/{worker_id}/revoke")
+    def admin_revoke_worker(request: Request, worker_id: str):
+        _require_admin(request)
+        try:
+            return _service().revoke_worker(worker_id)
+        except OrchestratorError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
+    @router.post("/api/v2/admin/training/jobs/{job_id}/cancel")
+    def admin_cancel_job(request: Request, job_id: str):
+        _require_admin(request)
+        try:
+            return _service().cancel_job(job_id)
+        except OrchestratorError as exc:
+            raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": str(exc)}) from exc
+
+    @router.post("/api/v2/admin/training/manifests/verify")
+    def admin_verify_manifest(request: Request, body: VerifyManifestRequest):
+        _require_admin(request)
+        pqc_status = detect_pqc_provider_status()
+        try:
+            ok, reason = verify_artifact_manifest(
+                body.signed_manifest,
+                min_key_version=body.min_key_version,
+                revoked_key_ids=set(body.revoked_key_ids) if body.revoked_key_ids else None,
+            )
+            return {"verified": ok, "reason": reason, "gqsa_pqc": pqc_status}
+        except (DowngradeAttackError, KeyRevocationError) as exc:
+            return {"verified": False, "reason": str(exc), "gqsa_pqc": pqc_status}
 
     return router

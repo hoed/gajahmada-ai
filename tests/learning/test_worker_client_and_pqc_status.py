@@ -84,3 +84,76 @@ def test_gdpacs_status_exposes_honest_gqsa_pqc_status():
     assert "gqsa_pqc" in summary
     assert summary["gqsa_pqc"]["quantum_safe_claim"] is False
     assert summary["pqc_readiness"] == "INTERFACE_READY_NOT_QUANTUM_SAFE"
+
+
+def test_admin_worker_revoke_job_cancel_and_manifest_verify_endpoint():
+    client = TestClient(app)
+    rt = get_runtime_context()
+    admin_key = rt["auth"].admin_api_key
+
+    wrk = client.post(
+        "/api/v2/admin/training/workers",
+        headers={"X-API-Key": admin_key},
+        json={"worker_name": "win11-revoke-test", "provider_type": "local_windows"},
+    ).json()
+    job = client.post(
+        "/api/v2/admin/training/jobs",
+        headers={"X-API-Key": admin_key},
+        json={"model_profile": "gnnm-opticore-1b"},
+    ).json()
+
+    # Worker claims job
+    wc = OrchestratorWorkerClient(
+        base_url="",
+        worker_id=wrk["worker_id"],
+        worker_token=wrk["worker_token"],
+        http_client=client,
+    )
+    assert wc.claim_job(model_profile="gnnm-opticore-1b") is not None
+
+    # Admin revokes worker -> worker token rejected (403) and job returned to QUEUED
+    rev = client.post(
+        f"/api/v2/admin/training/workers/{wrk['worker_id']}/revoke",
+        headers={"X-API-Key": admin_key},
+    )
+    assert rev.status_code == 200
+    assert rev.json()["status"] == "REVOKED"
+    assert rev.json()["fenced_leases"] >= 1
+
+    hb_after = client.post(
+        f"/api/v2/training/workers/{wrk['worker_id']}/heartbeat",
+        headers={"Authorization": f"Bearer {wrk['worker_token']}"},
+        json={"job_id": job["job_id"], "fencing_token": 1},
+    )
+    assert hb_after.status_code == 403
+
+    # Admin cancels job
+    canc = client.post(
+        f"/api/v2/admin/training/jobs/{job['job_id']}/cancel",
+        headers={"X-API-Key": admin_key},
+    )
+    assert canc.status_code == 200
+    assert canc.json()["status"] == "CANCELLED"
+
+    # Admin verifies a signed manifest via API
+    from gajahmada_ai.security.crypto import NodeIdentity
+    from gajahmada_ai.security.gdpacs.pqc import sign_artifact_manifest
+
+    signer = NodeIdentity(key_path=None)
+    signed = sign_artifact_manifest({"step": 100, "model": "gnnm-opticore-1b"}, signer, artifact_type="checkpoint")
+    ver_ok = client.post(
+        "/api/v2/admin/training/manifests/verify",
+        headers={"X-API-Key": admin_key},
+        json={"signed_manifest": signed, "min_key_version": 1},
+    )
+    assert ver_ok.status_code == 200
+    assert ver_ok.json()["verified"] is True
+    assert ver_ok.json()["gqsa_pqc"]["quantum_safe_claim"] is False
+
+    ver_revoked = client.post(
+        "/api/v2/admin/training/manifests/verify",
+        headers={"X-API-Key": admin_key},
+        json={"signed_manifest": signed, "revoked_key_ids": [signer.node_id]},
+    )
+    assert ver_revoked.status_code == 200
+    assert ver_revoked.json()["verified"] is False

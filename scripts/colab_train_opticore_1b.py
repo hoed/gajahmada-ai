@@ -60,7 +60,14 @@ def main() -> int:
     print(f"Work dir         : {args.work_dir} (ephemeral local, no Google Drive)")
     print(f"Source baseline  : {args.source_repo} (read-only upcycling source)")
     print(f"HF target repo   : {args.repo_id} (upload every {args.push_every_steps} steps, auto-squashed)")
+    orch_url = os.environ.get("GAJAHMADA_ORCHESTRATOR_URL", "").strip()
+    orch_wid = os.environ.get("GAJAHMADA_WORKER_ID", "").strip()
     print(f"GPU / VRAM       : {hw['gpu_name']} | {hw['vram_gb']} GB | mode={hw['feasible_mode']}")
+    print(
+        f"Orchestrator     : {orch_url} (worker={orch_wid})"
+        if (orch_url and orch_wid)
+        else "Orchestrator     : standalone (set GAJAHMADA_ORCHESTRATOR_URL/WORKER_ID/WORKER_TOKEN to enable)"
+    )
     print("=========================================\n")
 
     if args.dry_run_check:

@@ -227,9 +227,67 @@ class TrainingOrchestratorService:
             if not row:
                 raise OrchestratorError("Unknown compute worker.", code="WORKER_NOT_FOUND", status_code=401)
             worker = dict(row)
+            if str(worker.get("status") or "").upper() == "REVOKED":
+                raise OrchestratorError("Compute worker has been revoked.", code="WORKER_REVOKED", status_code=403)
             if not hmac.compare_digest(str(worker["token_hash"]), presented_hash):
                 raise OrchestratorError("Invalid worker token.", code="WORKER_UNAUTHORIZED", status_code=401)
             return worker
+
+    def revoke_worker(self, worker_id: str) -> Dict[str, Any]:
+        """Revoke a worker token, fence its active leases, and release its job for another worker."""
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            row = conn.execute("SELECT * FROM compute_workers WHERE worker_id = ?", (worker_id,)).fetchone()
+            if not row:
+                raise OrchestratorError("Unknown compute worker.", code="WORKER_NOT_FOUND", status_code=404)
+            conn.execute(
+                "UPDATE compute_workers SET status = 'REVOKED', current_job_id = NULL, updated_at = ? WHERE worker_id = ?",
+                (now, worker_id),
+            )
+            active_leases = conn.execute(
+                "SELECT lease_id, job_id FROM training_job_leases WHERE worker_id = ? AND status = 'ACTIVE'",
+                (worker_id,),
+            ).fetchall()
+            for lease_r in active_leases:
+                lease = dict(lease_r)
+                conn.execute(
+                    "UPDATE training_job_leases SET status = 'FENCED', updated_at = ? WHERE lease_id = ?",
+                    (now, lease["lease_id"]),
+                )
+                job_r = conn.execute(
+                    "SELECT current_step, status FROM training_jobs WHERE job_id = ?",
+                    (lease["job_id"],),
+                ).fetchone()
+                if job_r and dict(job_r)["status"] == "RUNNING":
+                    next_status = "PAUSED_CHECKPOINTED" if int(dict(job_r)["current_step"]) > 0 else "QUEUED"
+                    conn.execute(
+                        "UPDATE training_jobs SET status = ?, assigned_worker_id = NULL, updated_at = ? WHERE job_id = ?",
+                        (next_status, now, lease["job_id"]),
+                    )
+        return {"worker_id": worker_id, "status": "REVOKED", "fenced_leases": len(active_leases)}
+
+    def cancel_job(self, job_id: str) -> Dict[str, Any]:
+        """Cancel a training job, fence any active lease, and free its assigned worker."""
+        now = utc_now_iso()
+        with self.transaction() as conn:
+            row = conn.execute("SELECT * FROM training_jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if not row:
+                raise OrchestratorError(f"Training job '{job_id}' not found.", code="JOB_NOT_FOUND", status_code=404)
+            job = dict(row)
+            conn.execute(
+                "UPDATE training_job_leases SET status = 'FENCED', updated_at = ? WHERE job_id = ? AND status = 'ACTIVE'",
+                (now, job_id),
+            )
+            if job.get("assigned_worker_id"):
+                conn.execute(
+                    "UPDATE compute_workers SET status = 'IDLE', current_job_id = NULL, updated_at = ? WHERE worker_id = ? AND status != 'REVOKED'",
+                    (now, job["assigned_worker_id"]),
+                )
+            conn.execute(
+                "UPDATE training_jobs SET status = 'CANCELLED', assigned_worker_id = NULL, updated_at = ? WHERE job_id = ?",
+                (now, job_id),
+            )
+        return self.get_job(job_id)
 
     # ------------------------------------------------------------------
     # Job Creation & Lease-Based Sequential Resume
