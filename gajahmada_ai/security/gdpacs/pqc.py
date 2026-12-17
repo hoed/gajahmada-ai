@@ -38,16 +38,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives import hashes
 
-from gajahmada_ai.enrollment.storage import (
-    _PostgresConnAdapter,
-    _normalize_postgres_url,
-    utc_now_iso,
-)
 from gajahmada_ai.security.crypto import (
     NodeIdentity,
     unwrap_key_for_recipient,
     wrap_key_for_recipient,
 )
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 class CryptoAlgorithm(str, Enum):
@@ -187,8 +186,8 @@ class MLDSASignatureAdapter(SignatureSchemeAdapter):
 
     def __init__(
         self,
-        *,
         algorithm_id: CryptoAlgorithm = CryptoAlgorithm.ML_DSA_65,
+        *,
         private_key_pem: Optional[str] = None,
         public_key_pem: Optional[str] = None,
     ):
@@ -409,6 +408,8 @@ class MLKEMAdapter(KEMSchemeAdapter):
             return ss_path.read_bytes()
 
     def encapsulate_and_encrypt(self, plaintext: bytes, recipient_public_pem: str, context: str) -> Dict[str, Any]:
+        if not recipient_public_pem or "BEGIN PUBLIC KEY" not in recipient_public_pem:
+            raise PQCProviderUnavailableError("ML-KEM-768 requires a PEM-encoded ML-KEM public key.")
         kem_ct, shared_secret = self.raw_encapsulate(recipient_public_pem)
         aead_key = HKDF(
             algorithm=hashes.SHA256(),
@@ -786,6 +787,7 @@ class PersistentPQCKeyManager:
         if self.is_postgres:
             import psycopg
             from psycopg.rows import dict_row
+            from gajahmada_ai.enrollment.storage import _PostgresConnAdapter, _normalize_postgres_url
 
             assert self._pg_pool is not None
             try:
@@ -910,7 +912,7 @@ class PersistentPQCKeyManager:
         return self.get_key(next_id)
 
     def revoke_key(self, key_id: str, *, reason: str = "admin_revoked") -> Dict[str, Any]:
-        now = utc_now_iso()
+        now = _utc_now_iso()
         with self.transaction() as conn:
             row = conn.execute("SELECT * FROM pqc_key_lifecycle WHERE key_id = ?", (key_id,)).fetchone()
             if not row:
@@ -929,6 +931,6 @@ class PersistentPQCKeyManager:
             raise DowngradeAttackError(f"PQC key '{key_id}' is not ACTIVE (status={key['status']}).")
         if int(key["key_version"]) < int(min_key_version):
             raise DowngradeAttackError(f"PQC key '{key_id}' version {key['key_version']} < {min_key_version}.")
-        if key.get("expires_at") and str(key["expires_at"]) < utc_now_iso():
+        if key.get("expires_at") and str(key["expires_at"]) < _utc_now_iso():
             raise KeyRevocationError(f"PQC key '{key_id}' has expired.")
         return key
