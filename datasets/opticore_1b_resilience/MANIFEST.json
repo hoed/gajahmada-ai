@@ -1,0 +1,61 @@
+{
+  "dataset_name": "OptiCore-1B Resilience and Adaptive Intelligence Seed Dataset",
+  "version": "0.1.0",
+  "created_for": "OptiCore-1B continued pretraining and evaluation preparation",
+  "format": "JSONL UTF-8",
+  "training_records": 46,
+  "evaluation_records": 12,
+  "training_schema": {
+    "required": [
+      "text"
+    ],
+    "optional": [
+      "topic",
+      "language",
+      "record_id",
+      "source_type"
+    ]
+  },
+  "evaluation_schema": {
+    "required": [
+      "question",
+      "expected_answer"
+    ],
+    "optional": [
+      "text",
+      "topic",
+      "record_id"
+    ]
+  },
+  "topics": [
+    "adaptive_learning",
+    "cyber_defense",
+    "decision_reasoning",
+    "ecosystem_adaptation",
+    "pqc_security",
+    "resource_discovery",
+    "resource_optimization",
+    "survival_recovery"
+  ],
+  "content_scope": [
+    "authorized resource discovery and optimization",
+    "cross-environment compatibility and adaptation",
+    "checkpointing, failover, and recovery",
+    "defensive cybersecurity and incident response",
+    "post-quantum cryptography concepts",
+    "continual learning, provenance, and evaluation"
+  ],
+  "safety_scope": "No instructions for unauthorized intrusion, credential theft, malware deployment, persistence, exfiltration, or attacks against third-party systems. Offensive security concepts are framed as defensive recognition and controlled-lab learning.",
+  "provenance": "Original synthetic examples authored for this dataset; not scraped from external datasets.",
+  "license": "CC0-1.0",
+  "train_sha256": "d140ff111241fa2458a8e1be45f723b268295505828924d2b1f3091eda6f669e",
+  "eval_sha256": "3c062a499c2df9ca312b2e5e6a7c258fed8c5e8cd1ba666af03ca3cf5944f9d3",
+  "stream_integration": {
+    "stream_key": "opticore_resilience_seed",
+    "category": "knowledge",
+    "dataset_id": "local://opticore_1b_resilience_seed_v0_1_0",
+    "weight": 0.03,
+    "governance_required": true,
+    "evaluation_held_out": true
+  }
+}

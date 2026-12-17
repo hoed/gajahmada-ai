@@ -43,6 +43,146 @@ from scripts.upcycle_bumblecore_to_opticore_1b import upcycle_300m_to_opticore_1
 
 SOURCE_300M_REPO = "Hoedhud/GNNM_bumblecore_300m"
 TARGET_1B_REPO = "Hoedhud/GNNM_opticore_1b"
+OPTICORE_RESILIENCE_DIR = REPO_ROOT / "datasets" / "opticore_1b_resilience"
+OPTICORE_RESILIENCE_STREAM_KEY = "opticore_resilience_seed"
+OPTICORE_RESILIENCE_DATASET_ID = "local://opticore_1b_resilience_seed_v0_1_0"
+OPTICORE_RESILIENCE_STREAM_WEIGHT = 0.03
+
+OPTICORE_RESILIENCE_V020_DIR = REPO_ROOT / "datasets" / "opticore1b_resilience_dataset_v0.2.0"
+OPTICORE_RESILIENCE_V020_STREAM_KEY = "opticore_resilience_v020"
+OPTICORE_RESILIENCE_V020_DATASET_ID = "local://opticore_1b_resilience_v0_2_0"
+OPTICORE_RESILIENCE_V020_STREAM_WEIGHT = 0.03
+
+
+def _iter_opticore_resilience_jsonl_train(dataset_dir: Path):
+    """Yield verified training text records from an OptiCore-1B Resilience JSONL dataset (never eval)."""
+    manifest_path = dataset_dir / "MANIFEST.json"
+    train_path = dataset_dir / "opticore1b_resilience_train.jsonl"
+    if not manifest_path.is_file() or not train_path.is_file():
+        return
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected_sha = str(manifest.get("train_sha256") or "").strip()
+    actual_sha = _sha256_file(train_path)
+    if expected_sha and actual_sha != expected_sha:
+        raise RuntimeError(
+            f"OptiCore resilience train SHA-256 mismatch ({dataset_dir.name}): "
+            f"expected={expected_sha}, actual={actual_sha}"
+        )
+    while True:
+        with train_path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                raw = line.strip()
+                if not raw:
+                    continue
+                row = json.loads(raw)
+                text = str(row.get("text") or "").strip()
+                if text:
+                    yield text
+
+
+def _iter_opticore_resilience_train():
+    """Yield verified training text records from OptiCore-1B Resilience Seed Dataset v0.1.0."""
+    yield from _iter_opticore_resilience_jsonl_train(OPTICORE_RESILIENCE_DIR)
+
+
+def _iter_opticore_resilience_v020_train():
+    """Yield verified training text records from OptiCore-1B Resilience Dataset v0.2.0."""
+    yield from _iter_opticore_resilience_jsonl_train(OPTICORE_RESILIENCE_V020_DIR)
+
+
+def _load_opticore_resilience_eval_from(dataset_dir: Path) -> List[Dict[str, Any]]:
+    """Load held-out evaluation records from a dataset directory after verifying MANIFEST.json eval_sha256."""
+    manifest_path = dataset_dir / "MANIFEST.json"
+    eval_path = dataset_dir / "opticore1b_resilience_eval.jsonl"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected_sha = str(manifest.get("eval_sha256") or "").strip()
+    actual_sha = _sha256_file(eval_path)
+    if expected_sha and actual_sha != expected_sha:
+        raise RuntimeError(
+            f"OptiCore resilience eval SHA-256 mismatch ({dataset_dir.name}): "
+            f"expected={expected_sha}, actual={actual_sha}"
+        )
+    rows: List[Dict[str, Any]] = []
+    with eval_path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            raw = line.strip()
+            if raw:
+                rows.append(json.loads(raw))
+    return rows
+
+
+def load_opticore_resilience_eval() -> List[Dict[str, Any]]:
+    """Load held-out evaluation records for v0.1.0 after verifying MANIFEST.json eval_sha256."""
+    return _load_opticore_resilience_eval_from(OPTICORE_RESILIENCE_DIR)
+
+
+def load_opticore_resilience_v020_eval() -> List[Dict[str, Any]]:
+    """Load held-out evaluation records for v0.2.0 after verifying MANIFEST.json eval_sha256."""
+    return _load_opticore_resilience_eval_from(OPTICORE_RESILIENCE_V020_DIR)
+
+
+def _collect_opticore_eval_forbidden_hashes() -> set[str]:
+    """Return SHA-256 contamination firewall hashes for all held-out OptiCore resilience eval sets."""
+    hashes: set[str] = set()
+    for dataset_dir in (OPTICORE_RESILIENCE_DIR, OPTICORE_RESILIENCE_V020_DIR):
+        if not (dataset_dir / "MANIFEST.json").is_file() or not (dataset_dir / "opticore1b_resilience_eval.jsonl").is_file():
+            continue
+        for row in _load_opticore_resilience_eval_from(dataset_dir):
+            txt = str(row.get("text") or "").strip()
+            if not txt:
+                continue
+            hashes.add(hashlib.sha256(txt.encode("utf-8", errors="ignore")).hexdigest())
+            hashes.add(hashlib.sha256(txt[:1024].encode("utf-8", errors="ignore")).hexdigest()[:16])
+    return hashes
+
+
+def build_opticore_dataset_streams() -> Dict[str, Dict[str, Any]]:
+    """Return governed stream catalog for OptiCore-1B without mutating BumbleCore-300M DATASET_STREAMS."""
+    streams = dict(DATASET_STREAMS)
+    streams[OPTICORE_RESILIENCE_STREAM_KEY] = {
+        "category": "knowledge",
+        "dataset_id": OPTICORE_RESILIENCE_DATASET_ID,
+        "weight": OPTICORE_RESILIENCE_STREAM_WEIGHT,
+        "factory": _iter_opticore_resilience_train,
+    }
+    streams[OPTICORE_RESILIENCE_V020_STREAM_KEY] = {
+        "category": "knowledge",
+        "dataset_id": OPTICORE_RESILIENCE_V020_DATASET_ID,
+        "weight": OPTICORE_RESILIENCE_V020_STREAM_WEIGHT,
+        "factory": _iter_opticore_resilience_v020_train,
+    }
+    return streams
+
+
+def build_opticore_mixer(
+    approved_streams: List[str],
+    forbidden_hashes: Optional[set[str]] = None,
+    seed: int = 42,
+) -> MultiCategoryStreamingMixer:
+    """Build MultiCategoryStreamingMixer with all approved OptiCore-1B streams and eval firewall."""
+    opticore_streams = build_opticore_dataset_streams()
+    combined_forbidden = set(forbidden_hashes or set()) | _collect_opticore_eval_forbidden_hashes()
+    base_approved = [k for k in approved_streams if k in DATASET_STREAMS]
+    extra_approved = [k for k in approved_streams if k not in DATASET_STREAMS and k in opticore_streams]
+    mixer = MultiCategoryStreamingMixer(
+        seed=seed,
+        only_sources=base_approved if base_approved else None,
+        forbidden_doc_hashes=combined_forbidden,
+    )
+    if not base_approved:
+        # Avoid falling back to all DATASET_STREAMS when only OptiCore-specific streams are approved.
+        mixer.streams.clear()
+        mixer.iters.clear()
+        mixer.doc_counts.clear()
+        mixer._pending_skip_docs.clear()
+        mixer.error_counts.clear()
+    for key in extra_approved:
+        mixer.streams[key] = opticore_streams[key]
+        mixer.iters[key] = None
+        mixer.doc_counts[key] = 0
+        mixer._pending_skip_docs[key] = 0
+        mixer.error_counts[key] = 0
+    return mixer
 
 
 def _utc_now() -> str:
@@ -489,13 +629,14 @@ def main() -> int:
         raise RuntimeError(f"Target --repo-id cannot be {SOURCE_300M_REPO}.")
 
     # Enforce PostgreSQL dataset governance
+    opticore_streams = build_opticore_dataset_streams()
     registry = DatasetGovernanceRegistry(require_postgres=True)
-    stream_dataset_ids = {k: str(v.get("dataset_id") or "") for k, v in DATASET_STREAMS.items()}
-    approved_streams = filter_approved_stream_keys(list(DATASET_STREAMS.keys()), registry, stream_dataset_ids)
+    stream_dataset_ids = {k: str(v.get("dataset_id") or "") for k, v in opticore_streams.items()}
+    approved_streams = filter_approved_stream_keys(list(opticore_streams.keys()), registry, stream_dataset_ids)
     if not approved_streams:
         print("[ABORT] No APPROVED_FOR_TRAINING streams in PostgreSQL governance registry.", file=sys.stderr)
         return 2
-    print(f"[GOVERNANCE] Approved streams: {len(approved_streams)}/{len(DATASET_STREAMS)}")
+    print(f"[GOVERNANCE] Approved streams: {len(approved_streams)}/{len(opticore_streams)}")
 
     hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 
@@ -594,10 +735,10 @@ def main() -> int:
     val_seqs, forbidden_hashes, _val_sha = build_disjoint_validation_sequences(
         tokenizer, seq_len=seq_len, val_seqs_count=args.val_seqs
     )
-    mixer = MultiCategoryStreamingMixer(
+    mixer = build_opticore_mixer(
+        approved_streams=approved_streams,
+        forbidden_hashes=forbidden_hashes,
         seed=42,
-        only_sources=approved_streams,
-        forbidden_doc_hashes=forbidden_hashes,
     )
     packer = CategoryTokenPacker(mixer, tokenizer, seq_len)
     if stream_offsets:

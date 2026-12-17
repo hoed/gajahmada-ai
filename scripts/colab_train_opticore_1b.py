@@ -24,7 +24,12 @@ if str(REPO_ROOT) not in sys.path:
 from gajahmada_ai.enrollment.storage import _normalize_postgres_url
 from gajahmada_ai.gnnm.governance import DatasetGovernanceRegistry, filter_approved_stream_keys
 from scripts.train_bumblecore_300m_local import DATASET_STREAMS
-from scripts.train_opticore_1b_local import SOURCE_300M_REPO, TARGET_1B_REPO, inspect_hardware
+from scripts.train_opticore_1b_local import (
+    SOURCE_300M_REPO,
+    TARGET_1B_REPO,
+    build_opticore_dataset_streams,
+    inspect_hardware,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -72,10 +77,11 @@ def main() -> int:
 
     if args.dry_run_check:
         reg = DatasetGovernanceRegistry(require_postgres=True)
-        stream_dataset_ids = {k: str(v.get("dataset_id") or "") for k, v in DATASET_STREAMS.items()}
-        approved = filter_approved_stream_keys(list(DATASET_STREAMS.keys()), reg, stream_dataset_ids)
+        opticore_streams = build_opticore_dataset_streams()
+        stream_dataset_ids = {k: str(v.get("dataset_id") or "") for k, v in opticore_streams.items()}
+        approved = filter_approved_stream_keys(list(opticore_streams.keys()), reg, stream_dataset_ids)
         ready = bool(approved) and (hw["cuda_available"] and hw["vram_gb"] >= 10.0)
-        print(f"[DRY-RUN] PostgreSQL registry approved {len(approved)}/{len(DATASET_STREAMS)} streams.")
+        print(f"[DRY-RUN] PostgreSQL registry approved {len(approved)}/{len(opticore_streams)} streams.")
         print(f"[DRY-RUN] Hardware GPU ready: {'YES' if (hw['cuda_available'] and hw['vram_gb'] >= 10.0) else 'NO (need >=12GB VRAM Colab T4/L4/A100)'}")
         print(f"[DRY-RUN] Training ready: {'YES' if ready else 'NO'}")
         print(json.dumps({"recommended": hw["recommended"]}, indent=2))

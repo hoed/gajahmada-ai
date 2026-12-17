@@ -1,0 +1,61 @@
+{
+  "dataset_name": "OptiCore-1B Resilience and Adaptive Intelligence",
+  "version": "0.2.0",
+  "total_records": 68020,
+  "training_records": 68000,
+  "evaluation_records": 20,
+  "training_distribution": {
+    "resource_intelligence": 10000,
+    "ecosystem_adaptation": 10000,
+    "survival_recovery": 10000,
+    "cyber_defense": 15000,
+    "post_quantum_security": 5000,
+    "adaptive_learning": 10000,
+    "decision_reasoning": 8000
+  },
+  "evaluation_distribution": {
+    "held_out_questions": 20
+  },
+  "format": "JSONL UTF-8",
+  "training_schema": [
+    "record_id",
+    "text",
+    "topic",
+    "language",
+    "task_type",
+    "scenario",
+    "source_type",
+    "version"
+  ],
+  "evaluation_schema": [
+    "record_id",
+    "question",
+    "expected_answer",
+    "text",
+    "topic",
+    "language",
+    "source_type",
+    "version"
+  ],
+  "topics": [
+    "resource_intelligence",
+    "ecosystem_adaptation",
+    "survival_recovery",
+    "cyber_defense",
+    "post_quantum_security",
+    "adaptive_learning",
+    "decision_reasoning"
+  ],
+  "languages": {
+    "id": "approximately 80%",
+    "en": "approximately 20%"
+  },
+  "provenance": "Synthetic template-generated examples authored for this dataset; no external corpus scraped.",
+  "license": "CC0-1.0 proposed for generated examples; verify before public redistribution.",
+  "safety_scope": "Authorized resource discovery and optimization; defensive cybersecurity; controlled-lab observation; recovery; PQC concepts; governed adaptive learning. Excludes unauthorized intrusion, credential theft, malware, persistence, exfiltration, and retaliation against third-party systems.",
+  "train_sha256": "50dc6c5b4acd9ee5d1860e52d9030cf950086578023c390f9d122ff1a25dccc9",
+  "eval_sha256": "53a53ea5cba06519623274a0316d64b1105f778c106ca6279107fc88595f594b",
+  "quality_note": "This is a generated training corpus with controlled variation, not 68,000 independently human-authored demonstrations. Run deduplication, tokenization, spot review, and held-out evaluation before training.",
+  "integration_note": "The inspected OptiCore trainer uses governed DATASET_STREAMS, MultiCategoryStreamingMixer, CategoryTokenPacker, GNNMBPETokenizer, and PostgreSQL DatasetGovernanceRegistry. These JSONL files require an approved stream adapter and registry entry; they are not automatically consumed by the current trainer.",
+  "recommended_initial_weight": "Begin with a low sampling weight (e.g. 0.02-0.05 normalized stream weight), run ablations, and tune from measured validation results rather than assuming this corpus should dominate pretraining."
+}
