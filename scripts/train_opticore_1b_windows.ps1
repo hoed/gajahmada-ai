@@ -8,7 +8,11 @@ param(
     [string]$CheckpointsDir = ".\checkpoints\opticore-1b",
     [int]$TargetTokens = 50000000,
     [int]$PushEverySteps = 20,
+    [string]$OrchestratorUrl = $env:GAJAHMADA_ORCHESTRATOR_URL,
+    [string]$WorkerId = $env:GAJAHMADA_WORKER_ID,
+    [string]$WorkerToken = $env:GAJAHMADA_WORKER_TOKEN,
     [switch]$HardwareCheck,
+    [switch]$CheckPqc,
     [switch]$SmokeTest,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$TrainerArgs
@@ -41,11 +45,16 @@ if (-not (Test-Path $venvPython)) {
     Invoke-Expression "$py -m venv .venv312"
 }
 
-Write-Host "[SETUP] Memastikan dependencies (torch CUDA, datasets, hub, safetensors, psycopg, bitsandbytes) ..."
+Write-Host "[SETUP] Memastikan dependencies (torch CUDA, datasets, hub, safetensors, httpx, cryptography, psycopg, bitsandbytes) ..."
 & $venvPython -m pip install --upgrade pip -q
 & $venvPython -m pip install -q torch --index-url https://download.pytorch.org/whl/cu124
-& $venvPython -m pip install -q "datasets>=3.0.0" "huggingface_hub>=0.24.0" safetensors httpx "psycopg[binary]>=3.1.18" pyyaml
+& $venvPython -m pip install -q "datasets>=3.0.0" "huggingface_hub>=0.24.0" safetensors httpx cryptography "psycopg[binary]>=3.1.18" pyyaml
 & $venvPython -m pip install -q bitsandbytes 2>$null
+
+if ($CheckPqc) {
+    & $venvPython -c "import json; from gajahmada_ai.security.gdpacs.pqc import detect_pqc_provider_status; print(json.dumps(detect_pqc_provider_status(), indent=2))"
+    exit $LASTEXITCODE
+}
 
 if ($SmokeTest) {
     & $venvPython scripts\train_opticore_1b_local.py --smoke-test
@@ -74,6 +83,12 @@ if (-not $env:GAJAHMADA_REGISTRY_DATABASE_URL) {
 if ($LASTEXITCODE -ne 0) { throw "Hardware check gagal." }
 
 # 5. Launch training
+if ($OrchestratorUrl -and $WorkerId -and $WorkerToken) {
+    Write-Host "[ORCHESTRATOR] Connected to $OrchestratorUrl (worker=$WorkerId, signed manifests=ON)" -ForegroundColor Cyan
+} else {
+    Write-Host "[ORCHESTRATOR] Standalone mode (isi -OrchestratorUrl, -WorkerId, -WorkerToken atau env GAJAHMADA_* untuk lease & signed manifest)." -ForegroundColor Yellow
+}
+
 Write-Host "=== Memulai training OptiCore-1B (target $TargetTokens tokens, push every $PushEverySteps steps) ===" -ForegroundColor Green
 $argsList = @(
     "scripts\train_opticore_1b_local.py",
@@ -81,7 +96,11 @@ $argsList = @(
     "--checkpoints-dir", $CheckpointsDir,
     "--target-tokens", "$TargetTokens",
     "--push-every-steps", "$PushEverySteps"
-) + $TrainerArgs
+)
+if ($OrchestratorUrl -and $WorkerId -and $WorkerToken) {
+    $argsList += @("--orchestrator-url", $OrchestratorUrl, "--worker-id", $WorkerId, "--worker-token", $WorkerToken)
+}
+$argsList += $TrainerArgs
 
 & $venvPython @argsList
 if ($LASTEXITCODE -ne 0) { throw "Training berakhir dengan exit code $LASTEXITCODE" }

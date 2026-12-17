@@ -742,6 +742,10 @@ console.log(await res.json());`)}</pre>
         payments: {
           paymentOrdersRes: `/api/v2/admin/developer/payments/orders?limit=100${paymentStatusQuery}`,
         },
+        'training-orch': {
+          orchRes: '/api/v2/admin/training/overview',
+          pqcRes: '/api/v2/gdpacs/status',
+        },
       };
       const endpointMap = endpointsByTab[activeAdminSubTab] || endpointsByTab.overview;
       const entries = Object.entries(endpointMap);
@@ -771,6 +775,8 @@ console.log(await res.json());`)}</pre>
       const syncLogs = syncRes.sync_logs || [];
       const audits = auditRes.audit_logs || [];
       const paymentOrders = paymentOrdersRes.orders || [];
+      const orch = data.orchRes || {};
+      const pqcStatus = (data.pqcRes && data.pqcRes.gqsa_pqc) || {};
 
       const adminTabs = [
         ['overview', '1. Overview'],
@@ -782,6 +788,7 @@ console.log(await res.json());`)}</pre>
         ['revenue', '7. Revenue & Billing'],
         ['logs', '8. Sync & System Logs'],
         ['payments', '9. Pembelian Midtrans'],
+        ['training-orch', '10. Training Orchestrator'],
       ];
 
       const maxDl = Math.max(1, ...hfModels.map((m) => Number(m.downloads || 0)));
@@ -1126,6 +1133,91 @@ console.log(await res.json());`)}</pre>
             `}
           </div>
         `;
+      } else if (activeAdminSubTab === 'training-orch') {
+        const workers = orch.workers || [];
+        const jobs = orch.jobs || [];
+        const pqcBadge = pqcStatus.quantum_safe_claim
+          ? '<span class="dev-badge b-ok">QUANTUM-SAFE HYBRID ACTIVE</span>'
+          : '<span class="dev-badge b-warn">COMPATIBILITY (ED25519 + X25519)</span>';
+        bodyHtml = `
+          <div class="dev-grid" style="margin-bottom:14px">
+            <div class="dev-card"><h3>Compute Workers</h3><div class="dev-kpi">${esc(orch.workers_total ?? 0)}</div></div>
+            <div class="dev-card"><h3>Active Leases</h3><div class="dev-kpi">${esc(orch.active_leases ?? 0)}</div></div>
+            <div class="dev-card"><h3>Training Jobs</h3><div class="dev-kpi">${esc(orch.jobs_total ?? 0)}</div></div>
+            <div class="dev-card"><h3>GQSA PQC Status</h3><div style="margin-top:6px">${pqcBadge}</div><div class="dev-sub">Provider: ${esc(pqcStatus.provider || 'none')}</div></div>
+          </div>
+          <div class="dev-grid" style="margin-bottom:14px">
+            <div class="dev-card">
+              <h3>Daftarkan GPU Worker</h3>
+              <div class="dev-row" style="gap:8px;flex-wrap:wrap">
+                <input class="dev-input" id="orch-wrk-name" placeholder="Nama worker (cth: win11-rtx4070)" style="flex:1;min-width:160px">
+                <select class="dev-select" id="orch-wrk-provider">
+                  <option value="local_windows">Windows 11 GPU</option>
+                  <option value="colab">Google Colab</option>
+                  <option value="local_linux">Linux GPU</option>
+                  <option value="cloud_gpu">Cloud GPU</option>
+                </select>
+                <input class="dev-input" id="orch-wrk-gpu" placeholder="GPU (cth: RTX 4070)" style="width:140px">
+                <input class="dev-input" id="orch-wrk-vram" type="number" step="0.1" value="12.0" style="width:90px">
+                <button class="dev-btn primary" id="btn-orch-add-worker" type="button">+ Register Worker</button>
+              </div>
+              <pre id="orch-worker-token-out" class="dev-code" style="display:none;margin-top:10px"></pre>
+            </div>
+            <div class="dev-card">
+              <h3>Buat Training Job</h3>
+              <div class="dev-row" style="gap:8px;flex-wrap:wrap">
+                <input class="dev-input" id="orch-job-profile" value="gnnm-opticore-1b" style="width:160px">
+                <input class="dev-input" id="orch-job-repo" value="Hoedhud/GNNM_opticore_1b" style="flex:1;min-width:180px">
+                <input class="dev-input" id="orch-job-tokens" type="number" value="50000000" style="width:120px">
+                <button class="dev-btn primary" id="btn-orch-add-job" type="button">+ Queue Job</button>
+              </div>
+            </div>
+          </div>
+          <div class="dev-card" style="margin-bottom:14px">
+            <div class="dev-row" style="justify-content:space-between;margin-bottom:8px">
+              <h3 style="margin:0">Daftar Compute Workers</h3>
+              <button class="dev-btn" id="btn-orch-refresh" type="button">↻ Refresh</button>
+            </div>
+            ${!workers.length ? '<div class="dev-sub">Belum ada worker terdaftar.</div>' : `
+              <table class="dev-table">
+                <thead><tr><th>Worker</th><th>Provider</th><th>GPU</th><th>Status</th><th>Job</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${workers.map((w) => `
+                    <tr>
+                      <td><strong>${esc(w.worker_name)}</strong><br><span class="dev-sub">${esc(w.worker_id)}</span></td>
+                      <td>${esc(w.provider_type)}</td>
+                      <td>${esc(w.gpu_name || '-')} (${esc(w.vram_gb ?? 0)} GB)</td>
+                      <td><span class="dev-badge ${w.status === 'RUNNING' ? 'b-ok' : w.status === 'REVOKED' ? 'b-err' : 'b-warn'}">${esc(w.status)}</span></td>
+                      <td>${esc(w.current_job_id || '-')}</td>
+                      <td>${w.status !== 'REVOKED' ? `<button class="dev-btn danger btn-orch-revoke" data-wid="${esc(w.worker_id)}" type="button">Revoke</button>` : '-'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
+          <div class="dev-card">
+            <h3>Daftar Training Jobs</h3>
+            ${!jobs.length ? '<div class="dev-sub">Belum ada training job.</div>' : `
+              <table class="dev-table">
+                <thead><tr><th>Job ID</th><th>Model</th><th>Status</th><th>Step / Tokens</th><th>Fence</th><th>Best Val</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${jobs.map((j) => `
+                    <tr>
+                      <td><code>${esc(j.job_id)}</code></td>
+                      <td>${esc(j.model_profile)}<br><span class="dev-sub">${esc(j.target_repo_id)}</span></td>
+                      <td><span class="dev-badge ${j.status === 'COMPLETED' ? 'b-ok' : j.status === 'CANCELLED' ? 'b-err' : 'b-warn'}">${esc(j.status)}</span></td>
+                      <td>${esc(j.current_step)} / ${Number(j.tokens_seen || 0).toLocaleString('id-ID')}</td>
+                      <td>#${esc(j.fencing_token)}</td>
+                      <td>${j.best_val_loss !== null && j.best_val_loss !== undefined ? Number(j.best_val_loss).toFixed(4) : '-'}</td>
+                      <td>${j.status !== 'CANCELLED' && j.status !== 'COMPLETED' ? `<button class="dev-btn danger btn-orch-cancel" data-jid="${esc(j.job_id)}" type="button">Cancel</button>` : '-'}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
+        `;
       }
 
       panel.innerHTML = `
@@ -1152,6 +1244,73 @@ console.log(await res.json());`)}</pre>
       }
       const paymentsRefreshBtn = panel.querySelector('#btn-adm-payments-refresh');
       if (paymentsRefreshBtn) paymentsRefreshBtn.onclick = () => renderAdmin(panel);
+
+      const orchRefreshBtn = panel.querySelector('#btn-orch-refresh');
+      if (orchRefreshBtn) orchRefreshBtn.onclick = () => renderAdmin(panel);
+
+      const orchAddWorkerBtn = panel.querySelector('#btn-orch-add-worker');
+      if (orchAddWorkerBtn) {
+        orchAddWorkerBtn.onclick = async () => {
+          const name = (panel.querySelector('#orch-wrk-name')?.value || '').trim();
+          const provider = panel.querySelector('#orch-wrk-provider')?.value || 'local_windows';
+          const gpu = (panel.querySelector('#orch-wrk-gpu')?.value || '').trim();
+          const vram = Number(panel.querySelector('#orch-wrk-vram')?.value || 0);
+          if (!name) { showToast('Nama worker wajib diisi.'); return; }
+          try {
+            const res = await apiFetch('/api/v2/admin/training/workers', {
+              method: 'POST',
+              body: JSON.stringify({ worker_name: name, provider_type: provider, gpu_name: gpu || null, vram_gb: vram }),
+            });
+            const out = panel.querySelector('#orch-worker-token-out');
+            if (out) {
+              out.style.display = 'block';
+              out.textContent = `Worker terdaftar!\n$env:GAJAHMADA_WORKER_ID = "${res.worker_id}"\n$env:GAJAHMADA_WORKER_TOKEN = "${res.worker_token}"`;
+            }
+            showToast(`Worker ${res.worker_id} terdaftar.`);
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+      }
+
+      const orchAddJobBtn = panel.querySelector('#btn-orch-add-job');
+      if (orchAddJobBtn) {
+        orchAddJobBtn.onclick = async () => {
+          const profile = (panel.querySelector('#orch-job-profile')?.value || 'gnnm-opticore-1b').trim();
+          const repo = (panel.querySelector('#orch-job-repo')?.value || 'Hoedhud/GNNM_opticore_1b').trim();
+          const tokens = Number(panel.querySelector('#orch-job-tokens')?.value || 50000000);
+          try {
+            await apiFetch('/api/v2/admin/training/jobs', {
+              method: 'POST',
+              body: JSON.stringify({ model_profile: profile, target_repo_id: repo, target_tokens: tokens }),
+            });
+            showToast(`Job ${profile} ditambahkan ke antrean.`);
+            renderAdmin(panel);
+          } catch (err) {
+            showToast(err.message);
+          }
+        };
+      }
+
+      panel.querySelectorAll('.btn-orch-revoke').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await apiFetch(`/api/v2/admin/training/workers/${btn.dataset.wid}/revoke`, { method: 'POST', body: '{}' });
+            showToast(`Worker ${btn.dataset.wid} direvoke.`);
+            renderAdmin(panel);
+          } catch (err) { showToast(err.message); }
+        };
+      });
+
+      panel.querySelectorAll('.btn-orch-cancel').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await apiFetch(`/api/v2/admin/training/jobs/${btn.dataset.jid}/cancel`, { method: 'POST', body: '{}' });
+            showToast(`Job ${btn.dataset.jid} dibatalkan.`);
+            renderAdmin(panel);
+          } catch (err) { showToast(err.message); }
+        };
+      });
 
       const syncBtn = document.getElementById('btn-adm-hf-sync');
       if (syncBtn) {
