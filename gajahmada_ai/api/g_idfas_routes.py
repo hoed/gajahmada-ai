@@ -44,8 +44,8 @@ def build_g_idfas_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) -> AP
 
     def _require_admin(request: Request) -> str:
         ctx = runtime_ctx_getter()
-        auth_mgr = ctx.get("auth")
-        dev_svc = ctx.get("developer")
+        auth_mgr = ctx.get("auth") or ctx.get("auth_manager")
+        dev_svc = ctx.get("developer_service") or ctx.get("developer")
 
         # 1. Check Admin API Key (X-API-Key or Bearer)
         api_key = request.headers.get("X-API-Key", "").strip()

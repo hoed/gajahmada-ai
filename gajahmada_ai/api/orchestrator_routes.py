@@ -94,8 +94,8 @@ def build_orchestrator_router(runtime_ctx_getter: Callable[[], Dict[str, Any]]) 
 
     def _require_admin(request: Request) -> str:
         ctx = runtime_ctx_getter()
-        auth_mgr = ctx.get("auth")
-        dev_svc = ctx.get("developer")
+        auth_mgr = ctx.get("auth") or ctx.get("auth_manager")
+        dev_svc = ctx.get("developer_service") or ctx.get("developer")
 
         api_key = request.headers.get("X-API-Key", "").strip()
         if not api_key:
