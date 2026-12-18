@@ -117,3 +117,19 @@ def test_opticore_v020_stream_mixer_and_packer_integration():
     assert len(seq) == 129
     assert packer.source_tokens[OPTICORE_RESILIENCE_V020_STREAM_KEY] > 0
     assert packer.category_tokens["knowledge"] > 0
+
+
+def test_opticore_bounded_mixer_evicts_lru_streams():
+    mixer = build_opticore_mixer(
+        approved_streams=[OPTICORE_RESILIENCE_STREAM_KEY, OPTICORE_RESILIENCE_V020_STREAM_KEY],
+        seed=42,
+        max_open_streams=1,
+    )
+    seen_sources = set()
+    for _ in range(12):
+        src, doc = mixer.next_document()
+        seen_sources.add(src)
+        assert isinstance(doc, str) and len(doc) > 20
+        open_count = sum(1 for it in mixer.iters.values() if it is not None)
+        assert open_count <= 1
+    assert len(seen_sources) >= 1

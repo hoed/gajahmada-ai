@@ -155,20 +155,83 @@ def build_opticore_dataset_streams() -> Dict[str, Dict[str, Any]]:
     return streams
 
 
+def _detect_system_ram_gb() -> float:
+    """Return total host RAM in GiB (0.0 if unavailable)."""
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    return round(int(parts[1]) / (1024 ** 2), 2)
+    return 0.0
+
+
+class _BoundedOptiCoreMixer(MultiCategoryStreamingMixer):
+    """Streaming mixer that bounds simultaneously open HF iterators on low-RAM hosts (e.g. Colab T4)."""
+
+    def __init__(
+        self,
+        *args: Any,
+        max_open_streams: Optional[int] = None,
+        **kwargs: Any,
+    ):
+        super().__init__(*args, **kwargs)
+        self.max_open_streams = max_open_streams if (max_open_streams and max_open_streams > 0) else None
+        self._open_lru: List[str] = []
+
+    def _evict_lru_stream(self) -> None:
+        while self.max_open_streams and len(self._open_lru) >= self.max_open_streams:
+            victim = self._open_lru.pop(0)
+            if self.iters.get(victim) is not None:
+                self.iters[victim] = None
+                self._pending_skip_docs[victim] = int(self.doc_counts.get(victim, 0))
+        gc.collect()
+        pa = sys.modules.get("pyarrow")
+        if pa is not None:
+            try:
+                pa.default_memory_pool().release_unused()
+            except Exception:
+                pass
+
+    def _next_from(self, name: str) -> Optional[str]:
+        if self.max_open_streams is not None:
+            if self.iters.get(name) is None and len(self._open_lru) >= self.max_open_streams:
+                self._evict_lru_stream()
+            if name in self._open_lru:
+                self._open_lru.remove(name)
+            self._open_lru.append(name)
+        doc = super()._next_from(name)
+        if self.iters.get(name) is None and name in self._open_lru:
+            self._open_lru.remove(name)
+        return doc
+
+
 def build_opticore_mixer(
     approved_streams: List[str],
     forbidden_hashes: Optional[set[str]] = None,
     seed: int = 42,
+    max_open_streams: Optional[int] = None,
 ) -> MultiCategoryStreamingMixer:
     """Build MultiCategoryStreamingMixer with all approved OptiCore-1B streams and eval firewall."""
+    if max_open_streams is None:
+        env_cap = os.environ.get("OPTICORE_MAX_OPEN_STREAMS", "").strip()
+        if env_cap.isdigit():
+            max_open_streams = int(env_cap)
+        else:
+            ram_gb = _detect_system_ram_gb()
+            if 0.0 < ram_gb < 20.0:
+                max_open_streams = 4
+
     opticore_streams = build_opticore_dataset_streams()
     combined_forbidden = set(forbidden_hashes or set()) | _collect_opticore_eval_forbidden_hashes()
     base_approved = [k for k in approved_streams if k in DATASET_STREAMS]
     extra_approved = [k for k in approved_streams if k not in DATASET_STREAMS and k in opticore_streams]
-    mixer = MultiCategoryStreamingMixer(
+    mixer = _BoundedOptiCoreMixer(
         seed=seed,
         only_sources=base_approved if base_approved else None,
         forbidden_doc_hashes=combined_forbidden,
+        max_open_streams=max_open_streams,
     )
     if not base_approved:
         # Avoid falling back to all DATASET_STREAMS when only OptiCore-specific streams are approved.
@@ -741,6 +804,7 @@ def main() -> int:
     val_seqs, forbidden_hashes, _val_sha = build_disjoint_validation_sequences(
         tokenizer, seq_len=seq_len, val_seqs_count=args.val_seqs
     )
+    gc.collect()
     mixer = build_opticore_mixer(
         approved_streams=approved_streams,
         forbidden_hashes=forbidden_hashes,
