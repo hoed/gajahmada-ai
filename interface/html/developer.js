@@ -1800,21 +1800,37 @@ console.log(await res.json());`)}</pre>
 
   async function renderSecurityCenter(panel) {
     panel.innerHTML = '<div class="dev-sub">Memuat G-IDFAS Security Center...</div>';
-    try {
-      const [ov, evRes, incRes, thrRes, fwRes] = await Promise.all([
-        apiFetch('/api/v2/admin/security/overview'),
-        apiFetch('/api/v2/admin/security/events?limit=25'),
-        apiFetch('/api/v2/admin/security/incidents?limit=20'),
-        apiFetch('/api/v2/admin/security/threats?limit=20'),
-        apiFetch('/api/v2/admin/security/firewall?limit=20'),
+    const withTimeout = (promise, label, ms = 12000) =>
+      Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout (${ms / 1000}s)`)), ms)),
       ]);
+    try {
+      const results = await Promise.allSettled([
+        withTimeout(apiFetch('/api/v2/admin/security/overview'), 'overview'),
+        withTimeout(apiFetch('/api/v2/admin/security/events?limit=25'), 'events'),
+        withTimeout(apiFetch('/api/v2/admin/security/incidents?limit=20'), 'incidents'),
+        withTimeout(apiFetch('/api/v2/admin/security/threats?limit=20'), 'threats'),
+        withTimeout(apiFetch('/api/v2/admin/security/firewall?limit=20'), 'firewall'),
+      ]);
+      const errors = results
+        .filter((r) => r.status === 'rejected')
+        .map((r) => (r.reason && r.reason.message) || String(r.reason));
+      const ov = results[0].status === 'fulfilled' ? results[0].value : {};
+      const evRes = results[1].status === 'fulfilled' ? results[1].value : {};
+      const incRes = results[2].status === 'fulfilled' ? results[2].value : {};
+      const thrRes = results[3].status === 'fulfilled' ? results[3].value : {};
+      const fwRes = results[4].status === 'fulfilled' ? results[4].value : {};
       const o = ov.overview || {};
       const comps = ov.components || {};
       const events = evRes.events || [];
       const incidents = incRes.incidents || [];
       const threats = thrRes.indicators || [];
       const fwActions = fwRes.actions || [];
-      panel.innerHTML = `
+      const warnBanner = errors.length
+        ? `<div class="dev-card" style="margin-bottom:12px;border-color:#f59e0b"><div class="dev-sub" style="color:#fbbf24">⚠️ Sebagian data gagal/lambat dimuat: ${escapeHtml(errors.join(' · '))}</div></div>`
+        : '';
+      panel.innerHTML = `${warnBanner}
         <div class="dev-card">
           <div class="dev-row" style="justify-content:space-between;align-items:center">
             <div>

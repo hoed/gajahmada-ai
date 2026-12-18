@@ -37,6 +37,7 @@ class CloudflareWAFClient:
         ).strip()
         self._transport = transport
         self._seen_webhooks: Dict[str, float] = {}
+        self._health_cache: Optional[Tuple[float, Dict[str, Any]]] = None
 
     @property
     def configured(self) -> bool:
@@ -105,14 +106,21 @@ class CloudflareWAFClient:
     def health_check(self) -> Dict[str, Any]:
         if not self.configured:
             return {"configured": False, "healthy": False, "reason": "CLOUDFLARE_NOT_CONFIGURED"}
+        now = time.time()
+        if self._transport is None and self._health_cache is not None and (now - self._health_cache[0]) < 60.0:
+            return dict(self._health_cache[1])
         try:
-            with httpx.Client(timeout=5.0, transport=self._transport) as client:
+            with httpx.Client(timeout=2.5, transport=self._transport) as client:
                 r = client.get(f"{self.BASE_URL}/zones/{self.zone_id}", headers=self._headers())
                 if r.status_code == 200 and r.json().get("success"):
-                    return {"configured": True, "healthy": True, "zone_id": self.zone_id[:8] + "..."}
-                return {"configured": True, "healthy": False, "reason": f"HTTP_{r.status_code}"}
+                    res = {"configured": True, "healthy": True, "zone_id": self.zone_id[:8] + "..."}
+                else:
+                    res = {"configured": True, "healthy": False, "reason": f"HTTP_{r.status_code}"}
         except Exception as exc:
-            return {"configured": True, "healthy": False, "reason": type(exc).__name__}
+            res = {"configured": True, "healthy": False, "reason": type(exc).__name__}
+        if self._transport is None:
+            self._health_cache = (now, dict(res))
+        return res
 
     def fetch_security_events(self, *, limit: int = 50) -> Tuple[bool, List[Dict[str, Any]], str]:
         """Pull recent firewall/security events via Cloudflare GraphQL Analytics API."""

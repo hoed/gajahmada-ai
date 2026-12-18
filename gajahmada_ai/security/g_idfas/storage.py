@@ -170,6 +170,7 @@ class GIDFASStorage:
             self.backend_type = "postgresql_unavailable"
             self.last_db_error = "POSTGRES_REQUIRED_IN_PRODUCTION"
 
+        self._schema_ready = False
         self._init_schema()
         self._seed_default_rules()
 
@@ -194,7 +195,12 @@ class GIDFASStorage:
                 try:
                     conn = self._pg_pool.get_nowait()
                 except Empty:
-                    conn = self._psycopg.connect(self.db_url, autocommit=False, prepare_threshold=None)
+                    conn = self._psycopg.connect(
+                        self.db_url,
+                        autocommit=False,
+                        prepare_threshold=None,
+                        connect_timeout=5,
+                    )
                 try:
                     yield _PostgresConnAdapter(conn)
                     conn.commit()
@@ -241,6 +247,21 @@ class GIDFASStorage:
     def _init_schema(self) -> None:
         if self.backend_type == "postgresql_unavailable":
             return
+        # Fast-path for warm/existing PostgreSQL deployments (avoids dozens of DDL + seed round-trips on every serverless cold start)
+        if self.backend_type == "postgresql_pooled":
+            try:
+                with self.transaction() as conn:
+                    row = conn.execute("SELECT COUNT(*) AS cnt FROM security_rules").fetchone()
+                    if row is not None:
+                        cnt = int(row["cnt"] if isinstance(row, dict) else row[0])
+                        if cnt >= len(DEFAULT_SECURITY_RULES):
+                            self._schema_ready = True
+                            self.last_db_error = None
+                            return
+            except Exception:
+                # Table does not exist yet or needs initial migration; fall through to full DDL init.
+                pass
+
         ddl_path = self._migration_sql_path()
         with open(ddl_path, "r", encoding="utf-8") as fh:
             ddl = fh.read()
@@ -259,7 +280,7 @@ class GIDFASStorage:
                 self.backend_type = "postgresql_unavailable"
 
     def _seed_default_rules(self) -> None:
-        if self.backend_type == "postgresql_unavailable":
+        if self.backend_type == "postgresql_unavailable" or self._schema_ready:
             return
         now = utc_now_iso()
         with self.transaction() as conn:
