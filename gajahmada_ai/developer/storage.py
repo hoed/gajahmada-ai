@@ -172,6 +172,19 @@ class DeveloperStorage:
         )
 
     def apply_migrations(self) -> None:
+        if self.backend_type == "postgresql_pooled":
+            try:
+                with self.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM developer_schema_migrations "
+                        "WHERE version IN ('006', '010', '011', '012', '013')"
+                    ).fetchone()
+                    if row is not None:
+                        cnt = int(row["cnt"] if isinstance(row, dict) else row[0])
+                        if cnt >= 5:
+                            return
+            except Exception:
+                pass
         migrations = (
             "006_developer_portal_monetization.sql",
             "010_hf_global_model_intelligence.sql",
@@ -282,6 +295,21 @@ class DeveloperStorage:
 
     def seed_defaults(self) -> None:
         """Seed initial model catalog and configurable plans only if absent (never overwrites admin edits)."""
+        if self.backend_type == "postgresql_pooled":
+            try:
+                with self.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT "
+                        "(SELECT COUNT(*) FROM developer_catalog_models WHERE model_id = 'gnnm-opticore-1b') AS m, "
+                        "(SELECT COUNT(*) FROM developer_pricing_plans) AS p"
+                    ).fetchone()
+                    if row is not None:
+                        m_cnt = int(row["m"] if isinstance(row, dict) else row[0])
+                        p_cnt = int(row["p"] if isinstance(row, dict) else row[1])
+                        if m_cnt >= 1 and p_cnt >= 5:
+                            return
+            except Exception:
+                pass
         now = utc_now_iso()
         currency = os.environ.get("GAJAHMADA_BILLING_CURRENCY", "IDR").strip().upper() or "IDR"
         with self.transaction() as conn:

@@ -210,7 +210,12 @@ class GUNEPersistentStore:
                 try:
                     raw_conn = self._pg_pool.get_nowait()
                 except Empty:
-                    raw_conn = self._psycopg.connect(self.db_url, autocommit=False, prepare_threshold=None)
+                    raw_conn = self._psycopg.connect(
+                        self.db_url,
+                        autocommit=False,
+                        prepare_threshold=None,
+                        connect_timeout=5,
+                    )
                 adapter = _PostgresConnAdapter(raw_conn)
                 try:
                     yield adapter
@@ -263,6 +268,20 @@ class GUNEPersistentStore:
             conn.close()
 
     def _apply_migrations(self) -> None:
+        if self.backend_type == "postgresql_pooled":
+            try:
+                with self.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT to_regclass('public.gdpacs_pairing_requests') AS t1, "
+                        "to_regclass('public.gune_enrollment_history') AS t2"
+                    ).fetchone()
+                    if row is not None:
+                        t1 = row["t1"] if isinstance(row, dict) else row[0]
+                        t2 = row["t2"] if isinstance(row, dict) else row[1]
+                        if t1 and t2:
+                            return
+            except Exception:
+                pass
         mig_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "storage",

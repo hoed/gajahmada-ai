@@ -104,7 +104,22 @@
     if (path.startsWith('/api/v2/admin/') && admKey && !headers['X-API-Key']) {
       headers['X-API-Key'] = admKey;
     }
-    const res = await fetch(path, { ...opts, headers });
+    const timeoutMs = Number(opts.timeoutMs || 15000);
+    const controller = (!opts.signal && typeof AbortController !== 'undefined' && timeoutMs > 0)
+      ? new AbortController()
+      : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let res;
+    try {
+      res = await fetch(path, { ...opts, headers, signal: opts.signal || (controller ? controller.signal : undefined) });
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error(`Request timeout (${Math.round(timeoutMs / 1000)}s): ${path}`);
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (!res.ok) {
