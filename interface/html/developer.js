@@ -67,6 +67,7 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
   }
+  const escapeHtml = esc;
 
   function showToast(msg) {
     if (!elToast) return;
