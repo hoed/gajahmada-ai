@@ -110,7 +110,11 @@ def main() -> int:
     if args.allow_low_vram:
         cmd.append("--allow-low-vram")
 
-    return subprocess.run(cmd, cwd=str(REPO_ROOT), check=False).returncode
+    rc = subprocess.run(cmd, cwd=str(REPO_ROOT), check=False).returncode
+    if rc != 0:
+        oom_hint = " (SIGKILL / System RAM OOM)" if rc in (-9, 137, 247) else ""
+        print(f"[ERROR] OptiCore-1B trainer exited with code {rc}{oom_hint}.", file=sys.stderr, flush=True)
+    return rc
 
 
 if __name__ == "__main__":

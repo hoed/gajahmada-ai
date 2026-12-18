@@ -11,6 +11,7 @@ and uploads validated checkpoints to `Hoedhud/GNNM_opticore_1b`.
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import importlib
 import json
@@ -691,10 +692,13 @@ def main() -> int:
     amp_dtype = torch.bfloat16 if prec == "bf16" else (torch.float16 if prec == "fp16" else torch.float32)
 
     model = GNNMTransformer(cfg)
-    model.load_state_dict(sf_torch.load_file(str(load_dir / "model.safetensors"), device="cpu"), strict=False)
+    _state_dict = sf_torch.load_file(str(load_dir / "model.safetensors"), device="cpu")
+    model.load_state_dict(_state_dict, strict=False)
+    del _state_dict
     if cfg.tie_embeddings:
         model.lm_head.weight = model.token_emb.weight
     model = model.to(device=device, dtype=amp_dtype if device.type == "cuda" else torch.float32)
+    gc.collect()
 
     seq_len = args.seq_len or hw["recommended"]["seq_len"]
     micro_bs = args.micro_batch_size or hw["recommended"]["micro_batch_size"]
@@ -730,7 +734,9 @@ def main() -> int:
         scheduler.load_state_dict(resumed_state["scheduler_state_dict"])
         if resumed_state.get("rng_state") is not None:
             torch.set_rng_state(resumed_state["rng_state"])
-        print(f"[RESUME] Restored optimizer/scheduler at global_step={global_step}, tokens={tokens_seen:,}")
+        del resumed_state
+        gc.collect()
+        print(f"[RESUME] Restored optimizer/scheduler at global_step={global_step}, tokens={tokens_seen:,}", flush=True)
 
     val_seqs, forbidden_hashes, _val_sha = build_disjoint_validation_sequences(
         tokenizer, seq_len=seq_len, val_seqs_count=args.val_seqs
@@ -767,7 +773,8 @@ def main() -> int:
             tps = tokens_seen / max(1e-3, time.perf_counter() - t_start)
             print(
                 f"[STEP {global_step}] tokens={tokens_seen:,} loss={step_loss:.4f} "
-                f"lr={scheduler.get_last_lr()[0]:.2e} gnorm={gnorm:.3f} tok/s={tps:.1f}"
+                f"lr={scheduler.get_last_lr()[0]:.2e} gnorm={gnorm:.3f} tok/s={tps:.1f}",
+                flush=True,
             )
 
         if global_step % args.push_every_steps == 0:
