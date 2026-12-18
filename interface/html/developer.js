@@ -104,7 +104,7 @@
     if (path.startsWith('/api/v2/admin/') && admKey && !headers['X-API-Key']) {
       headers['X-API-Key'] = admKey;
     }
-    const timeoutMs = Number(opts.timeoutMs || 15000);
+    const timeoutMs = Number(opts.timeoutMs || 45000);
     const controller = (!opts.signal && typeof AbortController !== 'undefined' && timeoutMs > 0)
       ? new AbortController()
       : null;
@@ -1815,7 +1815,7 @@ console.log(await res.json());`)}</pre>
 
   async function renderSecurityCenter(panel) {
     panel.innerHTML = '<div class="dev-sub">Memuat G-IDFAS Security Center...</div>';
-    const withTimeout = (promise, label, ms = 12000) =>
+    const withTimeout = (promise, label, ms = 30000) =>
       Promise.race([
         promise,
         new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout (${ms / 1000}s)`)), ms)),

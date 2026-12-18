@@ -153,6 +153,20 @@ class TrainingOrchestratorService:
                 self._release(conn)
 
     def _init_schema(self) -> None:
+        if self.is_postgres:
+            try:
+                with self.transaction() as conn:
+                    row = conn.execute(
+                        "SELECT to_regclass('public.training_workers') AS t1, "
+                        "to_regclass('public.training_jobs') AS t2"
+                    ).fetchone()
+                    if row is not None:
+                        t1 = row["t1"] if isinstance(row, dict) else row[0]
+                        t2 = row["t2"] if isinstance(row, dict) else row[1]
+                        if t1 and t2:
+                            return
+            except Exception:
+                pass
         migration_path = (
             Path(__file__).resolve().parent.parent
             / "storage"
