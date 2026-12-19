@@ -640,10 +640,14 @@ def run_lora_sft(
 
     hf_token = os.environ.get("HF_TOKEN", "").strip() or None
     latest_ckpt = ckpt_root / "latest"
-    if resume and not latest_ckpt.is_dir() and clean_push_repo:
+    has_local_ckpt = (latest_ckpt / "adapter_model.safetensors").is_file() and (
+        latest_ckpt / "adapter_config.json"
+    ).is_file()
+    if resume and not has_local_ckpt and clean_push_repo:
         if _download_hf_adapter_checkpoint(clean_push_repo, latest_ckpt, hf_token):
             print(f"[HF][RESUME] Downloaded remote adapter checkpoint from {clean_push_repo}", flush=True)
-    if resume and latest_ckpt.is_dir():
+            has_local_ckpt = True
+    if resume and has_local_ckpt:
         rec = verify_and_load_sft_checkpoint(
             latest_ckpt,
             model=model,
