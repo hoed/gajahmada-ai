@@ -433,6 +433,48 @@ def export_instruct_adapter_bundle(
     return export_dir
 
 
+def _download_hf_adapter_checkpoint(repo_id: str, dst_dir: Path, hf_token: Optional[str]) -> bool:
+    """Download latest LoRA adapter + recovery checkpoint from a separate HF adapter repo."""
+    try:
+        hf_hub = importlib.import_module("huggingface_hub")
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        hf_hub.snapshot_download(
+            repo_id=repo_id,
+            local_dir=str(dst_dir),
+            allow_patterns=[
+                "adapter_model.safetensors",
+                "adapter_config.json",
+                "trainer_state.pt",
+                "checkpoint_manifest.json",
+            ],
+            token=hf_token or None,
+        )
+        return (dst_dir / "adapter_model.safetensors").is_file() and (dst_dir / "adapter_config.json").is_file()
+    except Exception as exc:
+        print(f"[HF][INFO] No existing remote adapter checkpoint loaded from {repo_id}: {exc}", flush=True)
+        return False
+
+
+def _upload_hf_adapter_checkpoint(
+    ckpt_dir: Path,
+    repo_id: str,
+    hf_token: str,
+    step: int,
+    *,
+    private: bool = True,
+) -> None:
+    """Upload LoRA adapter + recovery checkpoint to a dedicated HF adapter repo (never base model repo)."""
+    hf_hub = importlib.import_module("huggingface_hub")
+    api = hf_hub.HfApi(token=hf_token)
+    api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+    api.upload_folder(
+        folder_path=str(ckpt_dir),
+        repo_id=repo_id,
+        repo_type="model",
+        commit_message=f"LoRA-SFT checkpoint step {step} ({SOFTWARE_VERSION})",
+    )
+
+
 def run_lora_sft(
     config: Dict[str, Any],
     *,
@@ -442,8 +484,17 @@ def run_lora_sft(
     max_steps_override: Optional[int] = None,
     resume: bool = False,
     export_after: bool = False,
+    push_repo: Optional[str] = None,
+    hf_private: bool = True,
 ) -> Dict[str, Any]:
     """Run preflight or LoRA-SFT training on a verified base GNNM checkpoint."""
+    clean_push_repo = (push_repo or "").strip()
+    base_repo = str(config.get("base_model_repo", "Hoedhud/GNNM_bumblecore_300m")).strip()
+    if clean_push_repo and clean_push_repo.lower() == base_repo.lower():
+        raise RuntimeError(
+            f"Refusing to push LoRA adapter to base model repository '{base_repo}'. "
+            "Use a separate adapter repository (e.g. 'Hoedhud/GNNM_bumblecore_300m_instruct')."
+        )
     hw = inspect_hardware(str(config.get("precision", "auto")))
     builder = SFTDatasetBuilder(
         val_ratio=float(config.get("val_ratio", 0.05)),
@@ -587,7 +638,11 @@ def run_lora_sft(
     cursor = 0
     recovery_mode = "FRESH_START"
 
+    hf_token = os.environ.get("HF_TOKEN", "").strip() or None
     latest_ckpt = ckpt_root / "latest"
+    if resume and not latest_ckpt.is_dir() and clean_push_repo:
+        if _download_hf_adapter_checkpoint(clean_push_repo, latest_ckpt, hf_token):
+            print(f"[HF][RESUME] Downloaded remote adapter checkpoint from {clean_push_repo}", flush=True)
     if resume and latest_ckpt.is_dir():
         rec = verify_and_load_sft_checkpoint(
             latest_ckpt,
@@ -676,6 +731,18 @@ def run_lora_sft(
                 training_config=config,
                 val_metrics=last_val_metrics,
             )
+            if clean_push_repo and hf_token:
+                try:
+                    _upload_hf_adapter_checkpoint(
+                        ckpt_root / "latest",
+                        clean_push_repo,
+                        hf_token,
+                        global_step,
+                        private=hf_private,
+                    )
+                    print(f"[HF][BACKUP] Uploaded LoRA checkpoint step {global_step} -> {clean_push_repo}", flush=True)
+                except Exception as exc:
+                    print(f"[HF][WARN] Failed to upload step {global_step} to {clean_push_repo}: {exc}", flush=True)
 
     elapsed = round(time.perf_counter() - t_start, 3)
     metrics = {
@@ -723,6 +790,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lora-alpha", type=float, default=0.0)
     p.add_argument("--lr", type=float, default=0.0)
     p.add_argument("--output-dir", default="")
+    p.add_argument("--push-repo", default="", help="Optional separate HF adapter repo for auto-backup/resume")
+    p.add_argument("--public-repo", action="store_true", help="Create HF adapter repo as public (default: private)")
     return p.parse_args()
 
 
@@ -749,6 +818,8 @@ def main() -> int:
         max_steps_override=args.max_steps or None,
         resume=args.resume,
         export_after=args.export,
+        push_repo=args.push_repo or None,
+        hf_private=not args.public_repo,
     )
     print(json.dumps(result, indent=2))
     return 0

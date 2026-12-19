@@ -237,6 +237,15 @@ def test_preflight_and_dynamic_schedule_computation(tmp_path: Path):
     bd = GNNM_PRESETS["BUMBLECORE-300M"].parameter_breakdown()
     assert bd["total_parameters"] == 303_350_784
 
+    # Refuse pushing LoRA adapter to base model repository
+    with pytest.raises(RuntimeError, match="Refusing to push LoRA adapter to base model repository"):
+        run_lora_sft(
+            {"base_model_repo": "Hoedhud/GNNM_bumblecore_300m"},
+            base_checkpoint_dir=tmp_path,
+            preflight_only=True,
+            push_repo="Hoedhud/GNNM_bumblecore_300m",
+        )
+
 
 # ── PyTorch & SafeTensors End-to-End Tests ────────────────────────────────────
 
