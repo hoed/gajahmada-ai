@@ -54,7 +54,7 @@ def _smoke_cfg() -> GNNMConfig:
     return GNNMConfig(
         name="BumbleCore-Smoke-LoRA",
         family="BUMBLECORE",
-        vocab_size=512,
+        vocab_size=GNNMBPETokenizer().vocab_size,
         d_model=64,
         n_layers=2,
         n_heads=4,
