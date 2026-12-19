@@ -347,8 +347,8 @@ def test_12_to_20_checkpoint_resume_rng_switching_eval_export_and_inference(tmp_
     rt_base = BumbleCoreInferenceRuntime(str(base_dir), device="cpu", strict_integrity=False)
     rt_lora = BumbleCoreInferenceRuntime(str(base_dir), device="cpu", strict_integrity=False, adapter_dir=str(exp_dir))
     assert rt_lora.adapter_info is not None
-    out_base = rt_base.generate_chat([{"role": "user", "content": "Halo"}], max_new_tokens=6, temperature=0.0)
-    out_lora = rt_lora.generate_chat([{"role": "user", "content": "Halo"}], max_new_tokens=6, temperature=0.0)
+    out_base = rt_base.chat([{"role": "user", "content": "Halo"}], max_new_tokens=6, temperature=0.0)
+    out_lora = rt_lora.chat([{"role": "user", "content": "Halo"}], max_new_tokens=6, temperature=0.0)
     assert isinstance(out_base.text, str) and isinstance(out_lora.text, str)
 
     # Swap adapter to a second saved adapter
