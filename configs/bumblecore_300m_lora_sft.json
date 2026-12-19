@@ -1,0 +1,52 @@
+{
+  "base_model": "BumbleCore-300M",
+  "base_model_repo": "Hoedhud/GNNM_bumblecore_300m",
+  "adapter_name": "general_instruct",
+  "training_method": "SFT",
+  "adapter": "LoRA",
+  "target_modules": ["w_q", "w_k", "w_v", "w_o", "w_gate", "w_up", "w_down"],
+  "exclude_modules": ["lm_head", "token_emb"],
+  "lora_rank": 16,
+  "lora_alpha": 32,
+  "lora_dropout": 0.05,
+  "lora_bias": "none",
+  "learning_rate": 0.0001,
+  "weight_decay": 0.01,
+  "micro_batch_size": 2,
+  "gradient_accumulation_steps": 16,
+  "max_sequence_length": 2048,
+  "epochs": 2,
+  "warmup_ratio": 0.03,
+  "scheduler": "cosine",
+  "optimizer": "AdamW",
+  "precision": "auto",
+  "gradient_clipping": 1.0,
+  "seed": 42,
+  "val_ratio": 0.05,
+  "eval_interval_steps": 25,
+  "checkpoint_interval_steps": 25,
+  "datasets": [
+    {
+      "path": "datasets/bumblecore_300m_sft_curated/train.jsonl",
+      "source": "bumblecore_300m_sft_curated_v1",
+      "license": "Apache-2.0",
+      "default_language": "id",
+      "default_category": "general_instruction"
+    }
+  ],
+  "validation_datasets": [
+    {
+      "path": "datasets/bumblecore_300m_sft_curated/validation.jsonl",
+      "source": "bumblecore_300m_sft_curated_v1",
+      "license": "Apache-2.0",
+      "default_language": "id",
+      "default_category": "general_instruction"
+    }
+  ],
+  "benchmark_firewall_paths": [
+    "datasets/benchmarks/gkds_heldout_benchmark_560.jsonl",
+    "datasets/benchmarks/gnnm_gk_benchmark_v1_1.jsonl"
+  ],
+  "output_checkpoints_dir": "checkpoints/bumblecore-300m-lora-sft",
+  "export_dir": "bumblecore-300m-instruct"
+}

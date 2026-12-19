@@ -256,12 +256,17 @@ class IndependentModelEvaluator:
         timeout_per_sample_sec: float = 30.0,
         output_json_path: Optional[str] = None,
         output_md_path: Optional[str] = None,
+        adapter_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
         t_eval_start = time.perf_counter()
         proc = psutil.Process(os.getpid())
         peak_ram_mb = round(proc.memory_info().rss / (1024 * 1024), 2)
 
         model, cfg, tok, ckpt_sha = self.load_checkpoint(checkpoint_dir, device=device)
+        if adapter_dir:
+            from gajahmada_ai.gnnm.lora import load_lora_adapter
+
+            load_lora_adapter(model, adapter_dir, strict_base_sha256=ckpt_sha)
         dev = next(model.parameters()).device
         if dev.type == "cuda" and torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats(dev)

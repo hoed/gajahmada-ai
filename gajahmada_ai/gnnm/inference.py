@@ -236,6 +236,7 @@ class BumbleCoreInferenceRuntime:
         precision: str = "auto",
         strict_integrity: bool = True,
         max_concurrent_requests: int = 4,
+        adapter_dir: Optional[str] = None,
     ):
         if os.environ.get("VERCEL", "").strip() == "1":
             raise BumbleCoreInferenceError(
@@ -249,6 +250,8 @@ class BumbleCoreInferenceRuntime:
             raise CheckpointMissingError(f"Checkpoint directory not found: '{checkpoint_dir}'")
 
         self.checkpoint_dir = os.path.abspath(checkpoint_dir)
+        self.adapter_dir = os.path.abspath(adapter_dir) if adapter_dir else None
+        self.adapter_info: Optional[Dict[str, Any]] = None
         self.strict_integrity = bool(strict_integrity)
         self.device = self._resolve_device(device)
         self.precision = self._resolve_precision(precision, self.device)
@@ -489,6 +492,14 @@ class BumbleCoreInferenceRuntime:
             model = model.to(device=self.device, dtype=target_dtype)
         else:
             model = model.to(device=self.device)
+        if self.adapter_dir:
+            from gajahmada_ai.gnnm.lora import load_lora_adapter
+
+            self.adapter_info = load_lora_adapter(
+                model,
+                self.adapter_dir,
+                strict_base_sha256=self.checkpoint_sha256 if self.strict_integrity else None,
+            )
         model.eval()
         self.model = model
         self._is_loaded = True
