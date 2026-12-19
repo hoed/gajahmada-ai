@@ -588,6 +588,11 @@ def run_lora_sft(
     )
     inject_stats = inject_lora(model, lora_cfg)
     verify_only_lora_trainable(model)
+    print(
+        f"[INIT] Device={device} precision={precision} max_seq_len={max_seq_len} "
+        f"trainable={inject_stats['trainable_parameters']:,} ({inject_stats['trainable_percent']}%)",
+        flush=True,
+    )
 
     train_pairs = [
         pair
@@ -601,6 +606,11 @@ def run_lora_sft(
     ]
     if not train_pairs:
         raise RuntimeError("No valid tokenized SFT training examples after encoding.")
+    print(
+        f"[DATA] Tokenized train={len(train_pairs)} val={len(val_pairs)} "
+        f"| total_steps={sched_info['total_steps']} eff_bs={sched_info['effective_batch_size']}",
+        flush=True,
+    )
 
     lr = float(config.get("learning_rate", 1e-4))
     weight_decay = float(config.get("weight_decay", 0.01))
@@ -663,12 +673,18 @@ def run_lora_sft(
         cursor = rec["dataset_cursor"]
 
     # Baseline (base-only, LoRA disabled) validation loss before SFT
+    print(f"[EVAL] Computing baseline (LoRA OFF) val_loss on {len(val_pairs)} examples...", flush=True)
     set_lora_enabled(model, False)
     base_val_metrics = evaluate_sft_val_loss(
         model, val_pairs, pad_id=tokenizer.pad_id, max_seq_len=max_seq_len,
         micro_batch_size=micro_bs, device=device, amp_ctx_factory=_amp_ctx,
     )
     set_lora_enabled(model, True)
+    print(
+        f"[EVAL] Baseline (LoRA OFF): val_loss={base_val_metrics.get('val_loss')} "
+        f"ppl={base_val_metrics.get('val_perplexity')}",
+        flush=True,
+    )
 
     model.train()
     loss_history: List[float] = []
@@ -712,11 +728,24 @@ def run_lora_sft(
         scheduler.step()
         global_step += 1
         loss_history.append(round(step_loss, 6))
+        elapsed_now = max(1e-3, time.perf_counter() - t_start)
+        tps = tokens_processed / elapsed_now
+        print(
+            f"[STEP {global_step}/{total_steps}] loss={step_loss:.4f} "
+            f"lr={scheduler.get_last_lr()[0]:.2e} tokens={tokens_processed:,} "
+            f"tok/s={tps:.1f} elapsed={elapsed_now:.1f}s",
+            flush=True,
+        )
 
         if eval_interval > 0 and (global_step % eval_interval == 0 or global_step == total_steps):
             last_val_metrics = evaluate_sft_val_loss(
                 model, val_pairs, pad_id=tokenizer.pad_id, max_seq_len=max_seq_len,
                 micro_batch_size=micro_bs, device=device, amp_ctx_factory=_amp_ctx,
+            )
+            print(
+                f"[EVAL] Step {global_step}: val_loss={last_val_metrics.get('val_loss')} "
+                f"ppl={last_val_metrics.get('val_perplexity')}",
+                flush=True,
             )
 
         if ckpt_interval > 0 and (global_step % ckpt_interval == 0 or global_step == total_steps):
@@ -735,6 +764,7 @@ def run_lora_sft(
                 training_config=config,
                 val_metrics=last_val_metrics,
             )
+            print(f"[CKPT] Saved atomic LoRA checkpoint at step {global_step}", flush=True)
             if clean_push_repo and hf_token:
                 try:
                     _upload_hf_adapter_checkpoint(
