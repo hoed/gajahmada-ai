@@ -250,7 +250,9 @@ class BumbleCoreInferenceRuntime:
             raise CheckpointMissingError(f"Checkpoint directory not found: '{checkpoint_dir}'")
 
         self.checkpoint_dir = os.path.abspath(checkpoint_dir)
-        self.adapter_dir = os.path.abspath(adapter_dir) if adapter_dir else None
+        env_adapter_dir = os.environ.get("GAJAHMADA_BUMBLECORE_ADAPTER_DIR", "").strip()
+        resolved_adapter = adapter_dir if adapter_dir is not None else (env_adapter_dir or None)
+        self.adapter_dir = os.path.abspath(resolved_adapter) if resolved_adapter else None
         self.adapter_info: Optional[Dict[str, Any]] = None
         self.strict_integrity = bool(strict_integrity)
         self.device = self._resolve_device(device)
