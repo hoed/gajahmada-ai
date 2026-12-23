@@ -657,6 +657,10 @@ class GUNEService:
         auth_caps = assessment["authorized_capabilities"]
         auth_ops = assessment["authorized_operations"]
         auth_scopes = assessment["authorized_scopes"]
+        require_approval = os.environ.get("GAJAHMADA_GUNE_REQUIRE_ADMIN_APPROVAL", "0").strip().lower() in ("1", "true", "yes")
+        target_state = "QUARANTINED" if require_approval else "ACTIVE"
+        issued_scopes = ["node:heartbeat"] if require_approval else list(auth_scopes)
+        peer_trust = "PENDING" if require_approval else "TRUSTED"
 
         # Step 3: Register Authoritative Node & Deployment Records BEFORE issuing GDPACS credential
         # (prevents orphaned credentials and satisfies GDPACS active registry binding!)
@@ -740,7 +744,7 @@ class GUNEService:
                     owner_identity_type=IdentityType.NODE,
                     owner_identity_id=node_id,
                     bound_resource_id=node_id,
-                    scopes=auth_scopes,
+                    scopes=issued_scopes,
                     issuer_identity=f"gune:{self.authority_identity.node_id[:12]}",
                     environment=enr_dict["runtime_environment"],
                     activate_immediately=True,
@@ -751,7 +755,7 @@ class GUNEService:
                 owner_identity_type=IdentityType.NODE,
                 owner_identity_id=node_id,
                 bound_resource_id=node_id,
-                scopes=auth_scopes,
+                scopes=issued_scopes,
                 issuer_identity=f"gune:{self.authority_identity.node_id[:12]}",
                 environment=enr_dict["runtime_environment"],
                 activate_immediately=True,
@@ -774,12 +778,13 @@ class GUNEService:
             "gip_version": enr_dict["gip_version"],
             "communication_mode": comm_mode,
             "credential_id": cred["credential_id"],
-            "authorized_scopes": auth_scopes,
+            "authorized_scopes": issued_scopes,
+            "pending_scopes": auth_scopes if require_approval else [],
             "authorized_operations": auth_ops,
             "capability_id": manifest.capability_id,
             "capability_version": manifest.capability_version,
             "issuer_node_id": self.authority_identity.node_id,
-            "state": "ACTIVE",
+            "state": target_state,
             "issued_at": now_iso,
         }
         receipt_sig = self.authority_identity.sign_message(canonical_json_bytes(receipt_body))
@@ -821,13 +826,13 @@ class GUNEService:
                     INSERT INTO gune_gip_peers (
                         node_id, deployment_id, endpoint, communication_mode, node_name, gip_version,
                         trust_state, authorized_operations_json, remote_verified_alive, last_seen_epoch, revoked, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, 'TRUSTED', ?, 1, ?, 0, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?)
                     ON CONFLICT(node_id) DO UPDATE SET
                         deployment_id=excluded.deployment_id,
                         endpoint=excluded.endpoint,
                         communication_mode=excluded.communication_mode,
                         node_name=excluded.node_name,
-                        trust_state='TRUSTED',
+                        trust_state=excluded.trust_state,
                         authorized_operations_json=excluded.authorized_operations_json,
                         remote_verified_alive=1,
                         last_seen_epoch=excluded.last_seen_epoch,
@@ -841,25 +846,27 @@ class GUNEService:
                         comm_mode,
                         enr_dict["node_name"],
                         enr_dict["gip_version"],
+                        peer_trust,
                         json.dumps(auth_ops),
                         now_ep,
                         now_iso,
                     ),
                 )
                 conn.execute(
-                    "UPDATE gdpacs_node_registry SET active_credential_id = ?, state = 'ACTIVE', scopes_json = ?, updated_at = ? WHERE node_id = ?",
-                    (cred["credential_id"], json.dumps(auth_scopes), now_iso, node_id),
+                    "UPDATE gdpacs_node_registry SET active_credential_id = ?, state = ?, scopes_json = ?, updated_at = ? WHERE node_id = ?",
+                    (cred["credential_id"], "ACTIVE" if not require_approval else "QUARANTINED", json.dumps(issued_scopes), now_iso, node_id),
                 )
                 conn.execute(
                     """
                     UPDATE gune_enrollments
-                    SET state = 'ACTIVE', active_credential_id = ?, capability_id = ?, capability_version = ?,
+                    SET state = ?, active_credential_id = ?, capability_id = ?, capability_version = ?,
                         authorized_capabilities_json = ?, authorized_scopes_json = ?, health_status = 'HEALTHY',
                         last_heartbeat_epoch = ?, missed_heartbeats = 0, receipt_json = ?, receipt_signature = ?,
                         updated_at = ?
                     WHERE enrollment_id = ?
                     """,
                     (
+                        target_state,
                         cred["credential_id"],
                         manifest.capability_id,
                         int(manifest.capability_version),
@@ -877,10 +884,10 @@ class GUNEService:
                     enrollment_id=enrollment_id,
                     node_id=node_id,
                     from_state="ELIGIBLE",
-                    to_state="ACTIVE",
+                    to_state=target_state,
                     actor_id=self.authority_identity.node_id,
-                    reason="AUTOMATIC_ENROLLMENT_ACTIVATED",
-                    metadata={"credential_id": cred["credential_id"], "scopes": auth_scopes, "communication_mode": comm_mode},
+                    reason="ENROLLMENT_QUARANTINED_AWAITING_ADMIN_APPROVAL" if require_approval else "AUTOMATIC_ENROLLMENT_ACTIVATED",
+                    metadata={"credential_id": cred["credential_id"], "scopes": issued_scopes, "communication_mode": comm_mode},
                 )
         except Exception:
             self.gdpacs.credentials.revoke_credential(
@@ -897,18 +904,23 @@ class GUNEService:
             endpoint=peer_ep,
             node_name=enr_dict["node_name"],
             capabilities=auth_ops,
-            trust_state=PeerTrustState.TRUSTED,
+            trust_state=PeerTrustState.PENDING if require_approval else PeerTrustState.TRUSTED,
         )
         self.discovery.mark_verified_contact(node_id, alive=True)
 
         signed_policy = self.gdpacs.authz.issue_signed_policy()
-        signed_claims = self.gdpacs.authz.issue_signed_offline_claims(cred["credential_id"])
+        signed_claims = (
+            None
+            if require_approval
+            else self.gdpacs.authz.issue_signed_offline_claims(cred["credential_id"])
+        )
 
         return {
             "enrollment_id": enrollment_id,
             "node_id": node_id,
             "deployment_id": deployment_id,
-            "state": "ACTIVE",
+            "state": target_state,
+            "authorized_scopes": issued_scopes,
             "credential": cred,  # One-time raw api_key returned ONLY here
             "enrollment_receipt": {"receipt": receipt_body, "signature": receipt_sig},
             "signed_policy": signed_policy,
@@ -1108,6 +1120,10 @@ class GUNEService:
         auth_caps = assessment["authorized_capabilities"]
         auth_ops = assessment["authorized_operations"]
         auth_scopes = assessment["authorized_scopes"]
+        require_approval = os.environ.get("GAJAHMADA_GUNE_REQUIRE_ADMIN_APPROVAL", "0").strip().lower() in ("1", "true", "yes")
+        target_state = "QUARANTINED" if require_approval else "ACTIVE"
+        issued_scopes = ["node:heartbeat"] if require_approval else list(auth_scopes)
+        peer_trust = "PENDING" if require_approval else "TRUSTED"
 
         with self.store.transaction() as conn:
             conn.execute(
@@ -1329,6 +1345,140 @@ class GUNEService:
                 (signature, json.dumps(result, sort_keys=True), now_ep, job_id),
             )
         return {"job_id": job_id, "status": "ACKED", "idempotent_replay": False}
+
+    def approve_node(
+        self,
+        *,
+        node_id: str,
+        admin_id: str,
+        reason: str = "ADMIN_APPROVED_FEDERATION_NODE",
+    ) -> Dict[str, Any]:
+        """Promote a QUARANTINED/PENDING enrolled node to ACTIVE and unlock its full assessed scopes."""
+        now_iso = utc_now_iso()
+        with self.store.transaction() as conn:
+            enr = conn.execute("SELECT * FROM gune_enrollments WHERE node_id = ?", (node_id,)).fetchone()
+            if enr is None:
+                raise GUNEEnrollmentError("NODE_NOT_FOUND", "Node not found.", http_status=404)
+            cur_state = str(enr["state"])
+            if cur_state not in ("QUARANTINED", "ASSESSMENT_PENDING", "ELIGIBLE", "SUSPENDED", "DEGRADED"):
+                if cur_state == "ACTIVE":
+                    return {
+                        "node_id": node_id,
+                        "state": "ACTIVE",
+                        "authorized_scopes": json.loads(enr["authorized_scopes_json"] or "[]"),
+                        "already_active": True,
+                    }
+                raise GUNEEnrollmentError(
+                    "INVALID_APPROVAL_STATE",
+                    f"Cannot approve node in state '{cur_state}'.",
+                    http_status=409,
+                )
+            full_scopes = json.loads(enr["authorized_scopes_json"] or "[]")
+            cred_id = enr["active_credential_id"]
+            if cred_id:
+                for sc in full_scopes:
+                    conn.execute(
+                        "INSERT INTO gdpacs_credential_scopes (credential_id, scope) VALUES (?, ?) ON CONFLICT(credential_id, scope) DO NOTHING",
+                        (cred_id, sc),
+                    )
+            conn.execute(
+                "UPDATE gdpacs_node_registry SET state = 'ACTIVE', scopes_json = ?, updated_at = ? WHERE node_id = ?",
+                (json.dumps(full_scopes), now_iso, node_id),
+            )
+            conn.execute(
+                "UPDATE gune_gip_peers SET trust_state = 'TRUSTED', revoked = 0, updated_at = ? WHERE node_id = ?",
+                (now_iso, node_id),
+            )
+            conn.execute(
+                "UPDATE gune_enrollments SET state = 'ACTIVE', health_status = 'HEALTHY', updated_at = ? WHERE node_id = ?",
+                (now_iso, node_id),
+            )
+            self.store.append_history(
+                conn,
+                enrollment_id=enr["enrollment_id"],
+                node_id=node_id,
+                from_state=cur_state,
+                to_state="ACTIVE",
+                actor_id=admin_id,
+                reason=reason,
+                metadata={"unlocked_scopes": full_scopes},
+            )
+        self.hydrate_gip_peers()
+        return {
+            "node_id": node_id,
+            "previous_state": cur_state,
+            "state": "ACTIVE",
+            "authorized_scopes": full_scopes,
+            "approved_by": admin_id,
+        }
+
+    def get_serverless_job(self, job_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieve a single federation job record for Control Plane or target node inspection."""
+        with self.store.read_conn() as conn:
+            r = conn.execute("SELECT * FROM gune_serverless_jobs WHERE job_id = ?", (job_id,)).fetchone()
+            if r is None:
+                return None
+            return {
+                "job_id": r["job_id"],
+                "target_node_id": r["target_node_id"],
+                "job_type": r["job_type"],
+                "payload": json.loads(r["payload_json"] or "{}"),
+                "status": r["status"],
+                "idempotency_key": r["idempotency_key"],
+                "result": json.loads(r["result_json"]) if r["result_json"] else None,
+                "created_at_epoch": r["created_at_epoch"],
+                "leased_until_epoch": r["leased_until_epoch"],
+                "acked_at_epoch": r["acked_at_epoch"],
+            }
+
+    def sweep_stale_nodes_and_leases(self, *, heartbeat_timeout_sec: float = 180.0) -> Dict[str, Any]:
+        """Mark silent ACTIVE nodes as DEGRADED and requeue expired LEASED jobs back to QUEUED."""
+        now_ep = time.time()
+        now_iso = utc_now_iso()
+        cutoff = now_ep - max(1.0, float(heartbeat_timeout_sec))
+        degraded_nodes: List[str] = []
+        requeued_jobs: List[str] = []
+        with self.store.transaction() as conn:
+            stale = conn.execute(
+                "SELECT enrollment_id, node_id, missed_heartbeats FROM gune_enrollments "
+                "WHERE state = 'ACTIVE' AND last_heartbeat_epoch IS NOT NULL AND last_heartbeat_epoch < ?",
+                (cutoff,),
+            ).fetchall()
+            for r in stale:
+                nid = str(r["node_id"])
+                missed = int(r["missed_heartbeats"] or 0) + 1
+                conn.execute(
+                    "UPDATE gune_enrollments SET state = 'DEGRADED', health_status = 'STALE', missed_heartbeats = ?, updated_at = ? WHERE node_id = ?",
+                    (missed, now_iso, nid),
+                )
+                self.store.append_history(
+                    conn,
+                    enrollment_id=r["enrollment_id"],
+                    node_id=nid,
+                    from_state="ACTIVE",
+                    to_state="DEGRADED",
+                    actor_id=f"reaper:{self.authority_identity.node_id[:12]}",
+                    reason="HEARTBEAT_TIMEOUT",
+                    metadata={"missed_heartbeats": missed, "heartbeat_timeout_sec": heartbeat_timeout_sec},
+                )
+                degraded_nodes.append(nid)
+
+            expired = conn.execute(
+                "SELECT job_id FROM gune_serverless_jobs WHERE status = 'LEASED' AND leased_until_epoch IS NOT NULL AND leased_until_epoch < ?",
+                (now_ep,),
+            ).fetchall()
+            for jr in expired:
+                jid = str(jr["job_id"])
+                conn.execute(
+                    "UPDATE gune_serverless_jobs SET status = 'QUEUED', leased_until_epoch = NULL WHERE job_id = ?",
+                    (jid,),
+                )
+                requeued_jobs.append(jid)
+        return {
+            "degraded_nodes": degraded_nodes,
+            "requeued_jobs": requeued_jobs,
+            "checked_at": now_iso,
+        }
 
     # ── Status, Receipt & History Queries (Never Exposes Raw Secrets) ──
 

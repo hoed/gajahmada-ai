@@ -90,6 +90,17 @@ class GUNELifecycleActionRequest(BaseModel):
     reason: str = Field(default="OPERATOR_ACTION", max_length=256)
 
 
+class GUNEJobEnqueueRequest(BaseModel):
+    target_node_id: str = Field(..., min_length=32, max_length=128)
+    job_type: str = Field(..., min_length=2, max_length=64)
+    payload: Dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+
+class GUNESweepStaleRequest(BaseModel):
+    heartbeat_timeout_sec: float = Field(default=180.0, ge=5.0, le=86400.0)
+
+
 def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
     router = APIRouter(prefix="/api/v2/nodes", tags=["GUNE Universal Node Enrollment"])
     limiter = SlidingWindowRateLimiter(max_requests=45, window_seconds=60.0)
@@ -364,5 +375,54 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
             return gune.reactivate_node(node_id=body.node_id, admin_id=actor["actor_id"], reason=body.reason)
         except GUNEEnrollmentError as exc:
             raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+    @router.post("/approve")
+    def approve_quarantined_node(body: GUNELifecycleActionRequest, request: Request):
+        actor = _resolve_admin_or_self_node(request, target_node_id=body.node_id, require_admin=True)
+        gune = _get_gune()
+        try:
+            res = gune.approve_node(node_id=body.node_id, admin_id=actor["actor_id"], reason=body.reason)
+            _record_security_event("GUNE_NODE_APPROVED", actor["actor_id"], "OK", {"target_node_id": body.node_id})
+            return res
+        except GUNEEnrollmentError as exc:
+            raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
+
+    @router.post("/jobs")
+    def enqueue_node_job(body: GUNEJobEnqueueRequest, request: Request):
+        actor = _resolve_admin_or_self_node(request, target_node_id=body.target_node_id, require_admin=True)
+        gune = _get_gune()
+        st = gune.get_node_status(body.target_node_id)
+        if st is None:
+            raise HTTPException(status_code=404, detail="Target node not found.")
+        if st.get("state") != "ACTIVE":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "NODE_NOT_ACTIVE", "message": f"Target node is in state '{st.get('state')}', not ACTIVE."},
+            )
+        res = gune.enqueue_serverless_job(
+            target_node_id=body.target_node_id,
+            job_type=body.job_type,
+            payload=body.payload,
+            idempotency_key=body.idempotency_key,
+        )
+        _record_security_event("GUNE_JOB_ENQUEUED", actor["actor_id"], "OK", {"job_id": res["job_id"], "target_node_id": body.target_node_id})
+        return res
+
+    @router.get("/jobs/{job_id}")
+    def get_node_job_status(job_id: str, request: Request):
+        gune = _get_gune()
+        job = gune.get_serverless_job(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        _resolve_admin_or_self_node(request, target_node_id=job["target_node_id"])
+        return job
+
+    @router.post("/maintenance/sweep-stale")
+    def sweep_stale_nodes(body: GUNESweepStaleRequest, request: Request):
+        actor = _resolve_admin_or_self_node(request, require_admin=True)
+        gune = _get_gune()
+        res = gune.sweep_stale_nodes_and_leases(heartbeat_timeout_sec=body.heartbeat_timeout_sec)
+        _record_security_event("GUNE_STALE_SWEEP", actor["actor_id"], "OK", {"degraded": len(res["degraded_nodes"]), "requeued": len(res["requeued_jobs"])})
+        return res
 
     return router
