@@ -441,32 +441,43 @@ def ensure_initialized():
         )
 
     if gdpacs_service is None and os.environ.get("GAJAHMADA_GDPACS_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off"):
-        gdpacs_db_path = (
-            os.environ.get("GAJAHMADA_REGISTRY_DB_PATH", "").strip()
-            or os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip()
-            or os.path.join(storage_dir, "gdpacs.db")
-        )
-        try:
-            if gune_registry_store is None:
-                gune_registry_store = GUNEPersistentStore(db_path=gdpacs_db_path)
-            gdpacs_service = GDPACSService(
-                db_path=gdpacs_db_path,
-                authority_identity=identity,
-                shared_store=gune_registry_store,
-            )
-            gdpacs_init_error = None
-            record_log(
-                "security.gdpacs",
-                "OK",
-                f"GDPACS Dynamic Pairing & Credential System mounted (backend={gune_registry_store.backend_type})",
-                event="gdpacs.initialized",
-            )
-        except Exception as exc:
-            gdpacs_init_error = sanitize_exception(exc)
+        if authority_identity_error or identity is None:
+            gdpacs_init_error = authority_identity_error or "AUTHORITY_IDENTITY_UNAVAILABLE: Authority Ed25519 key is not loaded."
             gune_init_error = gdpacs_init_error
+            gdpacs_service = None
             record_log(
                 "security.gdpacs",
                 "CRITICAL",
+                f"GDPACS disabled (fail-closed 503, zero ephemeral key fallback): {gdpacs_init_error}",
+                event="gdpacs.authority_key_blocked",
+            )
+        else:
+            gdpacs_db_path = (
+                os.environ.get("GAJAHMADA_REGISTRY_DB_PATH", "").strip()
+                or os.environ.get("GAJAHMADA_GDPACS_DB_PATH", "").strip()
+                or os.path.join(storage_dir, "gdpacs.db")
+            )
+            try:
+                if gune_registry_store is None:
+                    gune_registry_store = GUNEPersistentStore(db_path=gdpacs_db_path)
+                gdpacs_service = GDPACSService(
+                    db_path=gdpacs_db_path,
+                    authority_identity=identity,
+                    shared_store=gune_registry_store,
+                )
+                gdpacs_init_error = None
+                record_log(
+                    "security.gdpacs",
+                    "OK",
+                    f"GDPACS Dynamic Pairing & Credential System mounted (backend={gune_registry_store.backend_type})",
+                    event="gdpacs.initialized",
+                )
+            except Exception as exc:
+                gdpacs_init_error = sanitize_exception(exc)
+                gune_init_error = gdpacs_init_error
+                record_log(
+                    "security.gdpacs",
+                    "CRITICAL",
                 f"GDPACS/GUNE shared registry initialization failed (fail-closed 503): {gdpacs_init_error}",
                 event="gdpacs.init_failed",
                 exc=exc,
@@ -789,12 +800,15 @@ def ensure_initialized():
         btc_cfg = BitcoinConfig.from_env()
         bitcoin_monitor = BitcoinNodeMonitor(btc_cfg)
         bitcoin_wallet_adapter = BitcoinWalletAdapter(btc_cfg, rpc_client=bitcoin_monitor.rpc)
-        bitcoin_identity_service = BitcoinIdentityBindingService(
-            btc_cfg,
-            bitcoin_wallet_adapter,
-            db_path=os.path.join(storage_dir, "bitcoin_identity.db"),
-            local_identity=identity,
-        )
+        if identity is not None:
+            bitcoin_identity_service = BitcoinIdentityBindingService(
+                btc_cfg,
+                bitcoin_wallet_adapter,
+                db_path=os.path.join(storage_dir, "bitcoin_identity.db"),
+                local_identity=identity,
+            )
+        else:
+            bitcoin_identity_service = None
         bitcoin_anchoring_service = BitcoinAnchoringService(
             btc_cfg,
             bitcoin_monitor,
@@ -806,7 +820,7 @@ def ensure_initialized():
             db_path=os.path.join(storage_dir, "bitcoin_settlement.db"),
         )
 
-    if federated_coordinator is None:
+    if federated_coordinator is None and identity is not None:
         federated_coordinator = FederatedLearningCoordinator(
             local_identity=identity,
             db_path=os.path.join(storage_dir, "federated_learning.db"),

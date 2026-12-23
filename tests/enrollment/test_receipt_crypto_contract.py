@@ -347,3 +347,48 @@ def test_15_canonical_json_serialization_compatibility_with_node2():
         expected_credential_id="gcred-abc123",
         expected_state="ACTIVE",
     )
+
+
+def test_16_vercel_readonly_fs_with_missing_authority_key_survives_lifespan_and_fails_closed(
+    tmp_path: Path, monkeypatch
+):
+    """Vercel read-only CWD + missing authority key must NOT crash lifespan (no NodeIdentity() fallback) and must fail-closed on GUNE."""
+    import gajahmada_ai.api.server as srv
+
+    ro_dir = tmp_path / "readonly_var_task"
+    ro_dir.mkdir(parents=True, exist_ok=True)
+    ro_dir.chmod(0o555)
+    try:
+        monkeypatch.chdir(ro_dir)
+        monkeypatch.setenv("VERCEL", "1")
+        monkeypatch.delenv("GAJAHMADA_NODE_PRIVATE_KEY_B64", raising=False)
+        monkeypatch.delenv("GAJAHMADA_NODE_PRIVATE_KEY_PEM", raising=False)
+        monkeypatch.delenv("GAJAHMADA_AUTHORITY_NODE_ID", raising=False)
+        monkeypatch.setattr(srv, "IS_VERCEL", True)
+        monkeypatch.setattr(srv, "identity", None)
+        monkeypatch.setattr(srv, "gdpacs_service", None)
+        monkeypatch.setattr(srv, "gune_service", None)
+        monkeypatch.setattr(srv, "bitcoin_monitor", None)
+        monkeypatch.setattr(srv, "bitcoin_identity_service", None)
+        monkeypatch.setattr(srv, "federated_coordinator", None)
+        monkeypatch.setattr(srv, "survival_agent", None)
+        monkeypatch.setattr(srv, "authority_identity_error", None)
+
+        with TestClient(srv.app) as client:
+            live = client.get("/health/live")
+            assert live.status_code == 200
+            assert live.json()["ok"] is True
+
+            assert srv.identity is None
+            assert srv.gune_service is None
+            assert srv.gdpacs_service is None
+            assert srv.bitcoin_identity_service is None
+            assert srv.federated_coordinator is None
+            assert srv.authority_identity_error and "AUTHORITY_PRIVATE_KEY_REQUIRED" in srv.authority_identity_error
+
+            # GUNE endpoints fail-closed with 503
+            st = client.get("/api/v2/nodes/status", headers={"X-API-Key": srv.auth_manager.admin_api_key})
+            assert st.status_code == 503
+    finally:
+        ro_dir.chmod(0o755)
+
