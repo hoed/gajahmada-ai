@@ -98,11 +98,18 @@ class VercelNodeAdapter:
         max_retries: int = 2,
         allow_local_central: bool = False,
         http_client: Optional[Any] = None,
+        expected_authority_node_id: Optional[str] = None,
     ):
         ok, clean_central = validate_peer_url(central_url, allow_local=allow_local_central)
         if not ok:
             raise ValueError(f"Invalid Central GajahMada URL '{central_url}': {clean_central}")
         self.central_url = clean_central.rstrip("/")
+        self.expected_authority_node_id = (
+            expected_authority_node_id
+            if expected_authority_node_id is not None
+            else (os.environ.get("GAJAHMADA_AUTHORITY_NODE_ID", "").strip() or None)
+        )
+        self.state: str = "UNENROLLED"
 
         if identity is not None:
             self.identity = identity
@@ -155,6 +162,7 @@ class VercelNodeAdapter:
             self.api_key = saved.get("api_key") or self.api_key
             self.credential_id = saved.get("credential_id") or self.credential_id
             self.receipt = saved.get("enrollment_receipt") or self.receipt
+            self.state = str(saved.get("state") or self.state)
 
     def _persist_to_vault(self) -> None:
         if self.vault is None:
@@ -166,6 +174,7 @@ class VercelNodeAdapter:
                 "deployment_id": self.deployment_id,
                 "enrollment_id": self.enrollment_id,
                 "credential_id": self.credential_id,
+                "state": self.state,
                 "api_key": self.api_key,
                 "enrollment_receipt": self.receipt,
                 "updated_at": time.time(),
@@ -221,6 +230,20 @@ class VercelNodeAdapter:
         saved = self.vault.load_state(self.identity.node_id) if self.vault else None
         same_deployment = bool(saved and saved.get("deployment_id") == self.deployment_id)
         if self.api_key and same_deployment and not force_reenroll_on_deployment_change:
+            saved_state = str((saved or {}).get("state") or "ACTIVE")
+            if saved_state != "ACTIVE":
+                live = self.poll_enrollment_status()
+                self.state = str(live.get("state") or saved_state)
+                if self.vault:
+                    self._persist_to_vault()
+                return {
+                    "node_id": self.identity.node_id,
+                    "deployment_id": self.deployment_id,
+                    "state": self.state,
+                    "resumed_from_vault": True,
+                    "credential_id": self.credential_id,
+                }
+            self.state = "ACTIVE"
             return {
                 "node_id": self.identity.node_id,
                 "deployment_id": self.deployment_id,
@@ -250,6 +273,11 @@ class VercelNodeAdapter:
             },
         )
         chal = req_res["challenge"]
+        if self.expected_authority_node_id and chal.get("issuer_node_id") != self.expected_authority_node_id:
+            raise RuntimeError(
+                f"AUTHORITY_PIN_MISMATCH: expected issuer_node_id={self.expected_authority_node_id}, "
+                f"got {chal.get('issuer_node_id')}"
+            )
         chal_bytes = build_gune_challenge_payload(
             challenge_id=chal["challenge_id"],
             nonce=chal["nonce"],
@@ -282,8 +310,28 @@ class VercelNodeAdapter:
         self.api_key = ver_res["credential"]["api_key"]
         self.credential_id = ver_res["credential"]["credential_id"]
         self.receipt = ver_res.get("enrollment_receipt")
+        self.state = str(ver_res.get("state") or "ACTIVE")
+        if self.expected_authority_node_id and isinstance(self.receipt, dict):
+            rcpt_body = self.receipt.get("receipt") or {}
+            rcpt_sig = self.receipt.get("signature") or ""
+            if rcpt_body.get("issuer_node_id") != self.expected_authority_node_id or not self.identity.verify_message(
+                canonical_json_bytes(rcpt_body), rcpt_sig, self.expected_authority_node_id
+            ):
+                raise RuntimeError("AUTHORITY_RECEIPT_SIGNATURE_INVALID: Enrollment receipt failed pinned authority check.")
         self._persist_to_vault()
         return ver_res
+
+    def poll_enrollment_status(self) -> Dict[str, Any]:
+        """Safely poll authoritative node state from Node 1 (works while QUARANTINED without heartbeat)."""
+        if not self.api_key:
+            raise RuntimeError("Node is not enrolled (missing NODE_API_KEY).")
+        res = self._request(
+            "GET",
+            f"/api/v2/nodes/status/{self.identity.node_id}",
+            headers={"X-API-Key": self.api_key},
+        )
+        self.state = str(res.get("state") or self.state)
+        return res
 
     def send_heartbeat_and_poll_jobs(
         self,

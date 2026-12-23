@@ -135,7 +135,13 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
         svc.hydrate_gip_peers()
         return svc
 
-    def _resolve_admin_or_self_node(request: Request, target_node_id: Optional[str] = None, *, require_admin: bool = False) -> Dict[str, str]:
+    def _resolve_admin_or_self_node(
+        request: Request,
+        target_node_id: Optional[str] = None,
+        *,
+        require_admin: bool = False,
+        allow_quarantined_self_status: bool = False,
+    ) -> Dict[str, str]:
         """Authorize either an Admin/Operator OR the bound node's own active NODE_API_KEY."""
         _forbid_query_secrets(request)
         rt = get_runtime()
@@ -160,6 +166,17 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                     owner = str(dec.details.get("owner_identity_id") or "")
                     if target_node_id is None or owner == target_node_id:
                         return {"role": "self_node", "actor_id": owner}
+                elif allow_quarantined_self_status and dec.reason == "NODE_NOT_ACTIVE:QUARANTINED":
+                    # Read-only self-status polling while QUARANTINED (never grants heartbeat/jobs/inference)
+                    val = gdpacs.credentials.validate_token(
+                        raw_tok,
+                        required_scope="node:heartbeat",
+                        expected_owner_id=target_node_id,
+                    )
+                    if val.get("valid"):
+                        owner = str(val.get("owner_identity_id") or "")
+                        if target_node_id is None or owner == target_node_id:
+                            return {"role": "self_node", "actor_id": owner}
 
         # 2. Legacy AuthManager admin/operator check
         auth_mgr = rt.get("auth")
@@ -244,7 +261,7 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
 
     @router.get("/status")
     def nodes_enrollment_status(request: Request, node_id: Optional[str] = None, limit: int = 100):
-        actor = _resolve_admin_or_self_node(request, target_node_id=node_id)
+        actor = _resolve_admin_or_self_node(request, target_node_id=node_id, allow_quarantined_self_status=True)
         gune = _get_gune()
         if actor["role"] == "self_node":
             st = gune.get_node_status(actor["actor_id"])
@@ -261,7 +278,7 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
 
     @router.get("/status/{node_id}")
     def single_node_enrollment_status(node_id: str, request: Request):
-        _resolve_admin_or_self_node(request, target_node_id=node_id)
+        _resolve_admin_or_self_node(request, target_node_id=node_id, allow_quarantined_self_status=True)
         gune = _get_gune()
         st = gune.get_node_status(node_id)
         if st is None:
@@ -399,12 +416,16 @@ def create_gune_router(get_runtime: Callable[[], Dict[str, Any]]) -> APIRouter:
                 status_code=409,
                 detail={"code": "NODE_NOT_ACTIVE", "message": f"Target node is in state '{st.get('state')}', not ACTIVE."},
             )
-        res = gune.enqueue_serverless_job(
-            target_node_id=body.target_node_id,
-            job_type=body.job_type,
-            payload=body.payload,
-            idempotency_key=body.idempotency_key,
-        )
+        try:
+            res = gune.enqueue_serverless_job(
+                target_node_id=body.target_node_id,
+                job_type=body.job_type,
+                payload=body.payload,
+                idempotency_key=body.idempotency_key,
+                strict_allowlist=True,
+            )
+        except GUNEEnrollmentError as exc:
+            raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, "message": exc.message}) from exc
         _record_security_event("GUNE_JOB_ENQUEUED", actor["actor_id"], "OK", {"job_id": res["job_id"], "target_node_id": body.target_node_id})
         return res
 

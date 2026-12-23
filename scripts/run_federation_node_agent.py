@@ -70,6 +70,7 @@ def parse_args() -> argparse.Namespace:
         default=os.environ.get("GAJAHMADA_DEPLOYMENT_ID", "gajahmada-node-2-windows"),
     )
     p.add_argument("--fork-repo", default=os.environ.get("GAJAHMADA_FORK_REPO", "hoed/gajahmada-node-2"))
+    p.add_argument("--authority-node-id", default=os.environ.get("GAJAHMADA_AUTHORITY_NODE_ID", ""))
     p.add_argument("--runtime-env", default=os.environ.get("GAJAHMADA_NODE_RUNTIME_ENV", "local"))
     p.add_argument("--interval-sec", type=float, default=30.0, help="Heartbeat & job-poll interval in seconds")
     p.add_argument("--enroll-only", action="store_true", help="Enroll/verify node and exit")
@@ -97,6 +98,7 @@ def main() -> int:
         fork_repo=args.fork_repo,
         runtime_environment=args.runtime_env,
         allow_local_central=args.allow_local_central,
+        expected_authority_node_id=args.authority_node_id or None,
     )
 
     print(
@@ -111,6 +113,17 @@ def main() -> int:
 
     while not _STOP_REQUESTED:
         try:
+            if adapter.state == "QUARANTINED":
+                st = adapter.poll_enrollment_status()
+                print(
+                    f"[NODE-AGENT] Awaiting Node 1 admin approval (state={st.get('state')})",
+                    flush=True,
+                )
+                if st.get("state") != "ACTIVE":
+                    if args.once:
+                        break
+                    time.sleep(max(1.0, float(args.interval_sec)))
+                    continue
             hb = adapter.send_heartbeat_and_poll_jobs(
                 job_handler=lambda job: _execute_allowlisted_job(job, adapter),
             )

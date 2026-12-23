@@ -74,6 +74,43 @@ class GUNEEnrollmentError(ValueError):
         self.http_status = http_status
 
 
+ALLOWED_FEDERATION_JOB_TYPES = frozenset({"health_ping", "capability_refresh"})
+
+_JOB_PAYLOAD_ALLOWED_KEYS: Dict[str, set[str]] = {
+    "health_ping": {"ping_id", "nonce", "requested_at"},
+    "capability_refresh": {"reason", "include_runtime_probe"},
+}
+
+
+def validate_federation_job_contract(job_type: str, payload: Any) -> Tuple[str, Dict[str, Any]]:
+    """Enforce Node 1 authoritative federation job allowlist and strict payload schemas."""
+    clean_type = (job_type or "").strip().lower()
+    if clean_type not in ALLOWED_FEDERATION_JOB_TYPES:
+        raise GUNEEnrollmentError(
+            "UNSUPPORTED_JOB_TYPE",
+            f"Job type '{clean_type}' is not in authoritative allowlist {sorted(ALLOWED_FEDERATION_JOB_TYPES)}.",
+            http_status=400,
+        )
+    if not isinstance(payload, dict):
+        raise GUNEEnrollmentError("INVALID_JOB_PAYLOAD", "Job payload must be a JSON object.", http_status=400)
+    allowed_keys = _JOB_PAYLOAD_ALLOWED_KEYS[clean_type]
+    extra_keys = set(payload.keys()) - allowed_keys
+    if extra_keys:
+        raise GUNEEnrollmentError(
+            "INVALID_JOB_PAYLOAD",
+            f"Unexpected payload keys for '{clean_type}': {sorted(extra_keys)}.",
+            http_status=400,
+        )
+    for k, v in payload.items():
+        if v is not None and not isinstance(v, (str, int, float, bool)):
+            raise GUNEEnrollmentError(
+                "INVALID_JOB_PAYLOAD",
+                f"Payload field '{k}' must be a scalar value.",
+                http_status=400,
+            )
+    return clean_type, dict(payload)
+
+
 def build_gune_challenge_payload(
     *,
     challenge_id: str,
@@ -1299,7 +1336,13 @@ class GUNEService:
         job_type: str,
         payload: Dict[str, Any],
         idempotency_key: Optional[str] = None,
+        strict_allowlist: bool = False,
     ) -> Dict[str, Any]:
+        if strict_allowlist:
+            clean_type, clean_payload = validate_federation_job_contract(job_type, payload)
+        else:
+            clean_type = (job_type or "").strip()
+            clean_payload = dict(payload or {})
         idem = idempotency_key or f"jobidem-{uuid.uuid4().hex[:14]}"
         job_id = f"gjob-{uuid.uuid4().hex[:12]}"
         now_ep = time.time()
@@ -1313,9 +1356,15 @@ class GUNEService:
                     (job_id, target_node_id, job_type, payload_json, status, idempotency_key, created_at_epoch)
                 VALUES (?, ?, ?, ?, 'QUEUED', ?, ?)
                 """,
-                (job_id, target_node_id, job_type, json.dumps(payload, sort_keys=True), idem, now_ep),
+                (job_id, target_node_id, clean_type, json.dumps(clean_payload, sort_keys=True), idem, now_ep),
             )
-        return {"job_id": job_id, "target_node_id": target_node_id, "status": "QUEUED", "idempotency_key": idem}
+        return {
+            "job_id": job_id,
+            "target_node_id": target_node_id,
+            "job_type": clean_type,
+            "status": "QUEUED",
+            "idempotency_key": idem,
+        }
 
     def acknowledge_serverless_job(
         self,
@@ -1353,7 +1402,7 @@ class GUNEService:
         admin_id: str,
         reason: str = "ADMIN_APPROVED_FEDERATION_NODE",
     ) -> Dict[str, Any]:
-        """Promote a QUARANTINED/PENDING enrolled node to ACTIVE and unlock its full assessed scopes."""
+        """Promote a QUARANTINED/PENDING enrolled node to ACTIVE after verifying identity & PoP completion."""
         now_iso = utc_now_iso()
         with self.store.transaction() as conn:
             enr = conn.execute("SELECT * FROM gune_enrollments WHERE node_id = ?", (node_id,)).fetchone()
@@ -1373,14 +1422,31 @@ class GUNEService:
                     f"Cannot approve node in state '{cur_state}'.",
                     http_status=409,
                 )
+            # Approval must NEVER bypass Ed25519 proof-of-possession or capability verification
+            if not (enr["ed25519_pubkey"] and enr["capability_id"] and enr["active_credential_id"]):
+                raise GUNEEnrollmentError(
+                    "PROOF_OF_POSSESSION_REQUIRED",
+                    "Node has not completed Ed25519 proof-of-possession and capability verification.",
+                    http_status=409,
+                )
             full_scopes = json.loads(enr["authorized_scopes_json"] or "[]")
             cred_id = enr["active_credential_id"]
-            if cred_id:
-                for sc in full_scopes:
-                    conn.execute(
-                        "INSERT INTO gdpacs_credential_scopes (credential_id, scope) VALUES (?, ?) ON CONFLICT(credential_id, scope) DO NOTHING",
-                        (cred_id, sc),
-                    )
+            for sc in full_scopes:
+                conn.execute(
+                    "INSERT INTO gdpacs_credential_scopes (credential_id, scope) VALUES (?, ?) ON CONFLICT(credential_id, scope) DO NOTHING",
+                    (cred_id, sc),
+                )
+            receipt_body = json.loads(enr["receipt_json"]) if enr["receipt_json"] else {}
+            if receipt_body:
+                receipt_body["state"] = "ACTIVE"
+                receipt_body["authorized_scopes"] = full_scopes
+                receipt_body["pending_scopes"] = []
+                receipt_body["approved_at"] = now_iso
+                receipt_body["approved_by"] = admin_id
+                receipt_sig = self.authority_identity.sign_message(canonical_json_bytes(receipt_body))
+            else:
+                receipt_sig = enr["receipt_signature"]
+
             conn.execute(
                 "UPDATE gdpacs_node_registry SET state = 'ACTIVE', scopes_json = ?, updated_at = ? WHERE node_id = ?",
                 (json.dumps(full_scopes), now_iso, node_id),
@@ -1390,8 +1456,8 @@ class GUNEService:
                 (now_iso, node_id),
             )
             conn.execute(
-                "UPDATE gune_enrollments SET state = 'ACTIVE', health_status = 'HEALTHY', updated_at = ? WHERE node_id = ?",
-                (now_iso, node_id),
+                "UPDATE gune_enrollments SET state = 'ACTIVE', health_status = 'HEALTHY', receipt_json = ?, receipt_signature = ?, updated_at = ? WHERE node_id = ?",
+                (json.dumps(receipt_body, sort_keys=True) if receipt_body else enr["receipt_json"], receipt_sig, now_iso, node_id),
             )
             self.store.append_history(
                 conn,
