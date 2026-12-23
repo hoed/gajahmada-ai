@@ -292,6 +292,7 @@ developer_init_error: Optional[str] = None
 gune_registry_store: Optional[GUNEPersistentStore] = None
 gdpacs_init_error: Optional[str] = None
 gune_init_error: Optional[str] = None
+authority_identity_error: Optional[str] = None
 
 security_logger = CentralizedSecurityLogger(service_name="gajahmada-api", max_entries=200)
 system_logs: List[Dict[str, Any]] = []
@@ -342,7 +343,7 @@ def ensure_initialized():
     global audit_logger, auth_manager, governance_policy, rate_limiter
     global gip_validator, peer_discovery, federation_registry, knowledge_sync, learning_manager, supabase_store
     global source_registry, hybrid_retriever, knowledge_ingestion, hybrid_knowledge_controller, gnnm_knowledge_adapter, gnnm_model_registry, distributed_model_registry, gip_id_registry, awi_orchestrator, training_pipeline, learning_event_tracker, bitcoin_monitor, bitcoin_wallet_adapter, bitcoin_identity_service, bitcoin_anchoring_service, bitcoin_settlement_service, federated_coordinator, collaborative_coordinator, bitcoin_bridge, unified_training_survival_core, arbitration_engine, runtime_control_store
-    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, developer_service, developer_init_error
+    global intelligence_ledger, contribution_tracker, credit_ledger, distributed_memory, survival_agent, survival_memory, gdpacs_service, gune_service, gune_registry_store, gdpacs_init_error, gune_init_error, authority_identity_error, developer_service, developer_init_error
 
     if yaml is not None and os.path.exists(CONFIG_PATH):
         try:
@@ -360,22 +361,70 @@ def ensure_initialized():
     storage_dir = "/tmp/knowledge_store" if IS_VERCEL else os.path.join(data_root, "knowledge_store")
     os.makedirs(storage_dir, exist_ok=True)
 
+    is_production_runtime = (
+        IS_VERCEL
+        or os.environ.get("GAJAHMADA_ENV", "").strip().lower() == "production"
+        or os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1"
+    )
     if identity is None:
         has_env_secret = bool(
             os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_B64", "").strip()
             or os.environ.get("GAJAHMADA_NODE_PRIVATE_KEY_PEM", "").strip()
         )
-        key_path = (
-            None
-            if (IS_VERCEL and has_env_secret)
-            else (
-                "/tmp/node_key.pem"
-                if IS_VERCEL
-                else (os.environ.get("GAJAHMADA_NODE_KEY_PATH", "").strip() or os.path.join(data_root, "node_key.pem"))
+        configured_key_path = os.environ.get("GAJAHMADA_NODE_KEY_PATH", "").strip()
+        try:
+            if IS_VERCEL:
+                if not has_env_secret:
+                    raise RuntimeError(
+                        "AUTHORITY_PRIVATE_KEY_REQUIRED: Vercel production requires persistent "
+                        "GAJAHMADA_NODE_PRIVATE_KEY_B64 or GAJAHMADA_NODE_PRIVATE_KEY_PEM; "
+                        "ephemeral /tmp authority key generation is forbidden."
+                    )
+                identity = NodeIdentity(key_path=None, allow_env_key_secret=True)
+            elif is_production_runtime:
+                if has_env_secret:
+                    identity = NodeIdentity(key_path=None, allow_env_key_secret=True)
+                elif configured_key_path and os.path.isfile(configured_key_path):
+                    identity = NodeIdentity(key_path=configured_key_path, allow_env_key_secret=True)
+                else:
+                    raise RuntimeError(
+                        "AUTHORITY_PRIVATE_KEY_REQUIRED: Production requires persistent "
+                        "GAJAHMADA_NODE_PRIVATE_KEY_B64, GAJAHMADA_NODE_PRIVATE_KEY_PEM, "
+                        "or an existing GAJAHMADA_NODE_KEY_PATH; automatic key generation is disabled."
+                    )
+            else:
+                key_path = None if has_env_secret else (configured_key_path or os.path.join(data_root, "node_key.pem"))
+                identity = NodeIdentity(key_path=key_path, allow_env_key_secret=True)
+
+            expected_authority_id = os.environ.get("GAJAHMADA_AUTHORITY_NODE_ID", "").strip()
+            if expected_authority_id and identity.node_id != expected_authority_id:
+                raise RuntimeError(
+                    f"AUTHORITY_NODE_ID_MISMATCH: Active authority public key ({identity.node_id}) "
+                    f"does not match configured GAJAHMADA_AUTHORITY_NODE_ID ({expected_authority_id})."
+                )
+            authority_identity_error = None
+            record_log("security.crypto", "OK", f"Ed25519 NodeIdentity loaded ({identity.identity_source}): {identity.node_id[:14]}...")
+        except Exception as exc:
+            authority_identity_error = sanitize_exception(exc)
+            gune_init_error = authority_identity_error
+            identity = None
+            record_log(
+                "security.crypto",
+                "CRITICAL",
+                f"Authority Ed25519 identity load failed (fail-closed 503 on /api/v2/nodes/*): {authority_identity_error}",
+                event="security.authority_identity_failed",
+                exc=exc,
             )
-        )
-        identity = NodeIdentity(key_path=key_path, allow_env_key_secret=True)
-        record_log("security.crypto", "OK", f"Ed25519 NodeIdentity loaded ({identity.identity_source}): {identity.node_id[:14]}...")
+    else:
+        expected_authority_id = os.environ.get("GAJAHMADA_AUTHORITY_NODE_ID", "").strip()
+        if expected_authority_id and identity.node_id != expected_authority_id:
+            authority_identity_error = (
+                f"AUTHORITY_NODE_ID_MISMATCH: Active authority public key ({identity.node_id}) "
+                f"does not match configured GAJAHMADA_AUTHORITY_NODE_ID ({expected_authority_id})."
+            )
+            gune_init_error = authority_identity_error
+        else:
+            authority_identity_error = None
 
     if audit_logger is None:
         audit_logger = SecurityAuditLogger(storage_path=os.path.join(storage_dir, "security_audit.json"))
@@ -561,33 +610,43 @@ def ensure_initialized():
         peer_discovery = PeerDiscoveryRegistry()
 
     if gune_service is None and gdpacs_service is not None:
-        try:
-            gune_service = GUNEService(
-                gdpacs=gdpacs_service,
-                store=gune_registry_store,
-                discovery=peer_discovery,
-                authority_identity=identity,
-                allow_local_endpoints=not IS_VERCEL,
-            )
-            gune_init_error = None
-            record_log(
-                "enrollment.gune",
-                "OK",
-                f"GUNE Universal Node Enrollment active (backend={gune_service.store.backend_type})",
-                event="gune.initialized",
-            )
-        except Exception as exc:
-            gune_init_error = sanitize_exception(exc)
+        if authority_identity_error or identity is None:
+            gune_init_error = authority_identity_error or "AUTHORITY_IDENTITY_UNAVAILABLE: Authority Ed25519 key is not loaded."
+            gune_service = None
             record_log(
                 "enrollment.gune",
                 "CRITICAL",
-                f"GUNE initialization failed (fail-closed 503 on /api/v2/nodes/*): {gune_init_error}",
-                event="gune.init_failed",
-                exc=exc,
+                f"GUNE enrollment disabled (fail-closed 503): {gune_init_error}",
+                event="gune.authority_key_blocked",
             )
-            if os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1":
-                raise
-            gune_service = None
+        else:
+            try:
+                gune_service = GUNEService(
+                    gdpacs=gdpacs_service,
+                    store=gune_registry_store,
+                    discovery=peer_discovery,
+                    authority_identity=identity,
+                    allow_local_endpoints=not IS_VERCEL,
+                )
+                gune_init_error = None
+                record_log(
+                    "enrollment.gune",
+                    "OK",
+                    f"GUNE Universal Node Enrollment active (backend={gune_service.store.backend_type})",
+                    event="gune.initialized",
+                )
+            except Exception as exc:
+                gune_init_error = sanitize_exception(exc)
+                record_log(
+                    "enrollment.gune",
+                    "CRITICAL",
+                    f"GUNE initialization failed (fail-closed 503 on /api/v2/nodes/*): {gune_init_error}",
+                    event="gune.init_failed",
+                    exc=exc,
+                )
+                if os.environ.get("GAJAHMADA_REQUIRE_DURABLE_STORAGE", "0").strip() == "1":
+                    raise
+                gune_service = None
 
     if developer_service is None:
         try:
@@ -881,7 +940,7 @@ def ensure_initialized():
             node_id=identity.node_id if identity else "local",
         )
 
-    if survival_agent is None:
+    if survival_agent is None and identity is not None:
         consent_cfg = PeerConsentConfig.from_dict(runtime_config.get("survival"))
         threat_det = ThreatDetector(ledger=intelligence_ledger)
         self_mon = SelfMonitor(

@@ -1436,16 +1436,46 @@ class GUNEService:
                     "INSERT INTO gdpacs_credential_scopes (credential_id, scope) VALUES (?, ?) ON CONFLICT(credential_id, scope) DO NOTHING",
                     (cred_id, sc),
                 )
-            receipt_body = json.loads(enr["receipt_json"]) if enr["receipt_json"] else {}
-            if receipt_body:
-                receipt_body["state"] = "ACTIVE"
-                receipt_body["authorized_scopes"] = full_scopes
-                receipt_body["pending_scopes"] = []
-                receipt_body["approved_at"] = now_iso
-                receipt_body["approved_by"] = admin_id
-                receipt_sig = self.authority_identity.sign_message(canonical_json_bytes(receipt_body))
-            else:
-                receipt_sig = enr["receipt_signature"]
+            receipt_body = json.loads(enr["receipt_json"]) if enr["receipt_json"] else None
+            if not isinstance(receipt_body, dict) or not receipt_body:
+                raise GUNEEnrollmentError(
+                    "RECEIPT_MISSING",
+                    "Cannot approve node without a verified initial enrollment receipt.",
+                    http_status=409,
+                )
+
+            active_issuer = str(getattr(self.authority_identity, "node_id", "") or "").strip()
+            if not active_issuer:
+                raise GUNEEnrollmentError(
+                    "AUTHORITY_IDENTITY_UNAVAILABLE",
+                    "Active authority Ed25519 identity is unavailable for receipt signing.",
+                    http_status=503,
+                )
+            prev_issuer = str(receipt_body.get("issuer_node_id") or "").strip()
+            if prev_issuer and prev_issuer != active_issuer:
+                prev_keys = set(getattr(self.authority_identity, "previous_node_ids", []) or [])
+                if prev_issuer not in prev_keys:
+                    raise GUNEEnrollmentError(
+                        "AUTHORITY_KEY_ROTATION_MISMATCH",
+                        f"Initial receipt issuer '{prev_issuer}' does not match active authority '{active_issuer}' "
+                        "and is not recorded in authority key rotation history.",
+                        http_status=409,
+                    )
+
+            receipt_body["issuer_node_id"] = active_issuer
+            receipt_body["state"] = "ACTIVE"
+            receipt_body["authorized_scopes"] = full_scopes
+            receipt_body["pending_scopes"] = []
+            receipt_body["approved_at"] = now_iso
+            receipt_body["approved_by"] = admin_id
+            canonical_rcpt = canonical_json_bytes(receipt_body)
+            receipt_sig = self.authority_identity.sign_message(canonical_rcpt)
+            if not self.authority_identity.verify_message(canonical_rcpt, receipt_sig, active_issuer):
+                raise GUNEEnrollmentError(
+                    "RECEIPT_SIGNATURE_SELF_CHECK_FAILED",
+                    "Generated ACTIVE enrollment receipt failed Ed25519 self-verification.",
+                    http_status=500,
+                )
 
             conn.execute(
                 "UPDATE gdpacs_node_registry SET state = 'ACTIVE', scopes_json = ?, updated_at = ? WHERE node_id = ?",
@@ -1457,7 +1487,7 @@ class GUNEService:
             )
             conn.execute(
                 "UPDATE gune_enrollments SET state = 'ACTIVE', health_status = 'HEALTHY', receipt_json = ?, receipt_signature = ?, updated_at = ? WHERE node_id = ?",
-                (json.dumps(receipt_body, sort_keys=True) if receipt_body else enr["receipt_json"], receipt_sig, now_iso, node_id),
+                (json.dumps(receipt_body, sort_keys=True), receipt_sig, now_iso, node_id),
             )
             self.store.append_history(
                 conn,
@@ -1467,7 +1497,7 @@ class GUNEService:
                 to_state="ACTIVE",
                 actor_id=admin_id,
                 reason=reason,
-                metadata={"unlocked_scopes": full_scopes},
+                metadata={"unlocked_scopes": full_scopes, "receipt_issuer_node_id": active_issuer},
             )
         self.hydrate_gip_peers()
         return {
@@ -1476,6 +1506,7 @@ class GUNEService:
             "state": "ACTIVE",
             "authorized_scopes": full_scopes,
             "approved_by": admin_id,
+            "enrollment_receipt": {"receipt": receipt_body, "signature": receipt_sig},
         }
 
     def get_serverless_job(self, job_id: str) -> Optional[Dict[str, Any]]:
